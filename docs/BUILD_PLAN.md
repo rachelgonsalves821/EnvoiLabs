@@ -245,6 +245,8 @@ Integration tests required
 - `IT-4.1` the full suite green three runs in a row (flake check)
 - `IT-4.2` chaos tests, LLM provider returns errors (interview continues without probes), transcription fails (retry then fallback provider), Tremendous down (payout stays `pending` and retries)
 
+**Current Gate 4 evidence boundary (2026-11-27).** `DEBT.md` D-011 through D-015 are open and tagged Gate 4. Security and limiter/RLS checks on separate revisions, one pre-Echo mobile diagnostic, draft incident runbooks, and pure provider mocks are partial evidence; they do not establish these exit criteria on one final integrated source. Pin the source, lockfile, build ID and environment for the security and performance checks; record 20 cold voice and 20 cold typed mobile runs, alert owners and incident rehearsals, and three consecutive full-suite run IDs that explicitly include integration, CI, Database and Auth. R-RESP-12 privacy controls, R-PLAT-09 retention and R-PLAT-12 observability remain Not started in the PRD. A Gate 4 exclusion or remaining debt acceptance is Rachel’s final launch decision, not an agent status change.
+
 ## 7. AI evals (Agent 3 owns, run in CI)
 
 Evals live in `packages/ai/evals`. Each has a fixture set and pass thresholds. Run deterministic fixtures on each PR touching AI, contracts or publication logic. The current replay baseline checks fixtures and plumbing. Before enabling live behavior, Agent 3 records prompt and model versions, fixture denominators and scored held-out outputs. Run a credentialed, budget-capped live check on synthetic or approved test data in a trusted environment, with tracked failures and a rollback version. Report redaction recall by entity and false positives that remove useful evidence.
@@ -266,7 +268,7 @@ Evals live in `packages/ai/evals`. Each has a fixture set and pass thresholds. R
 - **Pure core, thin services.** `packages/core` has no I/O. `packages/services` does the I/O and calls core. Clock, random and IDs are injected. This keeps logic unit-testable and lets tests time-travel.
 - **Provider interfaces** for every vendor (LLM, transcription, payouts, payments, push). Fakes in `packages/testing`.
 - **ADRs.** Any decision that changes the stack, a boundary or a contract gets a one-page ADR in `docs/adr/NNNN-title.md`.
-- **Debt register.** `docs/DEBT.md` columns are ID, description, owner, created, must-fix-by gate, status. Each gate review closes or re-dates items. Debt with no gate is not allowed.
+- **Debt register.** `docs/DEBT.md` columns are ID, gate tag, description, owner, created, must-fix-by point and status. Each gate review closes or re-dates items. Debt with no gate is not allowed; only Rachel can explicitly accept a remaining Gate 4 item for launch, with a recorded scope and date.
 - **Debt budget.** About 20% of each week after Gate 1 goes to debt items tagged for the next gate.
 - **Generated code** (DB types, token CSS) is regenerated in CI and diffed. A stale generated file fails CI.
 - **Dependency hygiene.** Pin versions, Renovate weekly, no new dependency without a line in the PR description saying why.

@@ -519,6 +519,8 @@ The respondent panel, matching, quality scoring, fraud controls, payouts, points
 
 See [BUILD_PLAN section 6](BUILD_PLAN.md#6-stage-gates) for acceptance and pre-study prerequisites. Week numbers are planning targets.
 
+Gate 4 launch debt is tracked separately in [DEBT D-011 through D-015](DEBT.md). Integrated security and rate-limit evidence, final mobile Echo performance, privacy-safe observability and alert ownership, incident rehearsal, and three consecutive full integration suites remain open. R-RESP-12, R-PLAT-09 and R-PLAT-12 remain Not started. Draft runbooks and local fictional browser checks do not accept Gate 4; Rachel decides whether any remaining item is explicitly excluded or accepted for launch.
+
 ## 16. Open questions
 
 | ID | Question | Raised by | Proposed answer | Decision |
@@ -541,6 +543,7 @@ See [BUILD_PLAN section 6](BUILD_PLAN.md#6-stage-gates) for acceptance and pre-s
 | --- | --- | --- |
 | 2026-11-19 | Claude | Initial PRD from notes, council review and decisions log |
 | 2026-11-26 | Gate 5 | Synced fictional open-marketplace test direction: $2/$1, minimum ten, proportional unfilled refund, five verified profiles/$5 and prepaid Visa. Final terms and provider fulfillment remain open. |
+| 2026-11-27 | Gate 5 | Added distinct open Gate 4 security, performance, observability, incident and integrated-suite debt with Rachel-owned launch-exclusion decisions. |
 | 2026-11-19 | Rachel via Claude | Pricing set to $1 per core question per respondent. Section 10 rewritten, R-PLAT-01 updated, Q-01 reframed as incentive and margin question |
 | 2026-11-20 | Rachel via Claude | Build plan adds open-source references (OpenInterviewer, OpenVerbatim, Presidio). Redaction uses Presidio first. Panel, matching, quality, payouts and pricing stay proprietary |
 | 2026-11-20 | Rachel via Claude | Synced PRD with the build plan. Added the change summary, proprietary-core and reuse decisions, redaction and quote guidance, and the price example |
