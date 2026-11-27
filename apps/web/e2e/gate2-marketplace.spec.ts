@@ -712,6 +712,19 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(exported.suggestedFilename())
             .toBe("envoi-labs-themes-and-quotes.csv");
           expect(await readFile(await exported.path(), "utf8")).toContain("meal decision");
+          const revokeSource = await db.from("consents").insert({
+            respondent_id: first.respondent_id, purpose: "researcher_access",
+            granted: false, text_version: "synthetic-same-study-revocation",
+          });
+          expect(revokeSource.error).toBeNull();
+          const revokedRead = await page.request.get(
+            `/api/researcher/studies/${qualifiedStudyId}/report`);
+          expect(revokedRead.status()).toBe(404);
+          expect(revokedRead.headers()["cache-control"]).toBe("private, no-store");
+          await page.reload();
+          await expect(page.getByText("meal decision", { exact: true })).toHaveCount(0);
+          await expect(page.getByRole("button", { name: "Download themes and quotes CSV" }))
+            .toHaveCount(0);
           return;
         }
         const second = offers.data?.[1];
