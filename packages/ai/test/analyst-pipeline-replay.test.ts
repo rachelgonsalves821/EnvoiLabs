@@ -4,6 +4,8 @@ import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
 import { draftHypothesisAssessment } from "../src/analyst-hypothesis-draft.js";
 import { runCurrentQualifiedAnalysis, type FrozenQualifiedAnalysisSnapshot } from
   "../src/current-analysis-run.js";
+import { analystTextDigest } from "../src/analyst-draft.js";
+import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const studyId = id(1);
@@ -41,23 +43,40 @@ const reduce = { version: 2, executiveAnswer: "Private invented draft.",
   hypotheses: [{ hypothesis, result: "untested" }], followUpBrief: brief };
 
 it("stores only a complete current-qualified private proposal and withholds stale or timed-out runs", async () => {
+  const approvedSessions = sources.map((_, n) => ({ respondentId: id(300 + n),
+    sessionId: id(500 + n) }));
+  const qualifiedSources = await Promise.all(sources.flatMap((source, n) =>
+    snapshot.guideQuestions.map(async (question, position) => {
+      const sourceVersion = position === 0 ? source.sourceVersion : id(2_000 + n * 4 + position);
+      return { ...source, questionId: question.id,
+        transcriptId: position === 0 ? source.transcriptId : id(1_000 + n * 4 + position),
+        sourceVersion, respondentId: approvedSessions[n]!.respondentId,
+        sessionId: approvedSessions[n]!.sessionId,
+        receipt: { sourceVersion, redactedTextDigest:
+          await analystTextDigest(source.redactedText),
+        policyDigest: source.policyDigest,
+        qualificationDigest: source.qualificationDigest } };
+    })));
   const frozen: FrozenQualifiedAnalysisSnapshot = { ...snapshot,
+    sources: qualifiedSources, approvedSessions, guideDigest: "c".repeat(64),
     sourceSetVersion: id(400), consentRevision: id(401),
     reviewerReceiptId: id(402), briefVersion: 1, pricingConfigVersion: 101 };
   let current = frozen;
   const authorizeCurrent = vi.fn(async (request: { promptVersion: string }) =>
     request.promptVersion.length > 0);
-  const writePrivateProposal = vi.fn(async () => true);
+  const writePrivateProposal = vi.fn(async (input:
+    Parameters<CurrentAnalysisPort["writePrivateProposal"]>[0]) => !!input.studyId);
   const port = { readFrozenCurrent: vi.fn(async () => current),
     authorizeCurrent, writePrivateProposal };
   const generate = vi.fn(async (request: { promptVersion: string;
-    messages: readonly { content: string }[] }) => {
+    messages: readonly { content: string }[] }): Promise<LLMResponse> => {
     if (request.promptVersion === prompt.mapPromptVersion) {
       const payload = JSON.parse(request.messages[0]!.content) as { transcriptId: string };
-      const source = sources.find((item) => item.transcriptId === payload.transcriptId)!;
+      const source = qualifiedSources.find((item) => item.transcriptId === payload.transcriptId)!;
+      const original = sources.find((item) => item.redactedText === source.redactedText)!;
       return { output: { version: 1, transcriptId: source.transcriptId,
-        sourceVersion: source.sourceVersion, questionId,
-        codes: [{ label: "fictional code", hypothesis, ...span(source) }] },
+        sourceVersion: source.sourceVersion, questionId: source.questionId,
+        codes: [{ label: "fictional code", hypothesis, ...span(original) }] },
       model: prompt.providerModel, inputTokens: 1, outputTokens: 1,
       latencyMs: 1, costMicros: 0 };
     }
@@ -66,7 +85,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   });
   const normalGenerate = generate.getMockImplementation()!;
   expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("stored");
-  expect(generate).toHaveBeenCalledTimes(11);
+  expect(generate).toHaveBeenCalledTimes(41);
   expect(writePrivateProposal).toHaveBeenCalledTimes(1);
   expect(writePrivateProposal.mock.calls[0]![0]).toMatchObject({ studyId,
     screened: { themes: [{ position: 1 }] } });
@@ -79,9 +98,32 @@ it("stores only a complete current-qualified private proposal and withholds stal
     { ...frozen, reviewerReceiptId: undefined },
     { ...frozen, briefVersion: undefined },
     { ...frozen, pricingConfigVersion: undefined },
+    { ...frozen, approvedSessions: undefined },
+    { ...frozen, guideDigest: undefined },
   ];
   for (const missing of missingBindings) {
     current = missing as unknown as FrozenQualifiedAnalysisSnapshot;
+    generate.mockClear();
+    expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+    expect(generate).not.toHaveBeenCalled();
+    expect(writePrivateProposal).not.toHaveBeenCalled();
+  }
+  current = frozen;
+  for (const incomplete of [
+    { ...frozen, sources: qualifiedSources.filter((source) => source.questionId === questionId) },
+    { ...frozen, approvedSessions: approvedSessions.slice(1) },
+    { ...frozen, guideQuestions: [...frozen.guideQuestions, frozen.guideQuestions[0]!] },
+    { ...frozen, sources: [...qualifiedSources.slice(0, -1), qualifiedSources[0]!] },
+    { ...frozen, sources: qualifiedSources.map((source, n) => n === 0
+      ? { ...source, questionId: id(999) } : source) },
+    { ...frozen, sources: qualifiedSources.map((source, n) => n === 0
+      ? { ...source, redactedText: "Changed after qualification" } : source) },
+    { ...frozen, sources: qualifiedSources.map((source, n) => n === 0
+      ? { ...source, sourceVersion: id(999) } : source) },
+    { ...frozen, sources: qualifiedSources.map((source, n) => n === 0
+      ? { ...source, policyDigest: "d".repeat(64) } : source) },
+  ]) {
+    current = incomplete;
     generate.mockClear();
     expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
     expect(generate).not.toHaveBeenCalled();
@@ -98,10 +140,11 @@ it("stores only a complete current-qualified private proposal and withholds stal
   generate.mockImplementationOnce(async (request) => {
     const reply = await (async () => {
       const payload = JSON.parse(request.messages[0]!.content) as { transcriptId: string };
-      const source = sources.find((item) => item.transcriptId === payload.transcriptId)!;
+      const source = qualifiedSources.find((item) => item.transcriptId === payload.transcriptId)!;
+      const original = sources.find((item) => item.redactedText === source.redactedText)!;
       return { output: { version: 1, transcriptId: source.transcriptId,
-        sourceVersion: source.sourceVersion, questionId,
-        codes: [{ label: "fictional code", hypothesis, ...span(source) }] },
+        sourceVersion: source.sourceVersion, questionId: source.questionId,
+        codes: [{ label: "fictional code", hypothesis, ...span(original) }] },
       model: prompt.providerModel, inputTokens: 1, outputTokens: 1,
       latencyMs: 1, costMicros: 0 };
     })();
@@ -115,6 +158,11 @@ it("stores only a complete current-qualified private proposal and withholds stal
     { ...frozen, sourceSetVersion: id(998) },
     { ...frozen, reviewerReceiptId: id(997) },
     { ...frozen, pricingConfigVersion: 102 },
+    { ...frozen, guideQuestions: frozen.guideQuestions.map((question, n) => n === 0
+      ? { ...question, text: "Revised fictional question?" } : question) },
+    { ...frozen, approvedSessions: frozen.approvedSessions.slice(1),
+      sources: frozen.sources.filter((source) => source.respondentId
+        !== frozen.approvedSessions[0]!.respondentId) },
   ]) {
     generate.mockImplementationOnce(async (request) => {
       const reply = await normalGenerate(request);
@@ -171,7 +219,8 @@ it("replays ten distinct fictional answers through private evidence and score, t
     sourceRespondents: sources.map((source, n) => ({ transcriptId: source.transcriptId,
       sourceVersion: source.sourceVersion, respondentId: id(300 + n) })) };
   const assessment = draftHypothesisAssessment(screened!, restricted,
-    [hypothesis], [{ hypothesis, themePositions: [1] }], draft!.output.followUpBrief);
+    [hypothesis], [{ hypothesis, themePositions: [1] }],
+    (draft!.output as typeof reduce).followUpBrief);
   expect(assessment?.assessments[0]).toMatchObject({ score: { numerator: 4,
     denominator: 10 }, supportingRespondents: 7, contradictingRespondents: 3 });
   expect(assessment?.reviewRequired).toBe(true);

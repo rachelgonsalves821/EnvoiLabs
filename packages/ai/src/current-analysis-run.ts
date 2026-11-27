@@ -7,6 +7,18 @@ import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 
 export interface FrozenQualifiedAnalysisSnapshot extends AnalystMapReduceSnapshot {
+  /** Restricted approved-complete ownership, not returned to the model. */
+  readonly approvedSessions: readonly { readonly respondentId: string;
+    readonly sessionId: string }[];
+  readonly guideDigest: string;
+  readonly sources: readonly (AnalystMapReduceSnapshot["sources"][number] & {
+    readonly respondentId: string;
+    readonly sessionId: string;
+    /** Independent Gate 1 publication receipt for this exact source. */
+    readonly receipt: { readonly sourceVersion: string;
+      readonly redactedTextDigest: string; readonly policyDigest: string;
+      readonly qualificationDigest: string };
+  })[];
   readonly sourceSetVersion: string;
   readonly consentRevision: string;
   readonly reviewerReceiptId: string;
@@ -30,26 +42,73 @@ export interface CurrentAnalysisPort {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = /^[0-9a-f]{64}$/i;
 
-function snapshotKey(value: FrozenQualifiedAnalysisSnapshot | null, studyId: string): string | null {
+async function snapshotKey(value: FrozenQualifiedAnalysisSnapshot | null,
+  studyId: string): Promise<string | null> {
   if (!value || value.studyId !== studyId || !uuid.test(value.sourceSetVersion)
     || !uuid.test(value.consentRevision) || !uuid.test(value.reviewerReceiptId)
     || !Number.isSafeInteger(value.briefVersion) || value.briefVersion < 1
     || !Number.isSafeInteger(value.pricingConfigVersion) || value.pricingConfigVersion < 1
-    || !Array.isArray(value.sources) || value.sources.length < 1
-    || value.sources.some((source) => source.studyId !== studyId
-      || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)
-      || !digest.test(source.policyDigest) || !digest.test(source.qualificationDigest)))
+    || !digest.test(value.guideDigest)
+    || !Array.isArray(value.guideQuestions) || value.guideQuestions.length < 4
+    || value.guideQuestions.length > 10
+    || value.guideQuestions.some((question) => !uuid.test(question.id)
+      || !question.text?.trim())
+    || new Set(value.guideQuestions.map((question) => question.id)).size
+      !== value.guideQuestions.length
+    || !Array.isArray(value.approvedSessions) || value.approvedSessions.length < 10
+    || value.approvedSessions.some((entry) => !uuid.test(entry.respondentId)
+      || !uuid.test(entry.sessionId))
+    || new Set(value.approvedSessions.map((entry) => entry.respondentId)).size
+      !== value.approvedSessions.length
+    || new Set(value.approvedSessions.map((entry) => entry.sessionId)).size
+      !== value.approvedSessions.length
+    || !Array.isArray(value.sources)
+    || value.sources.some((source) => !source || typeof source.redactedText !== "string")
+    || value.sources.length !== value.approvedSessions.length * value.guideQuestions.length)
     return null;
+  const approved = new Set(value.approvedSessions.map((entry) =>
+    `${entry.respondentId}:${entry.sessionId}`));
+  const questions = new Set(value.guideQuestions.map((question) => question.id));
+  const slots = new Set<string>();
+  const transcripts = new Set<string>();
+  const versions = new Set<string>();
+  const textDigests = await Promise.all(value.sources.map((source) =>
+    analystTextDigest(source.redactedText)));
+  for (const [index, source] of value.sources.entries()) {
+    if (!source || source.studyId !== studyId
+      || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)
+      || !source.redactedText?.trim()
+      || !approved.has(`${source.respondentId}:${source.sessionId}`)
+      || !questions.has(source.questionId)
+      || !digest.test(source.policyDigest) || !digest.test(source.qualificationDigest)
+      || !source.receipt || source.receipt.sourceVersion !== source.sourceVersion
+      || source.receipt.policyDigest !== source.policyDigest
+      || source.receipt.qualificationDigest !== source.qualificationDigest
+      || !digest.test(source.receipt.redactedTextDigest)
+      || source.receipt.redactedTextDigest !== textDigests[index])
+      return null;
+    const slot = `${source.respondentId}:${source.sessionId}:${source.questionId}`;
+    if (slots.has(slot) || transcripts.has(source.transcriptId)
+      || versions.has(source.sourceVersion)) return null;
+    slots.add(slot);
+    transcripts.add(source.transcriptId);
+    versions.add(source.sourceVersion);
+  }
   return JSON.stringify({ studyId, sourceSetVersion: value.sourceSetVersion,
     consentRevision: value.consentRevision, reviewerReceiptId: value.reviewerReceiptId,
     briefVersion: value.briefVersion, pricingConfigVersion: value.pricingConfigVersion,
+    guideDigest: value.guideDigest,
+    approvedSessions: [...value.approvedSessions].sort((a, b) =>
+      a.respondentId.localeCompare(b.respondentId)),
     decisionQuestion: value.decisionQuestion, hypotheses: value.hypotheses,
     guideQuestions: value.guideQuestions,
     sources: [...value.sources].map((source) => ({ studyId: source.studyId,
       transcriptId: source.transcriptId, sourceVersion: source.sourceVersion,
+      respondentId: source.respondentId, sessionId: source.sessionId,
       questionId: source.questionId, redactedText: source.redactedText,
       policyDigest: source.policyDigest,
-      qualificationDigest: source.qualificationDigest }))
+      qualificationDigest: source.qualificationDigest,
+      receipt: source.receipt }))
       .sort((a, b) => a.transcriptId.localeCompare(b.transcriptId)) });
 }
 
@@ -61,15 +120,18 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
   if (!deadline) return "withheld";
   try {
     const first = await deadline.run(() => port.readFrozenCurrent(input.studyId));
-    const key = snapshotKey(first, input.studyId);
+    const key = await deadline.run(() => snapshotKey(first, input.studyId));
     if (!first || !key) return "withheld";
     const bindingDigest = await deadline.run(() => analystTextDigest(key));
-    const stillCurrent = async () => snapshotKey(
-      await deadline.run(() => port.readFrozenCurrent(input.studyId)), input.studyId) === key;
+    const stillCurrent = async () => {
+      const current = await deadline.run(() => port.readFrozenCurrent(input.studyId));
+      return await deadline.run(() => snapshotKey(current, input.studyId)) === key;
+    };
     const adapter = {
       readCurrent: async (studyId: string) => {
         const current = await deadline.run(() => port.readFrozenCurrent(studyId));
-        return snapshotKey(current, input.studyId) === key ? current : null;
+        return await deadline.run(() => snapshotKey(current, input.studyId)) === key
+          ? current : null;
       },
       authorize: async (request: { purpose: "ai_analysis"; providerModel: string;
         promptVersion: string; promptDigest: string }) =>
