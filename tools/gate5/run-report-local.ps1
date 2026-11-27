@@ -5,7 +5,8 @@ param(
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
     'source-unqualified')]
     [string]$Scenario = 'withdrawal',
-  [switch]$FullWalkthrough
+  [switch]$FullWalkthrough,
+  [switch]$MobileTrace
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -25,6 +26,9 @@ if (-not $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -or
 }
 if ($FullWalkthrough -and $Spec -ne 'gate2-marketplace.spec.ts') {
   throw 'Full walkthrough mode requires the fictional marketplace browser case'
+}
+if ($MobileTrace -and -not $FullWalkthrough) {
+  throw 'Mobile diagnostic requires the fictional full walkthrough fixture'
 }
 if ($Scenario -eq 'source-unqualified' -and $Spec -ne 'researcher/gate3-report.spec.ts') {
   throw 'Private sentinel fixture requires the local-only Gate 3 mounted case'
@@ -109,6 +113,7 @@ try {
     if ($FullWalkthrough) {
       $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
       $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
+      if ($MobileTrace) { $env:ENVOI_GATE5_MOBILE_TRACE = '1' }
       $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
       $ErrorActionPreference = 'Continue'
       & docker cp (Join-Path $repo 'apps\web\e2e\fixtures\gate5-same-study-report.sql') `

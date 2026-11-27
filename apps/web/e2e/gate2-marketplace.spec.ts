@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
@@ -201,6 +201,66 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         await respondent.goto("/r");
         await respondent.getByRole("button", { name: "Start answering" }).click();
         await expect(respondent).toHaveURL(origin + `/r/interviews/${first.id}`);
+        if (process.env.ENVOI_GATE5_MOBILE_TRACE === "1") {
+          const mobileFirstQuestion = core[0];
+          if (!mobileFirstQuestion) throw new Error("Fictional first question is missing.");
+          const cdp = await respondentContext.newCDPSession(respondent);
+          try {
+            await respondent.setViewportSize({ width: 360, height: 780 });
+            await cdp.send("Network.enable");
+            await cdp.send("Network.setCacheDisabled", { cacheDisabled: true });
+            await cdp.send("Network.emulateNetworkConditions", {
+              offline: false, latency: 150,
+              downloadThroughput: 1_600_000 / 8,
+              uploadThroughput: 750_000 / 8,
+            });
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+            await respondent.addInitScript(() => {
+              const measure = window as unknown as { __gate5LcpMs?: number };
+              new PerformanceObserver((entries) => {
+                for (const entry of entries.getEntries())
+                  measure.__gate5LcpMs = entry.startTime;
+              }).observe({ type: "largest-contentful-paint", buffered: true });
+            });
+            const openedAt = Date.now();
+            await respondent.goto(`/r/interviews/${first.id}`);
+            await expect(respondent.getByRole("heading", { name: mobileFirstQuestion })).toBeVisible();
+            const firstQuestionMs = Date.now() - openedAt;
+            await respondent.waitForTimeout(1200);
+            const browser = await respondent.evaluate(() => {
+              const measure = window as unknown as { __gate5LcpMs?: number };
+              const scripts = (performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+                .filter((entry) => new URL(entry.name).pathname.endsWith(".js"))
+                .map((entry) => ({
+                  path: new URL(entry.name).pathname,
+                  transferBytes: entry.transferSize,
+                  encodedBytes: entry.encodedBodySize,
+                }));
+              return { lcpMs: measure.__gate5LcpMs ?? null, scripts };
+            });
+            expect(browser.lcpMs).toBeGreaterThan(0);
+            expect(browser.scripts.length).toBeGreaterThan(0);
+            const revision = execFileSync("git", ["rev-parse", "HEAD"],
+              { encoding: "utf8" }).trim();
+            const buildId = (await readFile("apps/web/.next/BUILD_ID", "utf8")).trim();
+            await writeFile("apps/web/.next/gate5-mobile-diagnostic.json", JSON.stringify({
+              revision, buildId, profile: "360px Chromium, 4x CPU, 150ms, 1.6Mbps down",
+              runs: 1, lcpMs: browser.lcpMs, firstQuestionMs,
+              requestedJsTransferBytes: browser.scripts.reduce(
+                (sum, item) => sum + item.transferBytes, 0),
+              scripts: browser.scripts,
+            }, null, 2));
+          } finally {
+            await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+            await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
+            await cdp.send("Network.emulateNetworkConditions", {
+              offline: false, latency: 0, downloadThroughput: -1,
+              uploadThroughput: -1,
+            });
+            await cdp.detach();
+            await respondent.setViewportSize({ width: 1280, height: 720 });
+          }
+        }
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
           await respondent.getByRole("textbox", { name: "Type your answer" })
