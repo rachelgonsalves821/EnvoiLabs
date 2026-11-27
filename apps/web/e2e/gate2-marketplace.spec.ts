@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
@@ -326,9 +328,15 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             await page.getByLabel("Email address").fill(email);
             await page.getByRole("checkbox", { name: /18 or older/ }).check();
             await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+            await expect.poll(async () => (await context.cookies(origin +
+              "/api/respondent/auth/callback"))
+              .some(({ name }) => name === "envoi-respondent-age"),
+            { message: "Fictional signup must commit its age proof before callback" })
+              .toBe(true);
             const link = await deliveredEmail(page, email, origin,
               "/api/respondent/auth/callback");
             await page.goto(link.href);
+            await expect(page).toHaveURL(origin + "/r/status");
             await page.goto("/r");
             await page.getByRole("button", { name: "Start answering" }).click();
             await expect(page).toHaveURL(origin + `/r/interviews/${offerId}`);
@@ -672,18 +680,31 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(respondent.getByText("5 verified profiles")).toBeVisible();
           await expect(respondent.getByText("$5.00 referral bonus vested")).toBeVisible();
 
-          const qualifiedStudyId = "90600000-0000-4000-8000-000000000001";
+          const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
+          if (!mountedDb?.startsWith("supabase_db_gate5-auth-"))
+            throw new Error("Disposable same-study database is unavailable.");
+          execFileSync("docker", ["exec", mountedDb, "psql", "-U", "postgres",
+            "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+            "-v", `offer_id=${first.id}`, "-f", "/tmp/gate5-same-study-report.sql"],
+          { stdio: "pipe" });
+          const qualifiedStudyId = study.data.id;
           const qualifiedRead = await page.request.get(
             `/api/researcher/studies/${qualifiedStudyId}/report`);
           expect(qualifiedRead.status()).toBe(200);
           expect(qualifiedRead.headers()["cache-control"]).toBe("private, no-store");
+          expect(await qualifiedRead.json()).toMatchObject({
+            studyId: qualifiedStudyId,
+            reportId: "a9800000-0000-4000-8000-000000000001",
+          });
           await page.goto(`/app/studies/${qualifiedStudyId}`);
           await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
-          await expect(page.getByText("ordered soup", { exact: true })).toBeVisible();
+          await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
           const reportDownload = page.waitForEvent("download");
           await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
-          expect((await reportDownload).suggestedFilename())
+          const exported = await reportDownload;
+          expect(exported.suggestedFilename())
             .toBe("envoi-labs-themes-and-quotes.csv");
+          expect(await readFile(await exported.path(), "utf8")).toContain("meal decision");
           return;
         }
         const second = offers.data?.[1];

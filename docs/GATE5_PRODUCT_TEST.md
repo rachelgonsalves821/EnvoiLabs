@@ -1,6 +1,6 @@
 # December 5 fictional marketplace walkthrough
 
-Status: fictional marketplace browser passed locally on `b575ca6` for ten reviewed completions and five verified referrals; its qualified report belongs to a separate seeded study in the same signed-in session. Draft PR #253's `32ed047` CI, Database and Local Auth checks passed; `b575ca6` has not yet been pushed or hosted-checked. The full same-study and protected-preview walkthrough remains open. No actual provider receipt exists. The coordinator records the final source and applied migration order before a walkthrough.
+Status: draft #253 exact `c46c2d7` has successful CI, Database and Local Auth checks. A newer local working-tree run passed ten reviewed completions, five verified referrals, and a fictional reviewed report for that same study; its source changes still need an exact committed rerun on Gate 2's combined consent guard. The protected-preview walkthrough remains open. No actual provider receipt exists. The coordinator records the final source and applied migration order before a walkthrough.
 
 ## Isolation and evidence record
 
@@ -41,7 +41,7 @@ These are local fictional checks. The protected preview walkthrough has not run.
 | 4. Ten approved completes after removal/replacement | Pass | `b575ca6` browser submitted five typed answers per respondent, reviewed one removal/replacement and reached ten approved completes plus one removed without changing the frozen $100 quote. |
 | 5. Earnings and referral | Pass | `b575ca6` browser showed three mocked $15 receipts, then registered five distinct fictional profiles through the signed-in referral route; one $5 vesting row and **5 verified profiles** / **$5 referral bonus vested** appeared without claiming bonus delivery. |
 | 6. Visa payout | Pass | `b575ca6` used an injected provider mock and the Earnings page visibly said **Payout mocked** above the synthetic Delivered $15 receipt. No TEST catalog, recipient or order receipt exists; this is the explicitly mocked option. |
-| 7. Current-qualified report and export | Unrun | `3b79f75` report browser and Gate 3's local `074320a` mounted checks passed withdrawal, re-redaction, deletion and newer-withheld, with mobile WebKit withdrawal. `b575ca6` opened/exported that qualified report in the same signed-in researcher session, but it was a **different preseeded study** from the ten-complete marketplace study. Same-study qualified publication and withheld export remain to prove. |
+| 7. Current-qualified report and export | Partial | `3b79f75` report browser and Gate 3's local `074320a` mounted checks passed withdrawal, re-redaction, deletion and newer-withheld, with mobile WebKit withdrawal. A later uncommitted local browser run qualified one typed answer from the newly fielded ten-complete study using the disposable Gate 1 job and Gate 3 reviewed publisher, then opened its nonempty report and requested CSV in the same AAL2 researcher session. This is a synthetic one-source theme, not AI synthesis across all ten answers. The exact committed combined-consent rerun and fresh withheld/export check remain. |
 | 8. Mobile interview trace | Unrun | No integrated mobile interview JavaScript/LCP trace or Gate 4 20-run measurement. |
 
 ## Required handoffs

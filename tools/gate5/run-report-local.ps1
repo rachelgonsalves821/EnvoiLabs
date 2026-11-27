@@ -96,6 +96,12 @@ try {
     if ($FullWalkthrough) {
       $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
       $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
+      $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+      $ErrorActionPreference = 'Continue'
+      & docker cp (Join-Path $repo 'apps\web\e2e\fixtures\gate5-same-study-report.sql') `
+        "$($dbContainer):/tmp/gate5-same-study-report.sql" *> (Join-Path $target 'same-study.log')
+      $ErrorActionPreference = 'Stop'
+      if ($LASTEXITCODE -ne 0) { throw 'Same-study fictional report fixture copy failed' }
     }
   }
   if ($Spec -eq 'researcher/gate3-report.spec.ts') {
