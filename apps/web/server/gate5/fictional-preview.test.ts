@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fictionalMoneyLabelsEnabled, fictionalWalkthroughEnabled } from "./fictional-preview";
+import { fictionalMoneyLabelsEnabled, fictionalWalkthroughEnabled,
+  previewFictionalMoneyWithheld } from "./fictional-preview";
 
 describe("fictional walkthrough labels", () => {
   const enabled = { ENVOI_GATE5_FICTIONAL_WALKTHROUGH: "true" };
@@ -26,5 +27,16 @@ describe("fictional walkthrough labels", () => {
       SUPABASE_URL: "https://production.example.test" })).toBe(false);
     expect(fictionalMoneyLabelsEnabled({ ENVOI_TEST_LOCAL_SUPABASE: "1",
       SUPABASE_URL: "http://127.0.0.1:54321" })).toBe(true);
+  });
+  it("withholds preview financial displays when the fictional flag or isolation approval is off", () => {
+    expect(previewFictionalMoneyWithheld({ VERCEL_ENV: "preview" })).toBe(true);
+    expect(previewFictionalMoneyWithheld({ VERCEL_ENV: "preview",
+      ENVOI_GATE5_FICTIONAL_WALKTHROUGH: "true" })).toBe(true);
+    expect(previewFictionalMoneyWithheld({ VERCEL_ENV: "preview",
+      ENVOI_GATE5_FICTIONAL_WALKTHROUGH: "true",
+      ENVOI_GATE5_ISOLATION_APPROVED: "true" })).toBe(false);
+    expect(previewFictionalMoneyWithheld({ VERCEL_ENV: "production" })).toBe(false);
+    expect(previewFictionalMoneyWithheld({ ENVOI_TEST_LOCAL_SUPABASE: "1",
+      SUPABASE_URL: "http://127.0.0.1:54321" })).toBe(false);
   });
 });

@@ -13,3 +13,8 @@ export function fictionalMoneyLabelsEnabled(
   return !env.VERCEL_ENV && env.ENVOI_TEST_LOCAL_SUPABASE === "1" &&
     env.SUPABASE_URL === "http://127.0.0.1:54321";
 }
+
+export function previewFictionalMoneyWithheld(
+  env: Record<string, string | undefined> = process.env) {
+  return env.VERCEL_ENV === "preview" && !fictionalWalkthroughEnabled(env);
+}

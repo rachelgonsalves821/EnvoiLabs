@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireRespondent } from "../../../../server/auth/identity";
 import { sessionClient } from "../../../../server/auth/supabase";
-import { fictionalMoneyLabelsEnabled } from "../../../../server/gate5/fictional-preview";
+import { fictionalMoneyLabelsEnabled, previewFictionalMoneyWithheld
+} from "../../../../server/gate5/fictional-preview";
 import { readCurrentEarnings } from "../../../../server/respondent/earnings";
 import { formatReward } from "../reward";
 import { ReferralEntry } from "./referral-entry";
@@ -24,6 +25,13 @@ export default async function RespondentEarningsPage() {
   if (process.env.ENVOI_GATE2_EARNINGS_ENABLED !== "true") notFound();
   const fictionalPayout = fictionalMoneyLabelsEnabled();
   await requireRespondent();
+  if (previewFictionalMoneyWithheld()) return (
+    <section className="respondent-earnings" aria-labelledby="respondent-earnings-heading">
+      <a href="/r">← Your studies</a>
+      <h1 id="respondent-earnings-heading">Earnings</h1>
+      <p role="status">Amounts and receipts are withheld while fictional payout mode is off in this preview.</p>
+    </section>
+  );
   const jar = await cookies();
   const client = sessionClient({ getAll: () => jar.getAll() });
   const earnings = client ? await readCurrentEarnings(client) : null;

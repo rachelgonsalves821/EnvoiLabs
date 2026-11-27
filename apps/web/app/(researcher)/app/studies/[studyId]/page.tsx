@@ -2,7 +2,8 @@ import "@envoi-labs/ui/styles.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireResearcher } from "../../../../../server/auth/identity";
-import { fictionalMoneyLabelsEnabled } from "../../../../../server/gate5/fictional-preview";
+import { fictionalMoneyLabelsEnabled, previewFictionalMoneyWithheld
+} from "../../../../../server/gate5/fictional-preview";
 import { readResearcherStudyTracking } from "../../../../../server/researcher/study-tracking";
 import workspace from "../../researcher.module.css";
 import { trackingCopy as copy } from "./copy";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "Study tracking and report | Envoi La
 
 export default async function StudyTrackingPage({ params }: { params: Promise<{ studyId: string }> }) {
   await requireResearcher();
+  if (previewFictionalMoneyWithheld()) notFound();
   const { studyId } = await params;
   const result = await readResearcherStudyTracking(studyId);
   if (result.status === 403 || result.status === 404) notFound();
