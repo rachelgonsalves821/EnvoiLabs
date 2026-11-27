@@ -244,9 +244,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         await respondent.getByLabel("Email address").fill(respondentEmail);
         await respondent.getByRole("checkbox", { name: /18 or older/ }).check();
         await respondent.getByRole("button", { name: "Email me a sign-in link" }).click();
+        await expect.poll(async () => (await respondentContext.cookies(origin +
+          "/api/respondent/auth/callback"))
+          .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
         const respondentLink = await deliveredEmail(respondent, respondentEmail, origin,
           "/api/respondent/auth/callback");
         await respondent.goto(respondentLink.href);
+        await expect(respondent).toHaveURL(origin + "/r/status");
         await respondent.goto("/r");
         await expect(respondent.getByText("$5.00")).toBeVisible();
         await expect(respondent.getByRole("button", { name: "Start answering" })).toBeVisible();
@@ -366,9 +370,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             await additionalPage.getByLabel("Email address").fill(additionalEmail);
             await additionalPage.getByRole("checkbox", { name: /18 or older/ }).check();
             await additionalPage.getByRole("button", { name: "Email me a sign-in link" }).click();
+            await expect.poll(async () => (await additionalContext.cookies(origin +
+              "/api/respondent/auth/callback"))
+              .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
             const additionalLink = await deliveredEmail(additionalPage,
               additionalEmail, origin, "/api/respondent/auth/callback");
             await additionalPage.goto(additionalLink.href);
+            await expect(additionalPage).toHaveURL(origin + "/r/status");
             await additionalPage.goto("/r");
             await additionalPage.getByRole("button", { name: "Start answering" }).click();
             await expect(additionalPage).toHaveURL(
@@ -775,9 +783,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               await referee.getByLabel("Email address").fill(email);
               await referee.getByRole("checkbox", { name: /18 or older/ }).check();
               await referee.getByRole("button", { name: "Email me a sign-in link" }).click();
+              await expect.poll(async () => (await refereeContext.cookies(origin +
+                "/api/respondent/auth/callback"))
+                .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
               const link = await deliveredEmail(referee, email, origin,
                 "/api/respondent/auth/callback");
               await referee.goto(link.href);
+              await expect(referee).toHaveURL(origin + "/r/status");
               await referee.goto("/r");
               const referralSelf = await referee.request.get("/api/respondent/referral");
               expect(referralSelf.status()).toBe(200);
