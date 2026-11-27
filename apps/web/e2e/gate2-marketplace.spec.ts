@@ -729,9 +729,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           .locator("..").getByText("$15.00")).toBeVisible();
         await expect(respondent.getByRole("heading", { name: "Delivered" })
           .locator("..").getByText("$15.00")).toBeVisible();
-        await expect(respondent.locator(".respondent-earnings-list small"))
+        await expect(respondent.locator(".respondent-earnings-list small:not([data-testid])"))
           .toHaveCount(3);
-        const receipts = await respondent.locator(".respondent-earnings-list small")
+        const receipts = await respondent.locator(".respondent-earnings-list small:not([data-testid])")
           .allTextContents();
         expect(new Set(receipts)).toHaveProperty("size", 1);
         if (fullWalkthrough) {
