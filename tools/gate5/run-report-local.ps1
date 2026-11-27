@@ -3,7 +3,7 @@ param(
     'researcher/gate3-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
-    'source-unqualified')]
+    'source-unqualified', 'reviewer-membership')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
   [switch]$MobileTrace,
@@ -130,6 +130,10 @@ try {
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = "http://127.0.0.1:$($PortBase + 3)"
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
+  if ($Spec -eq 'gate5-report.spec.ts') {
+    $env:ENVOI_GATE5_REPORT_SCENARIO = $Scenario
+    $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+  }
   $env:NEXT_TELEMETRY_DISABLED = '1'
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE1_TEST_LAUNCH = '1'

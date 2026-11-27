@@ -1,9 +1,24 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { text } from "node:stream/consumers";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { deliveredEmail, localService, loopbackOrigin, totp } from "./support/disposable-auth";
 
 const studyId = "90600000-0000-4000-8000-000000000001";
 const organizationId = "90100000-0000-4000-8000-000000000001";
+const scenarios = ["withdrawal", "reredaction", "deletion", "newest-withheld",
+  "reviewer-membership"] as const;
+
+function mutateDisposableReport(sql: string) {
+  const container = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
+  const endpoint = loopbackOrigin(process.env.SUPABASE_URL);
+  if (!/^supabase_db_gate5-auth-[0-9a-f]{8}$/.test(container ?? "") ||
+    !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(endpoint))
+    throw new Error("Refusing report mutation outside the disposable loopback stack");
+  execFileSync("docker", ["exec", container!, "psql", "-U", "postgres",
+    "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql],
+  { encoding: "utf8", stdio: "pipe" });
+}
 
 async function signInResearcher(browser: Browser, origin: string, orgId: string) {
   const db = localService();
@@ -23,7 +38,7 @@ async function signInResearcher(browser: Browser, origin: string, orgId: string)
   const link = await deliveredEmail(page, email, origin, "/api/researcher/auth/callback");
   await page.goto(link.href);
   await expect(page).toHaveURL(/\/app\/mfa$/);
-  return { page, context };
+  return { page, context, userId: user.data.user.id };
 }
 
 async function completeMfa(page: Page) {
@@ -41,7 +56,10 @@ test.describe("Gate 5 mounted current-qualified report", () => {
   "Requires isolated local Auth and the fictional nonempty report SQL fixture.");
   test.skip(({ browserName }) => browserName !== "chromium", "Disposable Chromium Auth run.");
 
-  test("AAL2 tenant read, nonempty quote, CSV and consent revocation", async ({ browser, baseURL }) => {
+  for (const scenario of scenarios) test(`${scenario} withholds current report and fresh CSV`,
+    async ({ browser, baseURL }) => {
+    test.skip(process.env.ENVOI_GATE5_REPORT_SCENARIO !== scenario,
+      "Choose one fresh disposable report mutation per run.");
     test.setTimeout(180_000);
     const origin = loopbackOrigin(baseURL);
     const db = localService();
@@ -62,7 +80,10 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       expect(ready.headers()["cache-control"]).toBe("private, no-store");
       const payload = await ready.json();
       expect(payload.summary.themes).toHaveLength(1);
+      expect(payload.summary.themes[0]).toMatchObject({ count: 1, total: 10,
+        confidence: "low" });
       expect(payload.summary.themes[0].supportingQuotes[0].exactText).toBe("ordered soup");
+      expect(payload.summary.hypotheses).toEqual([]);
       expect(JSON.stringify(payload)).not.toContain("Private fictional reason");
 
       const otherOrg = await db.from("organizations").insert({
@@ -84,25 +105,57 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       await owner.page.goto(`/app/studies/${studyId}`);
       await expect(owner.page.getByRole("heading", { name: "Research report" })).toBeVisible();
       await expect(owner.page.getByText("One fictional soup order")).toBeVisible();
+      await expect(owner.page.getByText("1 of 10 respondents · low confidence"))
+        .toBeVisible();
       await expect(owner.page.getByText("ordered soup", { exact: true })).toBeVisible();
       const downloadPromise = owner.page.waitForEvent("download");
       await owner.page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
       const download = await downloadPromise;
       expect(download.suggestedFilename()).toBe("envoi-labs-themes-and-quotes.csv");
+      const stream = await download.createReadStream();
+      expect(stream).not.toBeNull();
+      const csv = await text(stream!);
+      expect(csv).toContain('"1","10","low","supporting","ordered soup"');
+      expect(csv).not.toContain("Private fictional reason");
 
-      const revoked = await db.from("consents").insert({
-        respondent_id: "90500000-0000-4000-8000-000000000001",
-        purpose: "researcher_access", granted: false,
-        text_version: "fictional-withdrawal",
-        created_at: new Date(Date.now() + 2000).toISOString(),
-      });
-      if (revoked.error) throw new Error("Fictional consent withdrawal failed");
-      expect((await owner.page.request.get(route)).status()).toBe(404);
+      if (scenario === "withdrawal") {
+        const revoked = await db.from("consents").insert({
+          respondent_id: "90500000-0000-4000-8000-000000000001",
+          purpose: "researcher_access", granted: false,
+          text_version: "fictional-withdrawal",
+          created_at: new Date(Date.now() + 2000).toISOString(),
+        });
+        if (revoked.error) throw new Error("Fictional consent withdrawal failed");
+      } else if (scenario === "reredaction") {
+        mutateDisposableReport("update public.transcripts set redacted_text = " +
+          "'A current fictional answer.' where id = 'a9700000-0000-4000-8000-000000000005'");
+      } else if (scenario === "deletion") {
+        mutateDisposableReport("update public.respondents set status = 'deleted' " +
+          "where id = '90500000-0000-4000-8000-000000000001'");
+      } else if (scenario === "newest-withheld") {
+        mutateDisposableReport("insert into public.reports " +
+          "(id, study_id, version, state, summary_json) values " +
+          "('a9700000-0000-4000-8000-000000000099', " +
+          "'90600000-0000-4000-8000-000000000001', 2, 'ready', " +
+          "'{\"raw\":\"newer withheld fictional report\"}'::jsonb)");
+      } else {
+        mutateDisposableReport("delete from public.researchers where auth_user_id = '" +
+          owner.userId + "'::uuid");
+      }
+      const denied = await owner.page.request.get(route);
+      expect(denied.status()).toBe(scenario === "reviewer-membership" ? 403 : 404);
+      expect(denied.headers()["cache-control"]).toBe("private, no-store");
+      expect(await denied.text()).not.toContain("ordered soup");
       const unexpectedDownload = owner.page.waitForEvent("download", { timeout: 2000 })
         .then(() => true, () => false);
       await owner.page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
       expect(await unexpectedDownload).toBe(false);
       await expect(owner.page.getByText("The report is currently unavailable.")).toBeVisible();
+      await expect(owner.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
+      await owner.page.reload();
+      await expect(owner.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
+      await expect(owner.page.getByRole("button", { name: "Download themes and quotes CSV" }))
+        .toHaveCount(0);
     } finally { await owner.context.close(); }
   });
 });
