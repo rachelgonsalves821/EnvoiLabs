@@ -42,6 +42,8 @@ export async function qualifyPrivateAnalysisOutput(
   try {
     const bindingKey = await qualifiedAnalysisBindingKey(snapshot, snapshot.studyId);
     if (!bindingKey || !ownKeys(draft, draftKeys) || draft.studyId !== snapshot.studyId
+      || [draft.inputTokens, draft.outputTokens, draft.latencyMs, draft.costMicros]
+        .some((value) => !Number.isSafeInteger(value) || value < 0)
       || !Array.isArray(draft.sources) || draft.sources.length !== snapshot.sources.length
       || !draft.sources.every((source) => ownKeys(source, sourceKeys))
       || !Array.isArray(draft.mapEvidence)
@@ -75,6 +77,8 @@ export async function qualifyPrivateAnalysisOutput(
     }
     const draftJson = JSON.stringify(draft);
     const screenedJson = JSON.stringify(screened);
+    if (new TextEncoder().encode(draftJson).length > 1048576
+      || new TextEncoder().encode(screenedJson).length > 1048576) return null;
     return { scope: "private_evidence_only", studyId: snapshot.studyId,
       quoteId: snapshot.quoteId, reviewerReceiptId: snapshot.reviewerReceiptId,
       bindingDigest: await analystTextDigest(bindingKey),

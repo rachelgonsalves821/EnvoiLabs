@@ -131,6 +131,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
         ? { ...quote, rationale: "private marker" } : quote) })) })).toBeNull();
   expect(await qualify(frozen, { ...stored.draft,
     output: { privateDraft: "malformed" } })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft, costMicros: -1 })).toBeNull();
   expect((await qualify({ ...frozen, quoteId: id(398) }))?.bindingDigest)
     .not.toBe(stored.bindingDigest);
   expect((await qualify({ ...frozen, reviewerReceiptId: id(397) }))?.bindingDigest)
