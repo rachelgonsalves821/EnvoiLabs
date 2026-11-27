@@ -721,6 +721,11 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             `/api/researcher/studies/${qualifiedStudyId}/report`);
           expect(revokedRead.status()).toBe(404);
           expect(revokedRead.headers()["cache-control"]).toBe("private, no-store");
+          let staleExportDownloaded = false;
+          page.once("download", () => { staleExportDownloaded = true; });
+          await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
+          await expect(page.getByText("The report is currently unavailable.")).toBeVisible();
+          expect(staleExportDownloaded).toBe(false);
           await page.reload();
           await expect(page.getByText("meal decision", { exact: true })).toHaveCount(0);
           await expect(page.getByRole("button", { name: "Download themes and quotes CSV" }))
