@@ -1,5 +1,28 @@
 # Analyst evidence held-out evaluation
 
+## Ten-study fictional pipeline rehearsal
+
+Run `pnpm --filter @envoi-labs/ai exec vitest run test/analyst-ten-study-rehearsal.test.ts`.
+This frozen in-repository fixture has ten distinct invented studies, ten redacted
+source versions per study, one hand-labeled theme per study, and a fixed model
+and map/reduce prompt version. The deterministic injected provider runs the
+actual private map/reduce draft and exact-span evidence screen; the test also
+builds a review-required private hypothesis/next-study draft. It scores each
+study for expected-theme coverage, exact Unicode quote membership, count error,
+unsupported claim count and proposal grounding. It makes no external call.
+
+The rehearsal baseline is 10/10 expected themes, 100/100 exact quotes, 0/10
+theme counts beyond the ±1 tolerance, 0/10 unsupported claims in the fixed
+outputs, and 10/10 private next-study drafts grounded to their fixture topic.
+An injected unsupported claim with otherwise valid quotes is accepted by the
+structural evidence screen and rejected by the hand-label check. This shows
+why an independent reviewer and trusted current-source publication boundary
+remain necessary. These fixed outputs are development fixtures, **not** a
+held-out model result or the BUILD_PLAN analyst acceptance result. The separate
+ten-study independent sampling, labels, provider receipts and current consent/
+qualification checks below remain open. No prompt, transcript or rationale is
+written to console output.
+
 The `--synthetic` run repeats ten fictional redacted studies and marks its rubric result unproved. It tests the scorer only.
 
 ## Independent ten-study run
