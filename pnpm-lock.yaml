@@ -76,7 +76,11 @@ importers:
         specifier: 3.6.4
         version: 3.6.4
 
-  packages/ai: {}
+  packages/ai:
+    dependencies:
+      '@envoi-labs/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/contracts:
     dependencies:
