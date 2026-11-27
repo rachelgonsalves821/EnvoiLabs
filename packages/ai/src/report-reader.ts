@@ -84,7 +84,10 @@ function snapshot(value: unknown, studyId: string): value is PublicReportSnapsho
   return fields(summary, ["version", "executiveAnswer", "themes", "hypotheses"])
     && summary.version === 2 && nonblank(summary.executiveAnswer)
     && Array.isArray(summary.themes) && summary.themes.every((item) => theme(item, studyId))
-    && Array.isArray(summary.hypotheses) && summary.hypotheses.every((item) =>
+    // Migration 189 withholds every nonempty hypothesis set until its
+    // evidence-linked reviewer contract exists. Mirror that rule at display.
+    && Array.isArray(summary.hypotheses) && summary.hypotheses.length === 0
+    && summary.hypotheses.every((item) =>
       record(item) && fields(item, ["hypothesis", "result"])
       && nonblank(item.hypothesis) && ["supported", "weakened", "untested"].includes(String(item.result)));
 }

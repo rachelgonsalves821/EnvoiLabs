@@ -8,7 +8,7 @@ const quote = { studyId, transcriptId: id(3), sourceVersion: id(4), startChar: 0
 const current = { reportId: id(2), studyId, summary: { version: 2, executiveAnswer: "One order",
   themes: [{ claim: "A diner ordered soup", count: 1, total: 1, confidence: "medium",
     supportingQuotes: [quote], contradictingQuotes: [] }],
-  hypotheses: [{ hypothesis: "Fees matter", result: "untested" }] } };
+  hypotheses: [] } };
 
 describe("qualified report view and export boundary", () => {
   it("shows a current public report and re-reads on export", async () => {
@@ -50,6 +50,8 @@ describe("qualified report view and export boundary", () => {
       { ...current, studyId: id(999) },
       { ...current, summary: { ...current.summary, version: 1 } },
       { ...current, summary: { ...current.summary, followUpBrief: { raw: "private" } } },
+      { ...current, summary: { ...current.summary,
+        hypotheses: [{ hypothesis: "Fees matter", result: "supported" }] } },
       { ...current, summary: { ...current.summary, themes: [{ ...current.summary.themes[0],
         supportingQuotes: [{ ...quote, rationale: "private" }] }] } },
       { ...current, summary: { ...current.summary, themes: [{ ...current.summary.themes[0],

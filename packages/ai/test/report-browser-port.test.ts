@@ -56,6 +56,17 @@ it("withholds a 200 report without a private no-store response policy", async ()
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+it("withholds a cache-safe 200 model hypothesis verdict and denies CSV", async () => {
+  const unreviewed = { ...report, summary: { ...report.summary,
+    hypotheses: [{ hypothesis: "Fictional fee", result: "supported" }] } };
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(unreviewed),
+    { status: 200, headers: { "cache-control": "private, no-store" } }));
+  const controller = new ReportUiController(reportBrowserPort(fetcher), studyId);
+  expect(await controller.refresh()).toEqual({ kind: "withheld", canExport: false });
+  expect(await controller.requestExport()).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("denies export when the synthetic qualified endpoint withholds the newest report", async () => {
   const db = { requester: "fictional-researcher" };
   const loader = vi.fn().mockResolvedValueOnce(report).mockResolvedValueOnce(null);
