@@ -63,6 +63,13 @@ export async function POST(request: NextRequest) {
     typeof input.requestId !== "string" || !uuid.test(input.requestId))) return failure(400);
   if (referral && (typeof input.vestingId !== "string" || !uuid.test(input.vestingId)))
     return failure(400);
+  // The operator must bind this deployment to one reviewed fictional intent.
+  // A leaked route bearer cannot enumerate or nominate other vestings/batches.
+  if (referral && input.vestingId !== process.env.ENVOI_GATE5_VISA_TEST_VESTING_ID)
+    return failure(403);
+  if (batch && (input.respondentId !== process.env.ENVOI_GATE5_VISA_TEST_RESPONDENT_ID ||
+    input.requestId !== process.env.ENVOI_GATE5_VISA_TEST_REQUEST_ID))
+    return failure(403);
   const client = trustedClient();
   if (!client) return failure(503);
   try {
@@ -75,6 +82,7 @@ export async function POST(request: NextRequest) {
         requestId: input.requestId as string, annualCapCents: 200000,
       });
     return reply(200, { status, mode: "tremendous_test_sandbox",
+      notice: "TEST sandbox only. No real Visa issued.",
       source: referral ? "referral_vesting" : "approved_answer_batch" });
   } catch { return failure(503); }
 }

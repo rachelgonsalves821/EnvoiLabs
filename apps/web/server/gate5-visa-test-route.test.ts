@@ -26,6 +26,9 @@ function enabled() {
   vi.stubEnv("ENVOI_GATE5_VISA_TEST_ENABLED", "true");
   vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "true");
   vi.stubEnv("ENVOI_GATE5_VISA_TEST_SECRET", secret);
+  vi.stubEnv("ENVOI_GATE5_VISA_TEST_RESPONDENT_ID", respondentId);
+  vi.stubEnv("ENVOI_GATE5_VISA_TEST_REQUEST_ID", requestId);
+  vi.stubEnv("ENVOI_GATE5_VISA_TEST_VESTING_ID", vestingId);
   vi.stubEnv("TREMENDOUS_TEST_API_KEY", "TEST_fixture");
   vi.stubEnv("SUPABASE_URL", "https://fictional-preview.supabase.co");
   vi.stubEnv("ENVOI_GATE5_ISOLATED_DATABASE_URL", "https://fictional-preview.supabase.co");
@@ -72,6 +75,12 @@ describe("default-off TEST Visa invocation", () => {
     expect((await POST(request("wrong"))).status).toBe(403);
     expect((await POST(request("wrong", { kind: "referral", vestingId }))).status)
       .toBe(403);
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_VESTING_ID", "");
+    expect((await POST(request(secret, { kind: "referral", vestingId }))).status)
+      .toBe(403);
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_VESTING_ID", vestingId);
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_REQUEST_ID", "");
+    expect((await POST(request())).status).toBe(403);
     expect(issue).not.toHaveBeenCalled();
     expect(issueReferral).not.toHaveBeenCalled();
   });
@@ -84,7 +93,8 @@ describe("default-off TEST Visa invocation", () => {
     const response = await POST(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "ordered",
-      mode: "tremendous_test_sandbox", source: "approved_answer_batch" });
+      mode: "tremendous_test_sandbox", source: "approved_answer_batch",
+      notice: "TEST sandbox only. No real Visa issued." });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(issue).toHaveBeenCalledExactlyOnceWith({ client,
       apiKey: "TEST_fixture", respondentId, requestId, annualCapCents: 200000 });
@@ -99,7 +109,8 @@ describe("default-off TEST Visa invocation", () => {
     const response = await POST(request(secret, { kind: "referral", vestingId }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "below_minimum",
-      mode: "tremendous_test_sandbox", source: "referral_vesting" });
+      mode: "tremendous_test_sandbox", source: "referral_vesting",
+      notice: "TEST sandbox only. No real Visa issued." });
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(issueReferral).toHaveBeenCalledExactlyOnceWith({ client,
       apiKey: "TEST_fixture", vestingId, annualCapCents: 200000 });
