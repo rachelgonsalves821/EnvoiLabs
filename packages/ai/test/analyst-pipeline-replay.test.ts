@@ -11,6 +11,8 @@ import { preflightReviewedAnalysisDecision,
   type TrustedReviewedAnalysisDecision } from "../src/reviewed-analysis-decision.js";
 import { createFrozenQualifiedAnalysisReader,
   parseFrozenQualifiedAnalysisSnapshot } from "../src/qualified-analysis-reader.js";
+import { attestQualifiedPrivateAnalysisOutput } from
+  "../src/private-analysis-attestation.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -105,10 +107,16 @@ it("stores only a complete current-qualified private proposal and withholds stal
   let current = frozen;
   const authorizeCurrent = vi.fn(async (request: { promptVersion: string }) =>
     request.promptVersion.length > 0);
+  const attestPrivateOutput = vi.fn(async ({ qualification }:
+    Parameters<CurrentAnalysisPort["attestPrivateOutput"]>[0]) => ({
+    scope: "restricted_private_output" as const, receiptId: id(720),
+    bindingDigest: qualification.bindingDigest,
+    draftDigest: qualification.draftDigest,
+    screenedDigest: qualification.screenedDigest }));
   const writePrivateProposal = vi.fn(async (input:
     Parameters<CurrentAnalysisPort["writePrivateProposal"]>[0]) => !!input.studyId);
   const port = { readFrozenCurrent: vi.fn(async () => current),
-    authorizeCurrent, writePrivateProposal };
+    authorizeCurrent, attestPrivateOutput, writePrivateProposal };
   const generate = vi.fn(async (request: { promptVersion: string;
     messages: readonly { content: string }[] }): Promise<LLMResponse> => {
     if (request.promptVersion === prompt.mapPromptVersion) {
@@ -129,7 +137,9 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(generate).toHaveBeenCalledTimes(41);
   expect(writePrivateProposal).toHaveBeenCalledTimes(1);
   expect(writePrivateProposal.mock.calls[0]![0]).toMatchObject({ studyId,
-    snapshot: frozen, screened: { themes: [{ position: 1 }] } });
+    snapshot: frozen, screened: { themes: [{ position: 1 }] },
+    attestation: { scope: "restricted_private_output", receiptId: id(720) } });
+  expect(attestPrivateOutput).toHaveBeenCalledTimes(1);
   expect(writePrivateProposal.mock.calls[0]![0].bindingKey)
     .toBe(await qualifiedAnalysisBindingKey(frozen, studyId));
   expect(writePrivateProposal.mock.calls[0]![0].bindingDigest)
@@ -175,6 +185,54 @@ it("stores only a complete current-qualified private proposal and withholds stal
     .not.toBe(stored.bindingDigest);
   expect((await qualify({ ...frozen, reviewerReceiptId: id(397) }))?.bindingDigest)
     .not.toBe(stored.bindingDigest);
+  let validatorCurrent = frozen;
+  const qualifyText = vi.fn(async ({ text }: { text: string }) =>
+    !text.includes("Disallowed invented claim"));
+  const attestExact = vi.fn(async () => id(720));
+  const validatorPort = { readCurrent: vi.fn(async () => validatorCurrent),
+    qualifyText, attestExact };
+  const attestInput = { studyId, quoteId: frozen.quoteId,
+    reviewerReceiptId: frozen.reviewerReceiptId,
+    draft: stored.draft, screened: stored.screened,
+    qualification: stored.qualification };
+  const attest = (changed: typeof attestInput = attestInput) =>
+    attestQualifiedPrivateAnalysisOutput(validatorPort, changed);
+  expect(await attest()).toMatchObject({ scope: "restricted_private_output",
+    receiptId: id(720), bindingDigest: stored.bindingDigest,
+    draftDigest: stored.qualification.draftDigest });
+  expect(attestExact).toHaveBeenCalledWith({ studyId,
+    reviewerReceiptId: frozen.reviewerReceiptId,
+    bindingDigest: stored.bindingDigest,
+    draftJson: stored.qualification.draftJson,
+    screenedJson: stored.qualification.screenedJson });
+  attestExact.mockClear();
+  const invalidQuoteDraft = { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme,
+      supportingQuotes: theme.supportingQuotes.map((quote, index) => index === 0
+        ? { ...quote, exactText: "Unsupported invented span" } : quote) })) } };
+  expect(await attest({ ...attestInput, draft: invalidQuoteDraft })).toBeNull();
+  expect(attestExact).not.toHaveBeenCalled();
+  validatorCurrent = { ...frozen, guideDigest: "0".repeat(64) };
+  expect(await attest()).toBeNull();
+  validatorCurrent = { ...frozen, sources: frozen.sources.map((source, index) =>
+    index === 0 ? { ...source, policyDigest: "0".repeat(64),
+      receipt: { ...source.receipt, policyDigest: "0".repeat(64) } } : source) };
+  expect(await attest()).toBeNull();
+  validatorCurrent = { ...frozen, sources: frozen.sources.map((source, index) =>
+    index === 0 ? { ...source, sourceVersion: id(721) } : source) };
+  expect(await attest()).toBeNull();
+  expect(attestExact).not.toHaveBeenCalled();
+  validatorCurrent = frozen;
+  const blockedDraft = { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme,
+      claim: "Disallowed invented claim" })) } };
+  const blockedQualification = await qualify(frozen, blockedDraft);
+  expect(blockedQualification).not.toBeNull();
+  expect(await attest({ ...attestInput, draft: blockedDraft,
+    qualification: blockedQualification! })).toBeNull();
+  expect(qualifyText.mock.calls.some(([request]) =>
+    request.text === "Disallowed invented claim")).toBe(true);
+  expect(attestExact).not.toHaveBeenCalled();
   const review: TrustedReviewedAnalysisDecision = {
     decisionReceiptId: id(701), proposalId: id(702), reviewerAuthUserId: id(703),
     action: "approve", studyId, quoteId: frozen.quoteId,
@@ -233,6 +291,9 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
     .not.toContain("Private invented rationale");
   writePrivateProposal.mockClear();
+  attestPrivateOutput.mockResolvedValueOnce(null as never);
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+  expect(writePrivateProposal).not.toHaveBeenCalled();
   const missingBindings = [
     { ...frozen, sourceSetVersion: undefined },
     { ...frozen, quoteId: undefined },
