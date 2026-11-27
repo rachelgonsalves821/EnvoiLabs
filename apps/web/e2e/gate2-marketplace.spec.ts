@@ -962,7 +962,14 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               await readGate;
               holdNextRead = false;
             }
-            if (withdrawalApplied && !held) freshAfterWithdrawal.push(response.status());
+            if (withdrawalApplied && !held) {
+              freshAfterWithdrawal.push(response.status());
+              if (response.status() === 409) {
+                const denied = await response.json() as Record<string, unknown>;
+                expect(denied).toEqual({ ok: false });
+                expect(denied).not.toHaveProperty("nextQuestion");
+              }
+            }
             if (!response.ok()) {
               await route.fulfill({ response });
               if (held) signalReadFinished();
