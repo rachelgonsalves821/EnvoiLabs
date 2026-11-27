@@ -110,10 +110,62 @@ describe("transcription adapters", () => {
     await expect(provider.transcribe(audio)).resolves.toMatchObject({
       provider: "groq", model: "whisper-large-v3-turbo", text: "Fallback transcript.", costMicros: 6,
     });
+    expect(fetchPrimary).toHaveBeenCalledTimes(2);
+    expect(fetchFallback).toHaveBeenCalledOnce();
+    expect(fetchPrimary.mock.invocationCallOrder[1]).toBeLessThan(fetchFallback.mock.invocationCallOrder[0]!);
     const [url, init] = fetchFallback.mock.calls[0] ?? [];
     expect(url).toBe("https://api.groq.com/openai/v1/audio/transcriptions");
     expect((init?.body as FormData).get("response_format")).toBe("verbose_json");
     expect(costMicros).toHaveBeenCalledWith(expect.objectContaining({ provider: "groq", durationSeconds: 2.5 }));
+  });
+
+  it("returns a successful primary retry without calling fallback", async () => {
+    const fetchPrimary = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ text: "Recovered primary." }));
+    const fetchFallback = vi.fn<typeof globalThis.fetch>();
+    const provider = withTranscriptionFallback(
+      createOpenAITranscriber({ ...transcriptionOptions, fetch: fetchPrimary }),
+      createGroqTranscriber({ ...transcriptionOptions, fetch: fetchFallback }),
+    );
+
+    await expect(provider.transcribe(audio)).resolves.toMatchObject({ provider: "openai", text: "Recovered primary." });
+    expect(fetchPrimary).toHaveBeenCalledTimes(2);
+    expect(fetchFallback).not.toHaveBeenCalled();
+  });
+
+  it("passes a caller deadline to the active fetch and never retries after it expires", async () => {
+    const deadline = new AbortController();
+    const fetchPrimary = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+      deadline.abort();
+      expect(init?.signal?.aborted).toBe(true);
+      return new Response(null, { status: 503 });
+    });
+    const fetchFallback = vi.fn<typeof globalThis.fetch>();
+    const authorizeAdditionalAttempt = vi.fn(async () => true);
+    const provider = withTranscriptionFallback(
+      createOpenAITranscriber({ ...transcriptionOptions, fetch: fetchPrimary }),
+      createGroqTranscriber({ ...transcriptionOptions, fetch: fetchFallback }),
+    );
+
+    await expect(provider.transcribe({ ...audio, signal: deadline.signal, authorizeAdditionalAttempt }))
+      .rejects.toMatchObject({ name: "TimeoutError" });
+    expect(fetchPrimary).toHaveBeenCalledOnce();
+    expect(fetchFallback).not.toHaveBeenCalled();
+    expect(authorizeAdditionalAttempt).not.toHaveBeenCalled();
+  });
+
+  it("uses fallback immediately for a primary rate limit", async () => {
+    const fetchPrimary = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, { status: 429 }));
+    const fetchFallback = vi.fn<typeof globalThis.fetch>().mockResolvedValue(Response.json({ text: "Secondary transcript." }));
+    const provider = withTranscriptionFallback(
+      createOpenAITranscriber({ ...transcriptionOptions, fetch: fetchPrimary }),
+      createGroqTranscriber({ ...transcriptionOptions, fetch: fetchFallback }),
+    );
+
+    await expect(provider.transcribe(audio)).resolves.toMatchObject({ provider: "groq" });
+    expect(fetchPrimary).toHaveBeenCalledOnce();
+    expect(fetchFallback).toHaveBeenCalledOnce();
   });
 
   it("rejects unsupported audio before either vendor is called", async () => {
@@ -136,6 +188,7 @@ describe("transcription adapters", () => {
     await expect(provider.transcribe(audio)).rejects.toMatchObject({
       provider: "openai", kind: "http", status: 400,
     });
+    expect(fetch).toHaveBeenCalledOnce();
     expect(fallback).not.toHaveBeenCalled();
   });
 

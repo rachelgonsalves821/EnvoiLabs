@@ -1,4 +1,5 @@
 import type { Transcriber, Transcription } from "./index.js";
+import { TranscriptionAuthorizationError } from "./providers.js";
 
 type Lease = { answerId: string; leaseId: string };
 type Recording = { storagePath: string; mime: string; bytes: number; sha256: string };
@@ -42,10 +43,13 @@ export async function runGate1AnswerJob(ports: Gate1ProcessingPorts): Promise<Co
         const audio = await ports.readRecording(claim.audio.storagePath);
         if (await matchesRecording(audio, claim.audio)) {
           if (!await ports.validate(lease)) return "stale";
-          transcription = await transcriber.transcribe({ audio, mediaType: claim.audio.mime });
+          transcription = await transcriber.transcribe({
+            audio, mediaType: claim.audio.mime, authorizeAdditionalAttempt: () => ports.validate(lease),
+          });
         }
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof TranscriptionAuthorizationError) return "stale";
       // Provider and storage failures only change job scheduling.
     }
     if (!transcription) {

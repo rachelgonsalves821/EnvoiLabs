@@ -21,6 +21,9 @@ export interface LLMProvider {
 export interface TranscriptionRequest {
   readonly audio: Uint8Array<ArrayBuffer>;
   readonly mediaType: string;
+  readonly signal?: AbortSignal;
+  /** Recheck the caller's authorization before sending the audio again. */
+  readonly authorizeAdditionalAttempt?: () => Promise<boolean>;
 }
 
 export interface Transcription {
