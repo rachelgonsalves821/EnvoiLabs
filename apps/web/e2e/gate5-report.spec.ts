@@ -6,6 +6,8 @@ import { deliveredEmail, localService, loopbackOrigin, totp } from "./support/di
 
 const studyId = "90600000-0000-4000-8000-000000000001";
 const organizationId = "90100000-0000-4000-8000-000000000001";
+const reportId = "a9700000-0000-4000-8000-000000000006";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const scenarios = ["withdrawal", "reredaction", "deletion", "newest-withheld",
   "reviewer-membership"] as const;
 
@@ -16,8 +18,39 @@ function mutateDisposableReport(sql: string) {
     !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(endpoint))
     throw new Error("Refusing report mutation outside the disposable loopback stack");
   return execFileSync("docker", ["exec", container!, "psql", "-U", "postgres",
-    "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-t", "-A", "-c", sql],
+    "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-q", "-t", "-A", "-c", sql],
   { encoding: "utf8", stdio: "pipe" }).trim();
+}
+
+function assertDirectReportDenied(role: "anon" | "authenticated",
+  userId?: string, aal: "aal1" | "aal2" = "aal1") {
+  if (userId && !uuid.test(userId)) throw new Error("Invalid fictional auth subject");
+  const claims = role === "anon" ? "{}" : JSON.stringify({
+    sub: userId, role: "authenticated", aal,
+  });
+  const receipt = mutateDisposableReport(`begin;
+    set local role ${role};
+    set local request.jwt.claims = '${claims}';
+    do $$ declare payload jsonb; matches bigint; begin
+      begin
+        select public.read_gate3_current_qualified_report('${studyId}'::uuid)
+          into payload;
+        if payload is not null then raise exception 'direct RPC exposed report'; end if;
+      exception when insufficient_privilege then null; end;
+      begin
+        select count(*) into matches from research.reports
+          where id = '${reportId}'::uuid;
+        if matches <> 0 then raise exception 'qualified view exposed report'; end if;
+      exception when insufficient_privilege then null; end;
+      begin
+        select count(*) into matches from public.reports
+          where id = '${reportId}'::uuid;
+        if matches <> 0 then raise exception 'report table exposed row'; end if;
+      exception when insufficient_privilege then null; end;
+    end $$;
+    rollback;
+    select 'denied';`);
+  expect(receipt).toContain("denied");
 }
 
 async function signInResearcher(browser: Browser, origin: string, orgId: string) {
@@ -67,6 +100,21 @@ test.describe("Gate 5 mounted current-qualified report", () => {
     const owner = await signInResearcher(browser, origin, organizationId);
     try {
       const route = `/api/researcher/studies/${studyId}/report`;
+      assertDirectReportDenied("anon");
+      const anonymous = await browser.newContext({ baseURL: origin });
+      try {
+        const guest = await anonymous.newPage();
+        const guestRead = await guest.request.get(route);
+        expect(guestRead.status()).toBe(403);
+        expect(guestRead.headers()["cache-control"]).toBe("private, no-store");
+        expect(await guestRead.text()).not.toContain("ordered soup");
+        await guest.goto(`/app/studies/${studyId}`);
+        await expect(guest).toHaveURL(/\/app\/sign-in/);
+        await expect(guest.getByText("ordered soup", { exact: true })).toHaveCount(0);
+        await expect(guest.getByRole("button", { name: "Download themes and quotes CSV" }))
+          .toHaveCount(0);
+      } finally { await anonymous.close(); }
+      assertDirectReportDenied("authenticated", owner.userId);
       const preMfa = await owner.page.request.get(route);
       expect(preMfa.status()).toBe(403);
       expect(preMfa.headers()["cache-control"]).toBe("private, no-store");
@@ -94,6 +142,7 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       const other = await signInResearcher(browser, origin, otherOrg.data.id);
       try {
         await completeMfa(other.page);
+        assertDirectReportDenied("authenticated", other.userId, "aal2");
         const denied = await other.page.request.get(route);
         expect(denied.status()).toBe(403);
         expect(denied.headers()["cache-control"]).toBe("private, no-store");
@@ -152,6 +201,8 @@ test.describe("Gate 5 mounted current-qualified report", () => {
           "select count(*) from changed")).toBe("1");
       }
       const denied = await owner.page.request.get(route);
+      if (scenario === "withdrawal" || scenario === "reviewer-membership")
+        assertDirectReportDenied("authenticated", owner.userId, "aal2");
       expect(denied.status()).toBe(scenario === "reviewer-membership" ? 403 : 404);
       expect(denied.headers()["cache-control"]).toBe("private, no-store");
       expect(await denied.text()).not.toContain("ordered soup");
