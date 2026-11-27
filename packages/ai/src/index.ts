@@ -53,5 +53,6 @@ export * from "./analyst-map-reduce.js";
 export * from "./current-analysis-run.js";
 export * from "./private-analysis-qualification.js";
 export * from "./reviewed-analysis-decision.js";
+export * from "./qualified-analysis-reader.js";
 export * from "./analyst-evidence-screen.js";
 export * from "./analyst-hypothesis-draft.js";

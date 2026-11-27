@@ -9,6 +9,8 @@ import { analystTextDigest } from "../src/analyst-draft.js";
 import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
 import { preflightReviewedAnalysisDecision,
   type TrustedReviewedAnalysisDecision } from "../src/reviewed-analysis-decision.js";
+import { createFrozenQualifiedAnalysisReader,
+  parseFrozenQualifiedAnalysisSnapshot } from "../src/qualified-analysis-reader.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -65,6 +67,41 @@ it("stores only a complete current-qualified private proposal and withholds stal
     sources: qualifiedSources, approvedSessions, guideDigest: "c".repeat(64),
     quoteId: id(399), sourceSetVersion: id(400), consentRevision: id(401),
     reviewerReceiptId: id(402), briefVersion: 1, pricingConfigVersion: 101 };
+  const expected = { studyId, quoteId: frozen.quoteId,
+    researcherAuthUserId: id(800), providerModel: prompt.providerModel,
+    promptVersion: prompt.mapPromptVersion,
+    promptDigest: await analystTextDigest(prompt.mapSystemPrompt) };
+  const reader = { readReviewedSnapshot: vi.fn(async () =>
+    JSON.parse(JSON.stringify(frozen)) as unknown) };
+  const typedReader = createFrozenQualifiedAnalysisReader(reader, expected);
+  expect(await typedReader.readFrozenCurrent(studyId)).toEqual(frozen);
+  expect(reader.readReviewedSnapshot).toHaveBeenCalledWith(expected);
+  expect(await typedReader.readFrozenCurrent(id(801))).toBeNull();
+  expect(reader.readReviewedSnapshot).toHaveBeenCalledTimes(1);
+  const parsed = (raw: unknown) => parseFrozenQualifiedAnalysisSnapshot(raw, expected);
+  for (const bad of [
+    { ...frozen, surprise: "private" },
+    { ...frozen, quoteId: id(802) },
+    { ...frozen, approvedSessions: frozen.approvedSessions.slice(1) },
+    { ...frozen, guideDigest: undefined },
+    { ...frozen, sourceSetVersion: undefined },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, respondentId: undefined } : source) },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, surprise: "raw" } : source) },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, receipt: { ...source.receipt, redactedTextDigest: "0".repeat(64) } }
+      : source) },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, policyDigest: "0".repeat(64),
+        receipt: { ...source.receipt, policyDigest: "0".repeat(64) } } : source) },
+  ]) expect(await parsed(bad)).toBeNull();
+  expect(await parseFrozenQualifiedAnalysisSnapshot(frozen,
+    { ...expected, reviewerReceiptId: id(803) })).toBeNull();
+  expect(await parseFrozenQualifiedAnalysisSnapshot(frozen,
+    { ...expected, consentRevision: id(804) })).toBeNull();
+  expect(await parseFrozenQualifiedAnalysisSnapshot(frozen,
+    { ...expected, guideDigest: "0".repeat(64) })).toBeNull();
   let current = frozen;
   const authorizeCurrent = vi.fn(async (request: { promptVersion: string }) =>
     request.promptVersion.length > 0);
