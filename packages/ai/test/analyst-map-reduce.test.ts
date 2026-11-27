@@ -4,6 +4,7 @@ import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
   "../src/analyst-map-reduce.js";
 import { screenAnalystV2Evidence } from "../src/analyst-evidence-screen.js";
 import type { AnalystMapReduceSnapshot } from "../src/analyst-map-reduce.js";
+import { observeAiCalls } from "../src/ai-call-observability.js";
 
 const id = (n: number) => `a9700000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const source = (n: number, redactedText: string) => ({ studyId: id(1),
@@ -50,6 +51,17 @@ function setup() {
 }
 
 describe("private analyst map and reduce", () => {
+  it("emits one private numeric receipt for each map and reduce provider call", async () => {
+    const { port, provider } = setup();
+    const receipts: unknown[] = [];
+    expect(await runAnalystMapReduceDraft(port, observeAiCalls(provider,
+      (receipt) => receipts.push(receipt)), input)).not.toBeNull();
+    expect(receipts).toHaveLength(3);
+    expect(receipts).toEqual(Array(3).fill(expect.objectContaining({
+      purpose: "ai_analysis", outcome: "success", inputTokens: 10,
+      outputTokens: 5, providerLatencyMs: 2, costMicros: 1 })));
+    expect(JSON.stringify(receipts)).not.toMatch(/soup|receipt helped|rationale/);
+  });
   it("maps each qualified source separately and reduces validated codes only", async () => {
     const { port, provider, generate, authorize } = setup();
     const result = await runAnalystMapReduceDraft(port, provider, input);
