@@ -1,4 +1,5 @@
 import { formatReward } from "../reward";
+import { FictionalPayoutNotice } from "./fictional-payout-notice";
 
 export function ReferralBonus({ bonus, payoutStatus = "vested", payoutId = null,
   deliveredAt = null, fictionalPayout = false }: { bonus: number;
@@ -11,10 +12,9 @@ export function ReferralBonus({ bonus, payoutStatus = "vested", payoutId = null,
     payoutStatus === "delivered" ? "delivered" :
     payoutStatus === "failed" ? "payout needs review" : "vested";
   return <p>{formatReward(bonus)} referral bonus {label}
-    {payoutStatus === "delivered" && fictionalPayout &&
-      <small data-testid="gate5-mocked-referral-inline">
-        {" "}· Fictional product test · Payout mocked. No Visa sent.
-      </small>}
+    {fictionalPayout && (payoutStatus === "pending" || payoutStatus === "ordered" ||
+      payoutStatus === "delivered" || payoutStatus === "failed") &&
+      <FictionalPayoutNotice status={payoutStatus} testId="gate5-mocked-referral-inline" />}
     {payoutStatus === "delivered" && payoutId && deliveredAt &&
       <small> · Delivered {new Date(deliveredAt).toISOString().slice(0, 10)} · Receipt {payoutId}</small>}
   </p>;

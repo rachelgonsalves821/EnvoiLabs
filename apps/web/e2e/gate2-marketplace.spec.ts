@@ -28,7 +28,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
   test.skip(({ browserName }) => browserName !== "chromium", "Runs in the disposable Chromium Auth job.");
 
   test("AAL2 feasibility, frozen $2/$1 quote, synthetic paid launch and matched respondent offer", async ({ browser, baseURL }) => {
-    test.setTimeout(process.env.ENVOI_GATE5_FULL_WALKTHROUGH === "1" ? 600_000 : 360_000);
+    test.setTimeout(process.env.ENVOI_GATE5_FULL_WALKTHROUGH === "1" ? 1_200_000 : 360_000);
     const origin = loopbackOrigin(baseURL);
     const db = localService();
     const typedDb = db as unknown as SupabaseClient<Database>;
@@ -52,24 +52,78 @@ test.describe("Gate 2 marketplace fixture replay", () => {
 
     const respondentEmails = Array.from({ length: 10 }, (_, index) =>
       `gate2-market-${index}-${randomUUID()}@example.test`);
-    const users = await Promise.all(respondentEmails.map((email) =>
-      db.auth.admin.createUser({ email, email_confirm: true })));
-    const respondentIds = await Promise.all(users.map(async (created) => {
-      if (created.error || !created.data.user) throw new Error(`Respondent: ${created.error?.message}`);
-      const provisioned = await db.rpc("provision_email_respondent", {
-        supplied_user_id: created.data.user.id,
-      });
-      if (provisioned.error || !provisioned.data) throw new Error(`Provisioning: ${provisioned.error?.message}`);
-      return provisioned.data as string;
-    }));
-    const facts = await db.from("profile_attributes").insert(respondentIds.flatMap((respondent_id) =>
-      profile.map(([key, value_json]) => ({ respondent_id, key, value_json, source: "signup" }))));
-    expect(facts.error).toBeNull();
-    const consents = await db.from("consents").insert(respondentIds.flatMap((respondent_id) =>
-      ["retention", "researcher_access"].map((purpose) => ({
-        respondent_id, purpose, granted: true, text_version: "synthetic-marketplace-fixture",
-      }))));
-    expect(consents.error).toBeNull();
+    let respondentIds: string[];
+    if (fullWalkthrough) {
+      respondentIds = [];
+      for (const email of respondentEmails) {
+        const context = await browser.newContext({ baseURL: origin });
+        try {
+          const profilePage = await context.newPage();
+          await profilePage.goto("/r/signup");
+          await profilePage.getByLabel("Email address").fill(email);
+          await profilePage.getByRole("checkbox", { name: /18 or older/ }).check();
+          await profilePage.getByRole("button", { name: "Email me a sign-in link" }).click();
+          await expect.poll(async () => (await context.cookies(origin +
+            "/api/respondent/auth/callback"))
+            .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
+          const link = await deliveredEmail(profilePage, email, origin,
+            "/api/respondent/auth/callback");
+          await profilePage.goto(link.href);
+          await expect(profilePage).toHaveURL(origin + "/r/status");
+          await profilePage.getByRole("link", { name: "Profile and privacy choices" }).click();
+          await profilePage.getByLabel("What’s your age range?").selectOption("25-34");
+          await profilePage.getByLabel("How do you describe your gender?")
+            .selectOption("undisclosed");
+          await profilePage.getByLabel("Are you currently in school?")
+            .selectOption("not_student");
+          await profilePage.getByLabel("Do you live on campus?").selectOption("false");
+          await profilePage.getByLabel("How often do you shop online?")
+            .selectOption("weekly");
+          await profilePage.getByLabel("What’s your ZIP code?").fill("02139");
+          await profilePage.getByLabel("How many times do you order food in a typical week?")
+            .fill("2");
+          await profilePage.getByRole("checkbox", { name: "Food and drink" }).check();
+          await profilePage.getByRole("checkbox", { name: "Technology" }).check();
+          await profilePage.getByRole("button", { name: "Save and continue" }).click();
+          await expect(profilePage.getByRole("heading", { name: "Choose what to share" }))
+            .toBeVisible();
+          await profilePage.getByRole("checkbox", { name: /Keep my study answers/ }).check();
+          await profilePage.getByRole("checkbox",
+            { name: /Share my redacted answers with researchers/ }).check();
+          await profilePage.getByRole("button", { name: "Save privacy choices" }).click();
+          await expect(profilePage.getByRole("heading", { name: "Your account is ready" }))
+            .toBeVisible();
+          const listed = await db.auth.admin.listUsers({ page: 1, perPage: 200 });
+          const user = listed.data?.users.find((item) => item.email === email);
+          if (listed.error || !user) throw new Error("Open fictional signup user missing.");
+          const respondent = await db.from("respondents").select("id")
+            .eq("auth_user_id", user.id).single();
+          if (respondent.error || !respondent.data)
+            throw new Error("Open fictional signup profile missing.");
+          respondentIds.push(respondent.data.id);
+        } finally { await context.close(); }
+      }
+      expect(new Set(respondentIds).size).toBe(10);
+    } else {
+      const users = await Promise.all(respondentEmails.map((email) =>
+        db.auth.admin.createUser({ email, email_confirm: true })));
+      respondentIds = await Promise.all(users.map(async (created) => {
+        if (created.error || !created.data.user) throw new Error(`Respondent: ${created.error?.message}`);
+        const provisioned = await db.rpc("provision_email_respondent", {
+          supplied_user_id: created.data.user.id,
+        });
+        if (provisioned.error || !provisioned.data) throw new Error(`Provisioning: ${provisioned.error?.message}`);
+        return provisioned.data as string;
+      }));
+      const facts = await db.from("profile_attributes").insert(respondentIds.flatMap((respondent_id) =>
+        profile.map(([key, value_json]) => ({ respondent_id, key, value_json, source: "signup" }))));
+      expect(facts.error).toBeNull();
+      const consents = await db.from("consents").insert(respondentIds.flatMap((respondent_id) =>
+        ["retention", "researcher_access"].map((purpose) => ({
+          respondent_id, purpose, granted: true, text_version: "synthetic-marketplace-fixture",
+        }))));
+      expect(consents.error).toBeNull();
+    }
 
     const study = await db.from("studies").insert({
       organization_id: org.data.id, title: "Synthetic meal decisions",
@@ -794,6 +848,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(JSON.stringify(published)).not.toMatch(/private fictional summary|Fictional private reason/i);
           await page.goto(`/app/studies/${qualifiedStudyId}`);
           await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
+          await expect(page.getByText("1 of 10 respondents · low confidence"))
+            .toBeVisible();
           await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
           const reportDownload = page.waitForEvent("download");
           await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
@@ -802,6 +858,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             .toBe("envoi-labs-themes-and-quotes.csv");
           const csv = await readFile(await exported.path(), "utf8");
           expect(csv).toContain("meal decision");
+          expect(csv).toContain('"1","10","low","supporting","meal decision"');
           expect(csv).toContain(`"${quote?.transcriptId}","${quote?.sourceVersion}","29","42"`);
           expect(csv).not.toMatch(/private fictional summary|Fictional private reason/i);
           const revokeSource = await db.from("consents").insert({

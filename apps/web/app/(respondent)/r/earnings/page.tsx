@@ -10,6 +10,7 @@ import { readCurrentEarnings } from "../../../../server/respondent/earnings";
 import { formatReward } from "../reward";
 import { ReferralEntry } from "./referral-entry";
 import { ReferralBonus } from "./referral-bonus";
+import { FictionalPayoutNotice } from "./fictional-payout-notice";
 
 export const metadata: Metadata = { title: "Earnings" };
 export const dynamic = "force-dynamic";
@@ -58,12 +59,12 @@ export default async function RespondentEarningsPage() {
                 <span>Study reward</span>
                 <strong>{formatReward(item.earnedCents)}</strong>
                 <span>{labels[item.payoutStatus]}</span>
+                {fictionalPayout && item.payoutStatus !== "awaiting_reservation" &&
+                  <FictionalPayoutNotice status={item.payoutStatus}
+                    testId="gate5-mocked-payout-inline" />}
                 {item.payoutStatus === "delivered" && item.payoutId && item.deliveredAt &&
                   <small>Delivered {new Date(item.deliveredAt).toISOString().slice(0, 10)} ·
                     Receipt {item.payoutId}
-                    {fictionalPayout && <span data-testid="gate5-mocked-payout-inline">
-                      Payout mocked · no Visa sent. This receipt is synthetic.
-                    </span>}
                   </small>}
               </Card>
             </li>)}
