@@ -169,13 +169,11 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       expect(matched.error).toBeNull();
       expect(matched.data).toMatchObject({ created: 10, remaining: 0 });
       await page.goto(`/app/studies/${study.data.id}`);
-      if (process.env.ENVOI_GATE5_FICTIONAL_WALKTHROUGH === "true") {
-        await expect(page.getByText(/Fictional product test · Payment simulated/))
-          .toBeVisible();
-      } else {
-        await expect(page.getByText(/Fictional product test · Payment simulated/))
-          .toHaveCount(0);
-      }
+      await page.setViewportSize({ width: 320, height: 740 });
+      await page.reload();
+      await expect(page.getByRole("region", { name: "Study tracking" })
+        .getByTestId("gate5-simulated-payment-inline")).toContainText("No card charged");
+      await page.setViewportSize({ width: 1280, height: 720 });
       const offers = await db.from("invites").select("id,respondent_id,state,reward_cents")
         .eq("study_id", study.data.id);
       expect(offers.error).toBeNull();
@@ -592,13 +590,18 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(orderPosts).toBe(1);
         await respondent.goto("/r/earnings");
-        if (process.env.ENVOI_GATE5_FICTIONAL_WALKTHROUGH === "true") {
-          await expect(respondent.getByText(/Fictional product test · Payout mocked/))
-            .toBeVisible();
-        } else {
-          await expect(respondent.getByText(/Fictional product test · Payout mocked/))
-            .toHaveCount(0);
+        await respondent.setViewportSize({ width: 320, height: 740 });
+        await respondent.reload();
+        await expect(respondent.getByRole("heading", { name: "Delivered" })
+          .locator("..").getByTestId("gate5-mocked-payout-inline"))
+          .toContainText("No Visa sent");
+        const receiptRows = respondent.locator(".respondent-earnings-list li");
+        await expect(receiptRows).toHaveCount(3);
+        for (const row of await receiptRows.all()) {
+          await expect(row.getByTestId("gate5-mocked-payout-inline"))
+            .toContainText("receipt is synthetic");
         }
+        await respondent.setViewportSize({ width: 1280, height: 720 });
         await expect(respondent.getByRole("heading", { name: "Earned" })
           .locator("..").getByText("$15.00")).toBeVisible();
         await expect(respondent.getByRole("heading", { name: "Delivered" })
@@ -679,6 +682,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await respondent.reload();
           await expect(respondent.getByText("5 verified profiles")).toBeVisible();
           await expect(respondent.getByText("$5.00 referral bonus vested")).toBeVisible();
+          const referral = respondent.locator(".respondent-earnings-referral");
+          await expect(referral).not.toContainText("Delivered");
+          await expect(referral).not.toContainText("Receipt");
+          await expect(referral).not.toContainText("Visa sent");
 
           const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
           if (!mountedDb?.startsWith("supabase_db_gate5-auth-"))
@@ -718,9 +725,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await secondRespondent.getByLabel("Email address").fill(secondEmail);
           await secondRespondent.getByRole("checkbox", { name: /18 or older/ }).check();
           await secondRespondent.getByRole("button", { name: "Email me a sign-in link" }).click();
+          await expect.poll(async () => (await secondContext.cookies(origin +
+            "/api/respondent/auth/callback"))
+            .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
           const secondLink = await deliveredEmail(secondRespondent, secondEmail, origin,
             "/api/respondent/auth/callback");
           await secondRespondent.goto(secondLink.href);
+          await expect(secondRespondent).toHaveURL(origin + "/r/status");
           const probeTurnId = randomUUID();
           const probeId = randomUUID();
           let answerCalls = 0;
@@ -740,16 +751,21 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const receiptGate = new Promise<void>((resolve) => { releaseReceipt = resolve; });
           let signalShown: () => void = () => {};
           const shownSeen = new Promise<void>((resolve) => { signalShown = resolve; });
+          let heldReadStatus: number | null = null;
+          let withdrawalApplied = false;
+          const freshAfterWithdrawal: number[] = [];
           await secondRespondent.route("**/api/respondent/sessions/start", async (route) => {
             const response = await route.fetch();
             const pendingRead = answerCalls === 0 && ++pendingReads <= 3;
             if (answerCalls === 0 && pendingReads === 4) await pendingGate;
             const held = holdNextRead;
             if (held) {
+              heldReadStatus = response.status();
               signalReadStarted();
               await readGate;
               holdNextRead = false;
             }
+            if (withdrawalApplied && !held) freshAfterWithdrawal.push(response.status());
             if (!response.ok()) {
               await route.fulfill({ response });
               if (held) signalReadFinished();
@@ -826,12 +842,14 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
           releaseRead();
           await readFinished;
+          expect(heldReadStatus).toBe(200);
           await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
           const withdrawn = await db.from("consents").insert({
             respondent_id: second.respondent_id, purpose: "retention", granted: false,
             text_version: "synthetic-marketplace-withdrawal",
           });
           expect(withdrawn.error).toBeNull();
+          withdrawalApplied = true;
           await secondRespondent.evaluate(() => {
             Reflect.deleteProperty(document, "visibilityState");
             document.dispatchEvent(new Event("visibilitychange"));
@@ -840,6 +858,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             .toBe("visible");
           await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
           await expect(secondRespondent.getByRole("textbox", { name: "Type your answer" })).toHaveCount(0);
+          await expect.poll(() => freshAfterWithdrawal)
+            .toContain(409);
           await expect(secondRespondent.getByRole("main").getByRole("alert"))
             .toHaveText("This interview isn’t available anymore.");
         } finally {
