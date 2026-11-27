@@ -891,6 +891,50 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(csv).toContain(`"${quote?.transcriptId}","${quote?.sourceVersion}","29","42"`);
           expect(csv).not.toMatch(/private fictional summary|Fictional private reason/i);
           expect(csv).not.toMatch(fictionalPrivateSentinels);
+          const otherOrg = await db.from("organizations").insert({
+            name: "Other fictional same-study organization",
+          }).select("id").single();
+          if (otherOrg.error || !otherOrg.data) throw new Error("Other organization missing.");
+          const otherEmail = `gate5-other-org-${randomUUID()}@example.test`;
+          const otherAccount = await db.auth.admin.createUser({
+            email: otherEmail, email_confirm: true,
+          });
+          if (otherAccount.error || !otherAccount.data.user)
+            throw new Error("Other organization researcher missing.");
+          const otherMembership = await db.from("researchers").insert({
+            auth_user_id: otherAccount.data.user.id,
+            organization_id: otherOrg.data.id,
+            terms_version: "fictional-report-test",
+            terms_accepted_at: new Date().toISOString(),
+          });
+          expect(otherMembership.error).toBeNull();
+          const otherContext = await browser.newContext({ baseURL: origin });
+          try {
+            const otherPage = await otherContext.newPage();
+            await otherPage.goto("/app/sign-in");
+            await otherPage.getByLabel("Email address").fill(otherEmail);
+            await otherPage.getByRole("button", { name: "Send sign-in link" }).click();
+            const otherLink = await deliveredEmail(otherPage, otherEmail, origin,
+              "/api/researcher/auth/callback");
+            await otherPage.goto(otherLink.href);
+            await expect(otherPage).toHaveURL(/\/app\/mfa$/);
+            await otherPage.getByRole("button", { name: "Show setup key" }).click();
+            const otherSecret = (await otherPage.locator("main code").textContent())?.trim();
+            if (!otherSecret) throw new Error("Other fictional MFA setup key missing.");
+            await otherPage.getByLabel("Authenticator code")
+              .fill(totp(otherSecret, Date.now()));
+            await otherPage.getByRole("button", { name: "Verify and continue" }).click();
+            await expect(otherPage.getByRole("heading", { name: "New study" })).toBeVisible();
+            const tenantDenied = await otherPage.request.get(
+              `/api/researcher/studies/${qualifiedStudyId}/report`);
+            expect(tenantDenied.status()).toBe(403);
+            expect(tenantDenied.headers()["cache-control"]).toBe("private, no-store");
+            await otherPage.goto(`/app/studies/${qualifiedStudyId}`);
+            await expect(otherPage.getByText("meal decision", { exact: true })).toHaveCount(0);
+            await expect(otherPage.getByRole("button", {
+              name: "Download themes and quotes CSV",
+            })).toHaveCount(0);
+          } finally { await otherContext.close(); }
           const revokeSource = await db.from("consents").insert({
             respondent_id: first.respondent_id, purpose: "researcher_access",
             granted: false, text_version: "synthetic-same-study-revocation",
