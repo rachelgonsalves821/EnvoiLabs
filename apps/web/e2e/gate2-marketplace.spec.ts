@@ -22,6 +22,10 @@ const profile = [
   ["online_shopping_frequency", "weekly"], ["region_zip", "02139"],
   ["food_orders_per_week", 2], ["interests", ["Food and drink"]],
 ] as const;
+const fictionalPrivateSource = "Synthetic 😀 answer 1 about a meal decision. " +
+  "Avery Fictional, avery.fictional@example.test, 555-010-0842, " +
+  "42 Fictional Lane, Imaginary Works Inc.";
+const fictionalPrivateSentinels = /Avery Fictional|avery\.fictional@example\.test|555-010-0842|42 Fictional Lane|Imaginary Works Inc/iu;
 
 test.describe("Gate 2 marketplace fixture replay", () => {
   test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1", "Requires disposable local Auth and database.");
@@ -325,7 +329,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
           await respondent.getByRole("textbox", { name: "Type your answer" })
-            .fill(index === 0 ? "Synthetic 😀 answer 1 about a meal decision"
+            .fill(index === 0 ? fictionalPrivateSource
               : `Synthetic answer ${index + 1} about a meal decision`);
           await respondent.getByRole("button", { name: "Save answer" }).click();
         }
@@ -865,6 +869,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(Array.from(source.data?.redacted_text ?? "")
             .slice(quote?.startChar, quote?.endChar).join("")).toBe("meal decision");
           expect(JSON.stringify(published)).not.toMatch(/private fictional summary|Fictional private reason/i);
+          expect(JSON.stringify(published)).not.toMatch(fictionalPrivateSentinels);
+          expect(source.data?.redacted_text).not.toMatch(fictionalPrivateSentinels);
           await page.goto(`/app/studies/${qualifiedStudyId}`);
           await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
           await expect(page.getByText("1 of 10 respondents · low confidence"))
@@ -872,6 +878,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(page.getByText("A clear meal choice reduces hesitation. · untested"))
             .toBeVisible();
           await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
+          expect(await page.locator("main").textContent()).not.toMatch(fictionalPrivateSentinels);
           const reportDownload = page.waitForEvent("download");
           await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
           const exported = await reportDownload;
@@ -883,6 +890,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(csv).not.toContain("A clear meal choice reduces hesitation.");
           expect(csv).toContain(`"${quote?.transcriptId}","${quote?.sourceVersion}","29","42"`);
           expect(csv).not.toMatch(/private fictional summary|Fictional private reason/i);
+          expect(csv).not.toMatch(fictionalPrivateSentinels);
           const revokeSource = await db.from("consents").insert({
             respondent_id: first.respondent_id, purpose: "researcher_access",
             granted: false, text_version: "synthetic-same-study-revocation",

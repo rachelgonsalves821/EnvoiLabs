@@ -15,7 +15,7 @@ do $$
 begin
     if (select count(*) from gate5_same) <> 1
         or (select source_text from gate5_same)
-            is distinct from 'Synthetic 😀 answer 1 about a meal decision'
+            is distinct from 'Synthetic 😀 answer 1 about a meal decision. Avery Fictional, avery.fictional@example.test, 555-010-0842, 42 Fictional Lane, Imaginary Works Inc.'
         or (select count(*) from public.sessions
             where study_id = (select study_id from gate5_same)
                 and state = 'approved') <> 10
@@ -42,7 +42,7 @@ begin
         or (public.complete_gate1_answer_job(
             (select answer_id from gate5_same),
             (select (payload ->> 'leaseId')::uuid from gate5_claim),
-            supplied_redacted_text => (select source_text from gate5_same),
+            supplied_redacted_text => 'Synthetic 😀 answer 1 about a meal decision',
             supplied_redaction_passed => true,
             supplied_policy_digest => repeat('a', 64),
             supplied_qualification_digest => repeat('b', 64)) ->> 'status')
