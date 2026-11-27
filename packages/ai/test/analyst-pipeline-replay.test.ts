@@ -7,6 +7,8 @@ import { qualifiedAnalysisBindingKey, runCurrentQualifiedAnalysis,
   "../src/current-analysis-run.js";
 import { analystTextDigest } from "../src/analyst-draft.js";
 import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
+import { preflightReviewedAnalysisDecision,
+  type TrustedReviewedAnalysisDecision } from "../src/reviewed-analysis-decision.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -136,6 +138,61 @@ it("stores only a complete current-qualified private proposal and withholds stal
     .not.toBe(stored.bindingDigest);
   expect((await qualify({ ...frozen, reviewerReceiptId: id(397) }))?.bindingDigest)
     .not.toBe(stored.bindingDigest);
+  const review: TrustedReviewedAnalysisDecision = {
+    decisionReceiptId: id(701), proposalId: id(702), reviewerAuthUserId: id(703),
+    action: "approve", studyId, quoteId: frozen.quoteId,
+    sourceSetVersion: frozen.sourceSetVersion,
+    consentRevision: frozen.consentRevision,
+    reviewerReceiptId: frozen.reviewerReceiptId,
+    briefVersion: frozen.briefVersion, guideDigest: frozen.guideDigest,
+    pricingConfigVersion: frozen.pricingConfigVersion,
+    bindingDigest: stored.bindingDigest,
+    draftDigest: stored.qualification.draftDigest,
+    screenedDigest: stored.qualification.screenedDigest,
+    themes: [{ position: 1, action: "accept", claim: privateOutput.themes[0]!.claim,
+      confidence: "high", claimDigest: await analystTextDigest(privateOutput.themes[0]!.claim),
+      claimQualificationReceiptId: id(709), count: 7, total: 10,
+      supportingQuotes: stored.screened.themes[0]!.supportingQuotes,
+      contradictingQuotes: stored.screened.themes[0]!.contradictingQuotes }],
+    hypotheses: [{ hypothesis, action: "accept", themePositions: [1],
+      score: { numerator: 4, denominator: 10 },
+      interpretation: "more_supporting_evidence" }],
+  };
+  let reviewedCurrent = { snapshot: frozen, review };
+  const trusted = { loadCurrent: vi.fn(async () => reviewedCurrent) };
+  const preflight = () => preflightReviewedAnalysisDecision(trusted, studyId,
+    stored.draft, stored.screened, stored.qualification);
+  expect(await preflight()).toMatchObject({ scope: "restricted_review_preflight",
+    studyId, proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
+  for (const changed of [
+    { ...review, themes: [{ ...review.themes[0]!, count: 8 }] },
+    { ...review, themes: [{ ...review.themes[0]!, action: "drop" as const }] },
+    { ...review, themes: [{ ...review.themes[0]!, claim: "Unreviewed claim" }] },
+    { ...review, themes: [{ ...review.themes[0]!, claimQualificationReceiptId: "missing" }] },
+    { ...review, themes: [{ ...review.themes[0]!, supportingQuotes:
+      review.themes[0]!.supportingQuotes.slice(1) }] },
+    { ...review, hypotheses: [] },
+    { ...review, hypotheses: [{ ...review.hypotheses[0]!,
+      score: { numerator: 7, denominator: 10 } }] },
+    { ...review, consentRevision: id(704) },
+    { ...review, reviewerReceiptId: id(705) },
+    { ...review, quoteId: id(706) },
+  ]) {
+    reviewedCurrent = { snapshot: frozen, review: changed };
+    expect(await preflight()).toBeNull();
+  }
+  reviewedCurrent = { snapshot: { ...frozen, sources: frozen.sources.map((source, index) =>
+    index === 0 ? { ...source, sourceVersion: id(707) } : source) }, review };
+  expect(await preflight()).toBeNull();
+  reviewedCurrent = { snapshot: { ...frozen, consentRevision: id(710) }, review };
+  expect(await preflight()).toBeNull();
+  reviewedCurrent = { snapshot: { ...frozen, reviewerReceiptId: id(711) }, review };
+  expect(await preflight()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review };
+  trusted.loadCurrent.mockImplementationOnce(async () => ({ snapshot: frozen, review }))
+    .mockImplementationOnce(async () => ({ snapshot: frozen,
+      review: { ...review, decisionReceiptId: id(708) } }));
+  expect(await preflight()).toBeNull();
   expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
     .not.toContain("Private invented rationale");
   writePrivateProposal.mockClear();
