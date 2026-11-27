@@ -15,9 +15,9 @@ function mutateDisposableReport(sql: string) {
   if (!/^supabase_db_gate5-auth-[0-9a-f]{8}$/.test(container ?? "") ||
     !/^http:\/\/127\.0\.0\.1:\d{4,5}$/.test(endpoint))
     throw new Error("Refusing report mutation outside the disposable loopback stack");
-  execFileSync("docker", ["exec", container!, "psql", "-U", "postgres",
-    "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", sql],
-  { encoding: "utf8", stdio: "pipe" });
+  return execFileSync("docker", ["exec", container!, "psql", "-U", "postgres",
+    "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-t", "-A", "-c", sql],
+  { encoding: "utf8", stdio: "pipe" }).trim();
 }
 
 async function signInResearcher(browser: Browser, origin: string, orgId: string) {
@@ -56,7 +56,8 @@ test.describe("Gate 5 mounted current-qualified report", () => {
   "Requires isolated local Auth and the fictional nonempty report SQL fixture.");
   test.skip(({ browserName }) => browserName !== "chromium", "Disposable Chromium Auth run.");
 
-  for (const scenario of scenarios) test(`${scenario} withholds current report and fresh CSV`,
+  for (const scenario of scenarios) test(`${scenario === "deletion" ?
+    "respondent-status suppression" : scenario} withholds current report and fresh CSV`,
     async ({ browser, baseURL }) => {
     test.skip(process.env.ENVOI_GATE5_REPORT_SCENARIO !== scenario,
       "Choose one fresh disposable report mutation per run.");
@@ -124,23 +125,31 @@ test.describe("Gate 5 mounted current-qualified report", () => {
           purpose: "researcher_access", granted: false,
           text_version: "fictional-withdrawal",
           created_at: new Date(Date.now() + 2000).toISOString(),
-        });
+        }).select("id");
         if (revoked.error) throw new Error("Fictional consent withdrawal failed");
+        expect(revoked.data).toHaveLength(1);
       } else if (scenario === "reredaction") {
-        mutateDisposableReport("update public.transcripts set redacted_text = " +
-          "'A current fictional answer.' where id = 'a9700000-0000-4000-8000-000000000005'");
+        expect(mutateDisposableReport("with changed as (update public.transcripts " +
+          "set redacted_text = 'A current fictional answer.' " +
+          "where id = 'a9700000-0000-4000-8000-000000000005' returning id) " +
+          "select count(*) from changed")).toBe("1");
       } else if (scenario === "deletion") {
-        mutateDisposableReport("update public.respondents set status = 'deleted' " +
-          "where id = '90500000-0000-4000-8000-000000000001'");
+        // Status suppression is a current-read check, not physical erasure.
+        expect(mutateDisposableReport("with changed as (update public.respondents " +
+          "set status = 'deleted' where id = " +
+          "'90500000-0000-4000-8000-000000000001' returning id) " +
+          "select count(*) from changed")).toBe("1");
       } else if (scenario === "newest-withheld") {
-        mutateDisposableReport("insert into public.reports " +
+        expect(mutateDisposableReport("with changed as (insert into public.reports " +
           "(id, study_id, version, state, summary_json) values " +
           "('a9700000-0000-4000-8000-000000000099', " +
           "'90600000-0000-4000-8000-000000000001', 2, 'ready', " +
-          "'{\"raw\":\"newer withheld fictional report\"}'::jsonb)");
+          "'{\"raw\":\"newer withheld fictional report\"}'::jsonb) returning id) " +
+          "select count(*) from changed")).toBe("1");
       } else {
-        mutateDisposableReport("delete from public.researchers where auth_user_id = '" +
-          owner.userId + "'::uuid");
+        expect(mutateDisposableReport("with changed as (delete from public.researchers " +
+          "where auth_user_id = '" + owner.userId + "'::uuid returning id) " +
+          "select count(*) from changed")).toBe("1");
       }
       const denied = await owner.page.request.get(route);
       expect(denied.status()).toBe(scenario === "reviewer-membership" ? 403 : 404);
@@ -148,7 +157,13 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       expect(await denied.text()).not.toContain("ordered soup");
       const unexpectedDownload = owner.page.waitForEvent("download", { timeout: 2000 })
         .then(() => true, () => false);
+      const deniedExport = owner.page.waitForResponse((response) =>
+        response.url().endsWith(route));
       await owner.page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
+      const exportResponse = await deniedExport;
+      expect(exportResponse.status()).toBe(scenario === "reviewer-membership" ? 403 : 404);
+      expect(exportResponse.headers()["cache-control"]).toBe("private, no-store");
+      expect(await exportResponse.text()).not.toContain("ordered soup");
       expect(await unexpectedDownload).toBe(false);
       await expect(owner.page.getByText("The report is currently unavailable.")).toBeVisible();
       await expect(owner.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
