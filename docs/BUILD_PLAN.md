@@ -236,7 +236,7 @@ Integration tests required
 
 Exit criteria
 - [ ] Security review (OWASP top 10 checklist, dependency audit, RLS re-test, rate limits on email sign-in and uploads)
-- [ ] Performance budgets, respondent interview screen LCP under 2.5 s on a mid-range phone profile, JS under 200 KB gzipped excluding the Echo chunk, which lazy-loads
+- [ ] Performance budgets, respondent interview screen LCP under 2.5 s on a mid-range phone profile, browser-requested initial JS under 200 KB gzipped excluding only a proven lazy Echo-exclusive chunk
 - [ ] Runbooks in `docs/runbooks/` for failed payouts, stuck jobs, LLM outage (fallback to static guide with no probes), and Stripe disputes
 - [ ] Debt sprint, every `DEBT.md` item tagged `gate4` closed or explicitly accepted by Rachel
 - [ ] PRD fully updated, every requirement `Done`, `Cut` or `Needs decision`, with evidence
@@ -245,7 +245,7 @@ Integration tests required
 - `IT-4.1` the full suite green three runs in a row (flake check)
 - `IT-4.2` chaos tests, LLM provider returns errors (interview continues without probes), transcription fails (retry then fallback provider), Tremendous down (payout stays `pending` and retries)
 
-**Current Gate 4 evidence boundary (2026-11-27).** `DEBT.md` D-011 through D-015 are open and tagged Gate 4. Security and limiter/RLS checks on separate revisions, one pre-Echo mobile diagnostic, draft incident runbooks, and pure provider mocks are partial evidence; they do not establish these exit criteria on one final integrated source. Pin the source, lockfile, build ID and environment for the security and performance checks; record 20 cold voice and 20 cold typed mobile runs, alert owners and incident rehearsals, and three consecutive full-suite run IDs that explicitly include integration, CI, Database and Auth. R-RESP-12 privacy controls, R-PLAT-09 retention and R-PLAT-12 observability remain Not started in the PRD. A Gate 4 exclusion or remaining debt acceptance is Rachel’s final launch decision, not an agent status change.
+**Current Gate 4 evidence boundary (2026-11-27).** `DEBT.md` D-011 through D-015 are open and tagged Gate 4, with evidence/decision references still Pending. Security and limiter/RLS checks on separate revisions, one pre-Echo mobile diagnostic, draft incident runbooks, and pure provider mocks are partial evidence; they do not establish these exit criteria on one final integrated source. Pin the source, lockfile, build ID and environment for the security and performance checks; record browser-requested initial JS with only a proven lazy Echo-exclusive chunk excluded, 20 cold voice and 20 cold typed mobile runs, alert owners and incident rehearsals, and three consecutive full-suite run IDs that explicitly include integration, CI, Database and Auth. **Upstream pre-publication and pre-launch dependencies remain unresolved:** D-006 independent recognized-speech redaction qualification, IT-3.3 private-data and cross-tenant leak checks, IT-3.4 deletion and retention lifecycle, R-RESP-12 privacy controls and R-PLAT-09 retention. R-RESP-12, R-PLAT-09 and R-PLAT-12 observability remain Not started in the PRD; Gate 4 does not waive their original owner or gate. A Gate 4 exclusion or remaining debt acceptance is Rachel’s final launch decision, not an agent status change.
 
 ## 7. AI evals (Agent 3 owns, run in CI)
 
