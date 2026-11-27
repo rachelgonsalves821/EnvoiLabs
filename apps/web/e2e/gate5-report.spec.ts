@@ -51,6 +51,11 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       const preMfa = await owner.page.request.get(route);
       expect(preMfa.status()).toBe(403);
       expect(preMfa.headers()["cache-control"]).toBe("private, no-store");
+      await owner.page.goto(`/app/studies/${studyId}`);
+      await expect(owner.page).toHaveURL(/\/app\/mfa$/);
+      await expect(owner.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
+      await expect(owner.page.getByRole("button", { name: "Download themes and quotes CSV" }))
+        .toHaveCount(0);
       await completeMfa(owner.page);
       const ready = await owner.page.request.get(route);
       expect(ready.status()).toBe(200);
@@ -70,6 +75,10 @@ test.describe("Gate 5 mounted current-qualified report", () => {
         const denied = await other.page.request.get(route);
         expect(denied.status()).toBe(403);
         expect(denied.headers()["cache-control"]).toBe("private, no-store");
+        await other.page.goto(`/app/studies/${studyId}`);
+        await expect(other.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
+        await expect(other.page.getByRole("button", { name: "Download themes and quotes CSV" }))
+          .toHaveCount(0);
       } finally { await other.context.close(); }
 
       await owner.page.goto(`/app/studies/${studyId}`);
