@@ -2,6 +2,8 @@ import { expect, it, vi } from "vitest";
 import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
   type AnalystMapReduceSnapshot } from "../src/analyst-map-reduce.js";
 import { draftHypothesisAssessment } from "../src/analyst-hypothesis-draft.js";
+import { runCurrentQualifiedAnalysis, type FrozenQualifiedAnalysisSnapshot } from
+  "../src/current-analysis-run.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const studyId = id(1);
@@ -37,6 +39,86 @@ const reduce = { version: 2, executiveAnswer: "Private invented draft.",
     confidence: "high", supportingQuotes: sources.slice(0, 7).map(quote),
     contradictingQuotes: sources.slice(7).map(quote) }],
   hypotheses: [{ hypothesis, result: "untested" }], followUpBrief: brief };
+
+it("stores only a complete current-qualified private proposal and withholds stale or timed-out runs", async () => {
+  const frozen: FrozenQualifiedAnalysisSnapshot = { ...snapshot,
+    sourceSetVersion: id(400), consentRevision: id(401),
+    reviewerReceiptId: id(402), briefVersion: 1, pricingConfigVersion: 101 };
+  let current = frozen;
+  const authorizeCurrent = vi.fn(async () => true);
+  const writePrivateProposal = vi.fn(async () => true);
+  const port = { readFrozenCurrent: vi.fn(async () => current),
+    authorizeCurrent, writePrivateProposal };
+  const generate = vi.fn(async (request: { promptVersion: string;
+    messages: readonly { content: string }[] }) => {
+    if (request.promptVersion === prompt.mapPromptVersion) {
+      const payload = JSON.parse(request.messages[0]!.content) as { transcriptId: string };
+      const source = sources.find((item) => item.transcriptId === payload.transcriptId)!;
+      return { output: { version: 1, transcriptId: source.transcriptId,
+        sourceVersion: source.sourceVersion, questionId,
+        codes: [{ label: "fictional code", hypothesis, ...span(source) }] },
+      model: prompt.providerModel, inputTokens: 1, outputTokens: 1,
+      latencyMs: 1, costMicros: 0 };
+    }
+    return { output: reduce, model: prompt.providerModel,
+      inputTokens: 1, outputTokens: 1, latencyMs: 1, costMicros: 0 };
+  });
+  const normalGenerate = generate.getMockImplementation()!;
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("stored");
+  expect(generate).toHaveBeenCalledTimes(11);
+  expect(writePrivateProposal).toHaveBeenCalledTimes(1);
+  expect(writePrivateProposal.mock.calls[0]![0]).toMatchObject({ studyId,
+    screened: { themes: [{ position: 1 }] } });
+  expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
+    .not.toContain("Private invented rationale");
+  writePrivateProposal.mockClear();
+  authorizeCurrent.mockResolvedValueOnce(false);
+  generate.mockClear();
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
+  expect(writePrivateProposal).not.toHaveBeenCalled();
+  generate.mockImplementationOnce(async (request) => {
+    const reply = await (async () => {
+      const payload = JSON.parse(request.messages[0]!.content) as { transcriptId: string };
+      const source = sources.find((item) => item.transcriptId === payload.transcriptId)!;
+      return { output: { version: 1, transcriptId: source.transcriptId,
+        sourceVersion: source.sourceVersion, questionId,
+        codes: [{ label: "fictional code", hypothesis, ...span(source) }] },
+      model: prompt.providerModel, inputTokens: 1, outputTokens: 1,
+      latencyMs: 1, costMicros: 0 };
+    })();
+    current = { ...frozen, consentRevision: id(999) };
+    return reply;
+  });
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+  expect(writePrivateProposal).not.toHaveBeenCalled();
+  current = frozen;
+  for (const changed of [
+    { ...frozen, sourceSetVersion: id(998) },
+    { ...frozen, reviewerReceiptId: id(997) },
+    { ...frozen, pricingConfigVersion: 102 },
+  ]) {
+    generate.mockImplementationOnce(async (request) => {
+      const reply = await normalGenerate(request);
+      current = changed;
+      return reply;
+    });
+    expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+    expect(writePrivateProposal).not.toHaveBeenCalled();
+    current = frozen;
+  }
+  generate.mockImplementationOnce(async () => { throw new Error("invented provider failure"); });
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+  expect(writePrivateProposal).not.toHaveBeenCalled();
+  generate.mockImplementationOnce(async (request) => ({ ...await normalGenerate(request),
+    output: { version: 1, codes: [] } }));
+  expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+  expect(writePrivateProposal).not.toHaveBeenCalled();
+  generate.mockReset().mockImplementation(() => new Promise(() => undefined));
+  expect(await runCurrentQualifiedAnalysis(port, { generate },
+    { ...prompt, timeoutMs: 30 })).toBe("withheld");
+  expect(writePrivateProposal).not.toHaveBeenCalled();
+});
 
 it("replays ten distinct fictional answers through private evidence and score, then rejects stale input", async () => {
   let current = snapshot;

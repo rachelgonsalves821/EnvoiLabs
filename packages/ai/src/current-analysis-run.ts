@@ -1,0 +1,92 @@
+import type { LLMProvider } from "./index.js";
+import { analystDeadline } from "./analyst-deadline.js";
+import { analystTextDigest } from "./analyst-draft.js";
+import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
+  type AnalystMapReduceDraft, type AnalystMapReduceInput,
+  type AnalystMapReduceSnapshot } from "./analyst-map-reduce.js";
+import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
+
+export interface FrozenQualifiedAnalysisSnapshot extends AnalystMapReduceSnapshot {
+  readonly sourceSetVersion: string;
+  readonly consentRevision: string;
+  readonly reviewerReceiptId: string;
+  readonly briefVersion: number;
+  readonly pricingConfigVersion: number;
+}
+
+export interface CurrentAnalysisPort {
+  /** Restricted Gate 2 reader; all sources must be currently qualified and redacted. */
+  readFrozenCurrent(studyId: string): Promise<FrozenQualifiedAnalysisSnapshot | null>;
+  /** Current purpose grant, provider policy and exact frozen version binding. */
+  authorizeCurrent(input: { readonly studyId: string; readonly purpose: "ai_analysis";
+    readonly providerModel: string; readonly promptVersion: string;
+    readonly promptDigest: string; readonly bindingDigest: string }): Promise<boolean>;
+  /** Atomic compare-and-store of a restricted proposal, never a public report. */
+  writePrivateProposal(input: { readonly studyId: string; readonly bindingDigest: string;
+    readonly draft: AnalystMapReduceDraft;
+    readonly screened: ScreenedAnalystEvidence }): Promise<boolean>;
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const digest = /^[0-9a-f]{64}$/i;
+
+function snapshotKey(value: FrozenQualifiedAnalysisSnapshot | null, studyId: string): string | null {
+  if (!value || value.studyId !== studyId || !uuid.test(value.sourceSetVersion)
+    || !uuid.test(value.consentRevision) || !uuid.test(value.reviewerReceiptId)
+    || !Number.isSafeInteger(value.briefVersion) || value.briefVersion < 1
+    || !Number.isSafeInteger(value.pricingConfigVersion) || value.pricingConfigVersion < 1
+    || !Array.isArray(value.sources) || value.sources.length < 1
+    || value.sources.some((source) => source.studyId !== studyId
+      || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)
+      || !digest.test(source.policyDigest) || !digest.test(source.qualificationDigest)))
+    return null;
+  return JSON.stringify({ studyId, sourceSetVersion: value.sourceSetVersion,
+    consentRevision: value.consentRevision, reviewerReceiptId: value.reviewerReceiptId,
+    briefVersion: value.briefVersion, pricingConfigVersion: value.pricingConfigVersion,
+    decisionQuestion: value.decisionQuestion, hypotheses: value.hypotheses,
+    guideQuestions: value.guideQuestions,
+    sources: [...value.sources].map((source) => ({ studyId: source.studyId,
+      transcriptId: source.transcriptId, sourceVersion: source.sourceVersion,
+      questionId: source.questionId, redactedText: source.redactedText,
+      policyDigest: source.policyDigest,
+      qualificationDigest: source.qualificationDigest }))
+      .sort((a, b) => a.transcriptId.localeCompare(b.transcriptId)) });
+}
+
+/** Injected private orchestration. The Platform sink must atomically compare the
+ * binding against current DB source, consent, review and price versions. */
+export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
+  provider: LLMProvider, input: AnalystMapReduceInput): Promise<"stored" | "withheld"> {
+  const deadline = analystDeadline(input.timeoutMs);
+  if (!deadline) return "withheld";
+  try {
+    const first = await deadline.run(() => port.readFrozenCurrent(input.studyId));
+    const key = snapshotKey(first, input.studyId);
+    if (!first || !key) return "withheld";
+    const bindingDigest = await deadline.run(() => analystTextDigest(key));
+    const stillCurrent = async () => snapshotKey(
+      await deadline.run(() => port.readFrozenCurrent(input.studyId)), input.studyId) === key;
+    const adapter = {
+      readCurrent: async (studyId: string) => {
+        const current = await deadline.run(() => port.readFrozenCurrent(studyId));
+        return snapshotKey(current, input.studyId) === key ? current : null;
+      },
+      authorize: async (request: { purpose: "ai_analysis"; providerModel: string;
+        promptVersion: string; promptDigest: string }) =>
+        request.purpose === "ai_analysis" && await stillCurrent()
+          && await deadline.run(() => port.authorizeCurrent({ studyId: input.studyId,
+            purpose: "ai_analysis", providerModel: request.providerModel,
+            promptVersion: request.promptVersion, promptDigest: request.promptDigest,
+            bindingDigest })) === true,
+    };
+    const draft = await deadline.run(() => runAnalystMapReduceDraft(adapter, provider, input));
+    if (!draft || !await stillCurrent()) return "withheld";
+    const screened = await deadline.run(() => screenAnalystMapReduceV2Evidence(adapter, draft));
+    if (!screened || screened.themes.length === 0 || screened.decisions.length === 0
+      || screened.decisions.some((decision) => decision.action !== "accept")
+      || !await stillCurrent() || deadline.expired()) return "withheld";
+    const stored = await deadline.run(() => port.writePrivateProposal({
+      studyId: input.studyId, bindingDigest, draft, screened }));
+    return stored === true && !deadline.expired() ? "stored" : "withheld";
+  } catch { return "withheld"; }
+}

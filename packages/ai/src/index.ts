@@ -50,5 +50,6 @@ export * from "./report-ui.js";
 export * from "./report-browser-port.js";
 export * from "./analyst-draft.js";
 export * from "./analyst-map-reduce.js";
+export * from "./current-analysis-run.js";
 export * from "./analyst-evidence-screen.js";
 export * from "./analyst-hypothesis-draft.js";
