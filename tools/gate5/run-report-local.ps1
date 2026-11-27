@@ -6,7 +6,8 @@ param(
     'source-unqualified')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
-  [switch]$MobileTrace
+  [switch]$MobileTrace,
+  [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -33,10 +34,26 @@ if ($MobileTrace -and -not $FullWalkthrough) {
 if ($Scenario -eq 'source-unqualified' -and $Spec -ne 'researcher/gate3-report.spec.ts') {
   throw 'Private sentinel fixture requires the local-only Gate 3 mounted case'
 }
+if ($PortBase -ne 54321 -and $Spec -eq 'gate2-marketplace.spec.ts') {
+  throw 'Marketplace fictional guard requires the fixed loopback port'
+}
+foreach ($port in @($PortBase, ($PortBase + 1), ($PortBase + 2),
+    ($PortBase + 3), ($PortBase + 4))) {
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+  try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
+  finally { $listener.Stop() }
+}
 New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
 try {
   $configSource = Join-Path $repo 'packages\db\scripts\auth-test-config.toml'
   $config = "project_id = `"$projectId`"`n`n" + (Get-Content -LiteralPath $configSource -Raw)
+  if ($PortBase -ne 54321) {
+    $config = $config.Replace('port = 54321', "port = $PortBase")
+    $config = $config.Replace('port = 54322', "port = $($PortBase + 1)")
+    $config = $config.Replace('port = 54324', "port = $($PortBase + 3)")
+    $config = $config.Replace('shadow_port = 54320', "shadow_port = $($PortBase + 4)")
+    $config += "`n[studio]`nport = $($PortBase + 2)`n"
+  }
   Set-Content -LiteralPath (Join-Path $target 'supabase\config.toml') -Value $config
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\migrations') -Destination (Join-Path $target 'supabase') -Recurse
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\templates') -Destination (Join-Path $target 'supabase') -Recurse
@@ -55,7 +72,9 @@ try {
   foreach ($line in $status) {
     if ($line -match '^([A-Z_]+)=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim('"') }
   }
-  if ($values['API_URL'] -ne 'http://127.0.0.1:54321') { throw 'Not the disposable loopback API' }
+  if ($values['API_URL'] -ne "http://127.0.0.1:$PortBase") {
+    throw 'Not the expected disposable loopback API'
+  }
   $publishable = if ($values['PUBLISHABLE_KEY']) { $values['PUBLISHABLE_KEY'] } else { $values['ANON_KEY'] }
   $service = if ($values['SERVICE_ROLE_KEY']) { $values['SERVICE_ROLE_KEY'] } else { $values['SECRET_KEY'] }
   if (-not $publishable -or -not $service) { throw 'Disposable Auth keys unavailable' }
@@ -109,6 +128,7 @@ try {
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
+  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = "http://127.0.0.1:$($PortBase + 3)"
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
   $env:NEXT_TELEMETRY_DISABLED = '1'
   if ($Spec -eq 'gate2-marketplace.spec.ts') {

@@ -44,7 +44,8 @@ export function totp(secret: string, timeMs: number) {
 }
 
 export async function deliveredEmail(page: Page, email: string, origin: string, path: string, previousId?: string) {
-  const mailpit = "http://127.0.0.1:54324";
+  const mailpit = loopbackOrigin(process.env.ENVOI_TEST_LOCAL_INBUCKET_URL ??
+    "http://127.0.0.1:54324");
   let messageId: string | undefined;
   await expect.poll(async () => {
     const response = await page.request.get(mailpit + "/api/v1/search", { params: { query: "to:" + email } });

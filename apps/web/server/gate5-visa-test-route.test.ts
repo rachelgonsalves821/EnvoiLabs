@@ -81,6 +81,13 @@ describe("default-off TEST Visa invocation", () => {
     vi.stubEnv("ENVOI_GATE5_VISA_TEST_VESTING_ID", vestingId);
     vi.stubEnv("ENVOI_GATE5_VISA_TEST_REQUEST_ID", "");
     expect((await POST(request())).status).toBe(403);
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_REQUEST_ID", requestId);
+    expect((await POST(request(secret, { respondentId,
+      requestId: "44444444-4444-4444-8444-444444444444" }))).status)
+      .toBe(403);
+    expect((await POST(request(secret, { kind: "referral",
+      vestingId: "55555555-5555-4555-8555-555555555555" }))).status)
+      .toBe(403);
     expect(issue).not.toHaveBeenCalled();
     expect(issueReferral).not.toHaveBeenCalled();
   });
@@ -114,6 +121,57 @@ describe("default-off TEST Visa invocation", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(issueReferral).toHaveBeenCalledExactlyOnceWith({ client,
       apiKey: "TEST_fixture", vestingId, annualCapCents: 200000 });
+    expect(issue).not.toHaveBeenCalled();
+  });
+  it("retries a pinned referral through one frozen TEST provider order", async () => {
+    enabled();
+    const payoutId = "66666666-6666-4666-8666-666666666666";
+    const recipient = { name: "Fictional Referral", email: "referral@example.test",
+      country: "US" };
+    const key = `gate2-payout:${payoutId}`;
+    const product = { id: "sandbox_visa", category: "visa_card",
+      currency_codes: ["USD"], countries: [{ abbr: "US" }],
+      skus: [{ min: 5, max: 500, currency_code: "USD" }] };
+    const order = { id: "FICTIONAL-TEST-ORDER", external_id: key,
+      created_at: "2026-11-27T12:00:00Z", status: "EXECUTED",
+      rewards: [{ products: ["sandbox_visa"],
+        value: { denomination: 5, currency_code: "USD" },
+        recipient: { name: recipient.name, email: recipient.email },
+        delivery: { method: "EMAIL", status: "SUCCEEDED" } }] };
+    let created = false;
+    client.rpc.mockImplementation(async (name: string) => ({ error: null,
+      data: name === "reserve_gate2_sandbox_visa_referral_bonus"
+        ? { status: "reserved", payoutId, vestingId, respondentId,
+          recipientId: payoutId, productId: "sandbox_visa", amountCents: 500,
+          payoutState: "pending", providerOrderId: null }
+        : name === "read_gate2_sandbox_visa_recipient" ? recipient : true }));
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = url.includes("/products?") ? { products: [product] } :
+        url.endsWith("/orders") && init?.method === "POST"
+          ? (created = true, {}) : created ? { order } : {};
+      const status = url.includes("/orders/") && !created ? 404 : 200;
+      return new Response(JSON.stringify(body), { status,
+        headers: { "content-type": "application/json" } });
+    });
+    const actual = await vi.importActual<typeof import("./platform/gate2-visa-referral-issue")>(
+      "./platform/gate2-visa-referral-issue");
+    issueReferral.mockImplementation((input) => actual.issueGate2SandboxVisaReferral({
+      ...input, request: fetchMock as unknown as typeof fetch,
+    }));
+    const body = { kind: "referral", vestingId };
+    const first = await POST(request(secret, body));
+    const second = await POST(request(secret, body));
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await first.json()).toMatchObject({ status: "delivered",
+      notice: "TEST sandbox only. No real Visa issued." });
+    expect(await second.json()).toMatchObject({ status: "delivered",
+      notice: "TEST sandbox only. No real Visa issued." });
+    expect(fetchMock.mock.calls.filter(([url, init]) =>
+      url.endsWith("/orders") && init?.method === "POST")).toHaveLength(1);
+    expect(client.rpc).toHaveBeenCalledWith(
+      "reserve_gate2_sandbox_visa_referral_bonus",
+      { requested_vesting_id: vestingId, annual_cap_cents: 200000 });
     expect(issue).not.toHaveBeenCalled();
   });
 });
