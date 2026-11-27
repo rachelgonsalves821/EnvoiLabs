@@ -45,7 +45,8 @@ it("stores only a complete current-qualified private proposal and withholds stal
     sourceSetVersion: id(400), consentRevision: id(401),
     reviewerReceiptId: id(402), briefVersion: 1, pricingConfigVersion: 101 };
   let current = frozen;
-  const authorizeCurrent = vi.fn(async () => true);
+  const authorizeCurrent = vi.fn(async (request: { promptVersion: string }) =>
+    request.promptVersion.length > 0);
   const writePrivateProposal = vi.fn(async () => true);
   const port = { readFrozenCurrent: vi.fn(async () => current),
     authorizeCurrent, writePrivateProposal };
@@ -72,6 +73,23 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
     .not.toContain("Private invented rationale");
   writePrivateProposal.mockClear();
+  const missingBindings = [
+    { ...frozen, sourceSetVersion: undefined },
+    { ...frozen, consentRevision: undefined },
+    { ...frozen, reviewerReceiptId: undefined },
+    { ...frozen, briefVersion: undefined },
+    { ...frozen, pricingConfigVersion: undefined },
+  ];
+  for (const missing of missingBindings) {
+    current = missing as unknown as FrozenQualifiedAnalysisSnapshot;
+    generate.mockClear();
+    expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
+    expect(generate).not.toHaveBeenCalled();
+    expect(writePrivateProposal).not.toHaveBeenCalled();
+  }
+  current = frozen;
+  expect(new Set(authorizeCurrent.mock.calls.map(([request]) => request.promptVersion)))
+    .toEqual(new Set([prompt.mapPromptVersion, prompt.reducePromptVersion]));
   authorizeCurrent.mockResolvedValueOnce(false);
   generate.mockClear();
   expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
