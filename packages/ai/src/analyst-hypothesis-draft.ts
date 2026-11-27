@@ -1,6 +1,7 @@
 import { BriefSchema, type Brief } from "@envoi-labs/contracts";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { ReportSnapshot, QuoteIdentity } from "./reviewed-report-bridge.js";
+import { analystTextDigest } from "./analyst-draft.js";
 
 export interface HypothesisEvidenceLink {
   readonly hypothesis: string;
@@ -26,6 +27,143 @@ export interface PrivateNextStudyDraft {
   readonly brief: Brief;
   readonly assessments: readonly PrivateHypothesisAssessment[];
   /** A price and public report shape require separate Platform contracts. */
+}
+
+export interface QualifiedHypothesisSnapshot extends ReportSnapshot {
+  readonly policyDigest: string;
+  readonly qualificationDigest: string;
+}
+
+export interface ReviewedHypothesisLinks {
+  /** Immutable receipt from an independently authorized reviewer, never model output. */
+  readonly reviewerReceiptId: string;
+  readonly links: readonly HypothesisEvidenceLink[];
+}
+
+export interface PrivateNextStudyQuote {
+  readonly reportId: string;
+  readonly studyId: string;
+  readonly reviewerReceiptId: string;
+  readonly populationDigest: string;
+  readonly briefDigest: string;
+  readonly pricingConfigVersion: number;
+  readonly currency: "USD";
+  readonly targetCompletes: number;
+  readonly coreQuestionCount: number;
+  readonly totalCents: number;
+}
+
+export interface ReviewedHypothesisPort {
+  /** Current qualified sources, approved membership and policy from the restricted reader. */
+  loadCurrent(reportId: string): Promise<QualifiedHypothesisSnapshot | null>;
+  /** Current independently reviewed links; no model-supplied decision is accepted. */
+  loadReviewedLinks(reportId: string): Promise<ReviewedHypothesisLinks | null>;
+  /** Platform freezes a versioned quote against this exact reviewed brief/population. */
+  quoteReviewedBrief(input: { readonly reportId: string; readonly studyId: string;
+    readonly reviewerReceiptId: string; readonly populationDigest: string;
+    readonly briefDigest: string; readonly targetCompletes: number }):
+    Promise<PrivateNextStudyQuote | null>;
+}
+
+export interface PricedPrivateNextStudyDraft extends PrivateNextStudyDraft {
+  readonly quote: PrivateNextStudyQuote;
+}
+
+const hexDigest = /^[0-9a-f]{64}$/i;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function currentKey(snapshot: QualifiedHypothesisSnapshot, review: ReviewedHypothesisLinks): string {
+  return JSON.stringify({ reportId: snapshot.reportId, studyId: snapshot.studyId,
+    policyDigest: snapshot.policyDigest, qualificationDigest: snapshot.qualificationDigest,
+    findings: [...snapshot.findings].sort((a, b) => a.position - b.position),
+    approvedRespondentIds: [...snapshot.approvedRespondentIds].sort(),
+    sourceRespondents: [...snapshot.sourceRespondents].sort((a, b) =>
+      a.transcriptId.localeCompare(b.transcriptId)),
+    reviewedSupport: [...snapshot.reviewedSupport].map((item) => ({ position: item.position,
+      sources: [...item.sources].sort((a, b) => a.transcriptId.localeCompare(b.transcriptId)) }))
+      .sort((a, b) => a.position - b.position),
+    reviewerReceiptId: review.reviewerReceiptId,
+    links: [...review.links].map((link) => ({ hypothesis: link.hypothesis,
+      themePositions: [...link.themePositions].sort((a, b) => a - b) }))
+      .sort((a, b) => a.hypothesis.localeCompare(b.hypothesis)) });
+}
+
+/** A private reviewer/quote preparation seam, not a public hypothesis publisher. */
+export async function prepareReviewedHypothesisProposal(port: ReviewedHypothesisPort,
+  reportId: string, screened: ScreenedAnalystEvidence, hypotheses: readonly string[],
+  proposedBrief: unknown): Promise<PricedPrivateNextStudyDraft | null> {
+  try {
+    const [current, reviewed] = await Promise.all([
+      port.loadCurrent(reportId), port.loadReviewedLinks(reportId) ]);
+    if (!current || !reviewed || current.reportId !== reportId
+      || !uuid.test(current.studyId) || !uuid.test(reviewed.reviewerReceiptId)
+      || !hexDigest.test(current.policyDigest)
+      || !hexDigest.test(current.qualificationDigest)) return null;
+    const frozen = structuredClone(screened);
+    const assessment = draftHypothesisAssessment(frozen, current, hypotheses,
+      reviewed.links, proposedBrief);
+    if (!assessment || assessment.assessments.some((item) =>
+      item.supportingRespondents + item.contradictingRespondents === 0)) return null;
+    for (const link of reviewed.links) for (const position of link.themePositions) {
+      const theme = frozen.themes.find((item) => item.position === position);
+      const support = current.reviewedSupport.find((item) => item.position === position);
+      if (!theme || !support || !theme.supportingQuotes.every((quote) =>
+        support.sources.some((source) => source.transcriptId === quote.transcriptId
+          && source.sourceVersion === quote.sourceVersion))) return null;
+    }
+    // The reviewed manifest can contain supporters beyond the ten public quote
+    // slots. Score distinct current respondent owners from that full manifest.
+    const owners = new Map(current.sourceRespondents.map((source) => [
+      `${source.transcriptId}:${source.sourceVersion}`, source.respondentId ]));
+    const assessments = assessment.assessments.map((item) => {
+      const link = reviewed.links.find((entry) => entry.hypothesis === item.hypothesis)!;
+      const supporting = new Set<string>();
+      for (const position of link.themePositions) {
+        const manifest = current.reviewedSupport.find((entry) => entry.position === position)!;
+        for (const source of manifest.sources) {
+          const owner = owners.get(`${source.transcriptId}:${source.sourceVersion}`);
+          if (!owner) return null;
+          supporting.add(owner);
+        }
+      }
+      const contradicting = new Set<string>();
+      for (const quote of item.contradictingQuotes) {
+        const owner = owners.get(`${quote.transcriptId}:${quote.sourceVersion}`);
+        if (!owner) return null;
+        contradicting.add(owner);
+      }
+      const numerator = supporting.size - contradicting.size;
+      return { ...item, score: { numerator, denominator: current.approvedRespondentIds.length },
+        supportingRespondents: supporting.size,
+        contradictingRespondents: contradicting.size,
+        mixedRespondents: [...supporting].filter((id) => contradicting.has(id)).length,
+        provisionalInterpretation: numerator > 0 ? "more_supporting_evidence" as const
+          : numerator < 0 ? "more_contradicting_evidence" as const
+            : "balanced_or_mixed" as const };
+    });
+    if (assessments.some((item) => !item)) return null;
+    const key = currentKey(current, reviewed);
+    const populationDigest = await analystTextDigest(key);
+    const briefDigest = await analystTextDigest(JSON.stringify(assessment.brief));
+    const quote = await port.quoteReviewedBrief({ reportId, studyId: current.studyId,
+      reviewerReceiptId: reviewed.reviewerReceiptId, populationDigest, briefDigest,
+      targetCompletes: assessment.brief.targetCompletes });
+    const [latest, latestReview] = await Promise.all([
+      port.loadCurrent(reportId), port.loadReviewedLinks(reportId) ]);
+    if (!latest || !latestReview || currentKey(latest, latestReview) !== key
+      || !quote || quote.reportId !== reportId || quote.studyId !== current.studyId
+      || quote.reviewerReceiptId !== reviewed.reviewerReceiptId
+      || quote.populationDigest !== populationDigest || quote.briefDigest !== briefDigest
+      || quote.targetCompletes !== assessment.brief.targetCompletes
+      || quote.currency !== "USD"
+      || !Number.isSafeInteger(quote.pricingConfigVersion) || quote.pricingConfigVersion < 1
+      || !Number.isSafeInteger(quote.coreQuestionCount) || quote.coreQuestionCount < 4
+      || quote.coreQuestionCount > 10
+      || !Number.isSafeInteger(quote.totalCents) || quote.totalCents <= 0)
+      return null;
+    return { ...assessment, assessments: assessments as PrivateHypothesisAssessment[],
+      quote: Object.freeze({ ...quote }) };
+  } catch { return null; }
 }
 
 /** Private analyst aid. Caller must supply the current restricted reviewed population and

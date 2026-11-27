@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
   type AnalystMapReduceSnapshot } from "../src/analyst-map-reduce.js";
-import { draftHypothesisAssessment } from "../src/analyst-hypothesis-draft.js";
+import { draftHypothesisAssessment, prepareReviewedHypothesisProposal,
+  type QualifiedHypothesisSnapshot } from "../src/analyst-hypothesis-draft.js";
 
 const id = (n: number) => `a9700000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const studyId = id(1);
@@ -140,6 +141,60 @@ it("maps ten fictional approved answers and screens supported, contradicted and 
       contradictingRespondents: 2, mixedRespondents: 0 },
   ]);
   expect(JSON.stringify(assessment)).not.toContain("Private fictional rationale");
+  const reviewedSnapshot: QualifiedHypothesisSnapshot = { ...restricted,
+    policyDigest: "a".repeat(64), qualificationDigest: "b".repeat(64),
+    reviewedSupport: screened!.themes.map((theme) => ({ position: theme.position,
+      sources: theme.supportingQuotes.map((quote) => ({ transcriptId: quote.transcriptId,
+        sourceVersion: quote.sourceVersion })) })) };
+  let liveSnapshot = reviewedSnapshot;
+  let liveReview = { reviewerReceiptId: id(801), links };
+  const quoteReviewedBrief = vi.fn(async (request: { reportId: string; studyId: string;
+    reviewerReceiptId: string; populationDigest: string; briefDigest: string;
+    targetCompletes: number }) => ({ ...request, pricingConfigVersion: 101,
+    currency: "USD" as const, coreQuestionCount: 5, totalCents: 10_000 }));
+  const reviewPort = { loadCurrent: vi.fn(async () => liveSnapshot),
+    loadReviewedLinks: vi.fn(async () => liveReview), quoteReviewedBrief };
+  const priced = await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief);
+  expect(priced?.assessments.map((item) => item.score)).toEqual([
+    { numerator: 4, denominator: 10 }, { numerator: 0, denominator: 10 }]);
+  expect(priced?.quote).toMatchObject({ pricingConfigVersion: 101,
+    targetCompletes: 10, coreQuestionCount: 5, totalCents: 10_000 });
+  expect(JSON.stringify(priced)).not.toContain("Private fictional rationale");
+  liveSnapshot = { ...reviewedSnapshot, reviewedSupport: reviewedSnapshot.reviewedSupport
+    .map((entry, index) => index === 0 ? { ...entry,
+      sources: [...entry.sources, { transcriptId: sources[8]!.transcriptId,
+        sourceVersion: sources[8]!.sourceVersion }] } : entry) };
+  expect((await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief))?.assessments[0])
+    .toMatchObject({ score: { numerator: 5, denominator: 10 },
+      supportingRespondents: 7, contradictingRespondents: 2 });
+  liveSnapshot = reviewedSnapshot;
+  expect(await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief)).not.toBeNull();
+  liveReview = { ...liveReview, links: [{ ...links[0]!, themePositions: [99] }, links[1]!] };
+  expect(await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief)).toBeNull();
+  liveReview = { reviewerReceiptId: id(801), links };
+  liveSnapshot = { ...reviewedSnapshot, reviewedSupport: reviewedSnapshot.reviewedSupport.map(
+    (entry, index) => index === 0 ? { ...entry, sources: entry.sources.slice(1) } : entry) };
+  expect(await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief)).toBeNull();
+  liveSnapshot = reviewedSnapshot;
+  quoteReviewedBrief.mockImplementationOnce(async (request) => {
+    liveSnapshot = { ...reviewedSnapshot, sourceRespondents: reviewedSnapshot.sourceRespondents
+      .map((row, index) => index === 0 ? { ...row, sourceVersion: id(999) } : row) };
+    return { ...request, pricingConfigVersion: 101, currency: "USD" as const,
+      coreQuestionCount: 5, totalCents: 10_000 };
+  });
+  expect(await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief)).toBeNull();
+  liveSnapshot = reviewedSnapshot;
+  quoteReviewedBrief.mockImplementationOnce(async (request) => ({ ...request,
+    reviewerReceiptId: id(999), pricingConfigVersion: 101, currency: "USD" as const,
+    coreQuestionCount: 5, totalCents: 10_000 }));
+  expect(await prepareReviewedHypothesisProposal(reviewPort, id(800), screened!,
+    snapshot.hypotheses, privateOutput.followUpBrief)).toBeNull();
   expect(draftHypothesisAssessment(screened!, { ...restricted,
     sourceRespondents: restricted.sourceRespondents.map((row, index) => index === 0
       ? { ...row, sourceVersion: id(999) } : row) }, snapshot.hypotheses, links,
