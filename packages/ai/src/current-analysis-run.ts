@@ -5,6 +5,8 @@ import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
   type AnalystMapReduceDraft, type AnalystMapReduceInput,
   type AnalystMapReduceSnapshot } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
+import { qualifyPrivateAnalysisOutput,
+  type PrivateAnalysisQualification } from "./private-analysis-qualification.js";
 
 export interface FrozenQualifiedAnalysisSnapshot extends AnalystMapReduceSnapshot {
   /** Restricted approved-complete ownership, not returned to the model. */
@@ -38,7 +40,8 @@ export interface CurrentAnalysisPort {
   writePrivateProposal(input: { readonly studyId: string; readonly bindingDigest: string;
     readonly bindingKey: string; readonly snapshot: FrozenQualifiedAnalysisSnapshot;
     readonly draft: AnalystMapReduceDraft;
-    readonly screened: ScreenedAnalystEvidence }): Promise<boolean>;
+    readonly screened: ScreenedAnalystEvidence;
+    readonly qualification: PrivateAnalysisQualification }): Promise<boolean>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -151,9 +154,13 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
     if (!screened || screened.themes.length === 0 || screened.decisions.length === 0
       || screened.decisions.some((decision) => decision.action !== "accept")
       || !await stillCurrent() || deadline.expired()) return "withheld";
+    const qualification = await deadline.run(() =>
+      qualifyPrivateAnalysisOutput(first, draft, screened));
+    if (!qualification || qualification.bindingDigest !== bindingDigest
+      || !await stillCurrent() || deadline.expired()) return "withheld";
     const stored = await deadline.run(() => port.writePrivateProposal({
       studyId: input.studyId, bindingDigest, bindingKey: key, snapshot: first,
-      draft, screened }));
+      draft, screened, qualification }));
     return stored === true && !deadline.expired() ? "stored" : "withheld";
   } catch { return "withheld"; }
 }

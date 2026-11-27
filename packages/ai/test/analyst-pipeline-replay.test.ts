@@ -6,6 +6,7 @@ import { qualifiedAnalysisBindingKey, runCurrentQualifiedAnalysis,
   type FrozenQualifiedAnalysisSnapshot } from
   "../src/current-analysis-run.js";
 import { analystTextDigest } from "../src/analyst-draft.js";
+import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -94,6 +95,46 @@ it("stores only a complete current-qualified private proposal and withholds stal
     .toBe(await qualifiedAnalysisBindingKey(frozen, studyId));
   expect(writePrivateProposal.mock.calls[0]![0].bindingDigest)
     .toBe(await analystTextDigest(writePrivateProposal.mock.calls[0]![0].bindingKey));
+  const stored = writePrivateProposal.mock.calls[0]![0];
+  expect(stored.qualification).toMatchObject({ scope: "private_evidence_only",
+    studyId, quoteId: frozen.quoteId, reviewerReceiptId: frozen.reviewerReceiptId,
+    bindingDigest: stored.bindingDigest,
+    draftDigest: await analystTextDigest(stored.qualification.draftJson),
+    screenedDigest: await analystTextDigest(stored.qualification.screenedJson) });
+  expect(JSON.parse(stored.qualification.draftJson)).toEqual(stored.draft);
+  expect(JSON.parse(stored.qualification.screenedJson)).toEqual(stored.screened);
+  expect(stored.qualification.draftJson).toContain("Private invented rationale");
+  expect(stored.qualification.screenedJson).not.toContain("Private invented rationale");
+  const qualify = (snapshotValue: FrozenQualifiedAnalysisSnapshot = frozen,
+    draftValue = stored.draft, screenedValue = stored.screened) =>
+    qualifyPrivateAnalysisOutput(snapshotValue, draftValue, screenedValue);
+  const privateOutput = stored.draft.output as typeof reduce;
+  expect(await qualify(frozen, { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme, count: 8 })) } })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme, claim: " " })) } })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme, total: 11 })) } })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme,
+      supportingQuotes: [...theme.supportingQuotes.slice(0, 6),
+        theme.supportingQuotes[0]!] })) } })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme,
+      supportingQuotes: theme.supportingQuotes.map((quote, index) => index === 0
+        ? { ...quote, exactText: "invented quote" } : quote) })) } })).toBeNull();
+  expect(await qualify({ ...frozen, sources: frozen.sources.map((source, index) =>
+    index === 0 ? { ...source, sourceVersion: id(999) } : source) })).toBeNull();
+  expect(await qualify(frozen, stored.draft, { ...stored.screened,
+    themes: stored.screened.themes.map((theme) => ({ ...theme,
+      supportingQuotes: theme.supportingQuotes.map((quote, index) => index === 0
+        ? { ...quote, rationale: "private marker" } : quote) })) })).toBeNull();
+  expect(await qualify(frozen, { ...stored.draft,
+    output: { privateDraft: "malformed" } })).toBeNull();
+  expect((await qualify({ ...frozen, quoteId: id(398) }))?.bindingDigest)
+    .not.toBe(stored.bindingDigest);
+  expect((await qualify({ ...frozen, reviewerReceiptId: id(397) }))?.bindingDigest)
+    .not.toBe(stored.bindingDigest);
   expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
     .not.toContain("Private invented rationale");
   writePrivateProposal.mockClear();
