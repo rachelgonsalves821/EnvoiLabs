@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
@@ -239,6 +240,66 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         .eq("study_id", study.data.id);
       expect(offers.error).toBeNull();
       expect(offers.data).toHaveLength(10);
+      if (process.env.ENVOI_GATE5_PREPARE_GATE4 === "1") {
+        const authDir = resolve(process.cwd(), ".gate5-auth");
+        const firstQuestion = core[0];
+        if (!firstQuestion) throw new Error("Fictional first question is missing.");
+        const cases = [];
+        const mobileCases = [];
+        for (const [index, width] of [320, 360, 320, 360].entries()) {
+          const offer = offers.data?.[index];
+          if (!offer) throw new Error("Gate 4 fictional recovery offer is missing.");
+          const email = respondentEmails[respondentIds.indexOf(offer.respondent_id)];
+          if (!email) throw new Error("Gate 4 fictional respondent email is missing.");
+          const context = await browser.newContext({ baseURL: origin });
+          try {
+            const signup = await context.newPage();
+            await signup.goto("/r/signup");
+            await signup.getByLabel("Email address").fill(email);
+            await signup.getByRole("checkbox", { name: /18 or older/ }).check();
+            await signup.getByRole("button", { name: "Email me a sign-in link" }).click();
+            await expect.poll(async () => (await context.cookies(origin +
+              "/api/respondent/auth/callback"))
+              .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
+            const link = await deliveredEmail(signup, email, origin,
+              "/api/respondent/auth/callback");
+            await signup.goto(link.href);
+            await expect(signup).toHaveURL(origin + "/r/status");
+            await signup.goto("/r/onboarding");
+            if (await signup.getByRole("heading", { name: "Your account is ready" }).isVisible()) {
+              await signup.getByRole("button", { name: "Review privacy choices" }).click();
+            }
+            await expect(signup.getByRole("heading", { name: "Choose what to share" }))
+              .toBeVisible();
+            if (index >= 2) {
+              await signup.getByRole("checkbox", { name: /Record my voice answers/ }).check();
+              await signup.getByRole("checkbox", { name: /Turn my voice answers into text/ }).check();
+            }
+            await signup.getByRole("checkbox", { name: /Keep my study answers/ }).check();
+            await signup.getByRole("checkbox", { name: /Share my redacted answers/ }).check();
+            await signup.getByRole("button", { name: "Save privacy choices" }).click();
+            await expect(signup.getByRole("heading", { name: "Your account is ready" }))
+              .toBeVisible();
+            await signup.goto("/r");
+            await signup.getByRole("button", { name: "Start answering" }).click();
+            await expect(signup).toHaveURL(origin + `/r/interviews/${offer.id}`);
+            await expect(signup.getByRole("heading", { name: firstQuestion })).toBeVisible();
+            const statePath = resolve(authDir, `gate4-${index}-${width}-state.json`);
+            await context.storageState({ path: statePath });
+            const selectedCase = { width, respondentId: offer.respondent_id,
+              inviteId: offer.id, question: firstQuestion, statePath };
+            if (index < 2) cases.push(selectedCase);
+            else mobileCases.push(selectedCase);
+          } finally { await context.close(); }
+        }
+        const researcherStatePath = resolve(authDir, "gate4-researcher-state.json");
+        await researcherContext.storageState({ path: researcherStatePath });
+        await writeFile(resolve(authDir, "gate4-cases.json"), JSON.stringify(cases));
+        await writeFile(resolve(authDir, "gate5-mobile.json"), JSON.stringify({
+          studyId: study.data.id, researcherStatePath, mobileCases,
+        }));
+        return;
+      }
       const first = offers.data?.[0];
       if (!first) throw new Error("No synthetic matched offer was created.");
       expect(first).toMatchObject({ state: "invited", reward_cents: 500 });
@@ -760,11 +821,27 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               expect(approved.error).toBeNull();
             } finally { await journey.context.close(); }
           }
-          const completed = await db.from("sessions").select("id,state")
+          const completed = await db.from("sessions").select("id,invite_id,state")
             .eq("study_id", study.data.id).in("state", ["approved", "removed"]);
           expect(completed.error).toBeNull();
-          expect(completed.data?.filter(({ state }) => state === "approved")).toHaveLength(10);
+          const approvedSessions = completed.data?.filter(({ state }) => state === "approved") ?? [];
+          expect(approvedSessions).toHaveLength(10);
+          const approvedInvites = await db.from("invites").select("id,respondent_id")
+            .in("id", approvedSessions.map(({ invite_id }) => invite_id));
+          expect(approvedInvites.error).toBeNull();
+          expect(approvedInvites.data).toHaveLength(10);
+          expect(new Set(approvedInvites.data?.map(({ respondent_id }) => respondent_id)).size)
+            .toBe(10);
+          const reviewedScores = await db.from("quality_scores")
+            .select("session_id,decision").in("session_id", approvedSessions.map(({ id }) => id));
+          expect(reviewedScores.error).toBeNull();
+          expect(reviewedScores.data).toHaveLength(10);
+          expect(new Set(reviewedScores.data?.map(({ session_id }) => session_id)).size).toBe(10);
+          expect(reviewedScores.data?.every(({ decision }) => decision === "approve")).toBe(true);
           expect(completed.data?.filter(({ state }) => state === "removed")).toHaveLength(1);
+          await page.goto(`/app/studies/${study.data.id}`);
+          await expect(page.getByRole("region", { name: "Study tracking" }))
+            .toContainText("10 of 10 completed interviews");
           const quoteStillFrozen = await db.from("gate2_quote_snapshots")
             .select("id,total_cents").eq("study_id", study.data.id);
           expect(quoteStillFrozen.data).toEqual([{ id: prepared.quote.id, total_cents: 10_000 }]);

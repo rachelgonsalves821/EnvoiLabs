@@ -6,6 +6,7 @@ param(
     'source-unqualified', 'reviewer-membership')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
+  [switch]$Gate4Recovery,
   [switch]$MobileTrace,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
@@ -27,6 +28,10 @@ if (-not $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -or
 }
 if ($FullWalkthrough -and $Spec -ne 'gate2-marketplace.spec.ts') {
   throw 'Full walkthrough mode requires the fictional marketplace browser case'
+}
+if ($Gate4Recovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or $FullWalkthrough -or
+    $Project -ne 'desktop-chromium' -or $PortBase -ne 54321)) {
+  throw 'Gate 4 recovery setup requires the isolated fixed-port Chromium marketplace fixture'
 }
 if ($MobileTrace -and -not $FullWalkthrough) {
   throw 'Mobile diagnostic requires the fictional full walkthrough fixture'
@@ -141,6 +146,7 @@ try {
     $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
     $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
     $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+    if ($Gate4Recovery) { $env:ENVOI_GATE5_PREPARE_GATE4 = '1' }
     if ($FullWalkthrough) {
       $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
       $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
@@ -170,6 +176,24 @@ try {
   try {
     pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
     if ($LASTEXITCODE -ne 0) { throw "Disposable browser test failed: $Spec" }
+    if ($Gate4Recovery) {
+      $casesPath = Join-Path $target 'gate4-cases.json'
+      $gate4Spec = Join-Path $repo 'apps\web\e2e\gate4-consent-closure.spec.ts'
+      if (-not (Test-Path -LiteralPath $casesPath -PathType Leaf) -or
+          -not (Test-Path -LiteralPath $gate4Spec -PathType Leaf)) {
+        throw 'Local-only Gate 4 recovery cases or copied fixture are missing'
+      }
+      $env:ENVOI_GATE4_CONSENT_CASES = Get-Content -LiteralPath $casesPath -Raw
+      $env:ENVOI_GATE4_CONSENT_CLOSURE = '1'
+      $env:ENVOI_GATE5_MOBILE_RECOVERY = '1'
+      Remove-Item Env:ENVOI_GATE5_PREPARE_GATE4
+      pnpm exec playwright test --project=mobile-webkit --project=desktop-chromium `
+        --retries=0 --workers=1 gate5-mobile-recovery.spec.ts
+      $mobileFailed = $LASTEXITCODE -ne 0
+      pnpm exec playwright test --project=desktop-chromium --retries=0 --workers=1 gate4-consent-closure.spec.ts
+      if ($LASTEXITCODE -ne 0) { throw 'Disposable Gate 4 recovery browser test failed' }
+      if ($mobileFailed) { throw 'Disposable mobile emulation smoke failed' }
+    }
   } finally { Pop-Location }
 } finally {
   $ErrorActionPreference = 'Continue'
