@@ -41,7 +41,13 @@ export interface Transcriber {
 export * from "./fixtures.js";
 export * from "./gate1-answer-processor.js";
 export * from "./providers.js";
+export * from "./report-evidence.js";
+export * from "./reviewed-report-bridge.js";
 export * from "./report-reader.js";
 export * from "./report-csv.js";
 export * from "./report-ui.js";
 export * from "./report-browser-port.js";
+export * from "./analyst-draft.js";
+export * from "./analyst-map-reduce.js";
+export * from "./analyst-evidence-screen.js";
+export * from "./analyst-hypothesis-draft.js";
