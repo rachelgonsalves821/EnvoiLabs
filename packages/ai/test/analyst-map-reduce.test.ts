@@ -55,7 +55,8 @@ describe("private analyst map and reduce", () => {
     const { port, provider } = setup();
     const receipts: unknown[] = [];
     expect(await runAnalystMapReduceDraft(port, observeAiCalls(provider,
-      (receipt) => receipts.push(receipt)), input)).not.toBeNull();
+      (receipt) => receipts.push(receipt), { nextAttempt: (ordinal) => ({
+        operationId: id(800), attemptId: id(800 + ordinal) }) }), input)).not.toBeNull();
     expect(receipts).toHaveLength(3);
     expect(receipts).toEqual(Array(3).fill(expect.objectContaining({
       purpose: "ai_analysis", outcome: "success", inputTokens: 10,
