@@ -1767,6 +1767,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      attest_gate3_analyst_snapshot: {
+        Args: {
+          supplied_actor_auth_user_id: string
+          supplied_candidate_digest: string
+          supplied_causation_id: string
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_study_id: string
+        }
+        Returns: string
+      }
+      attest_gate3_private_analysis_output: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_draft_json: string
+          supplied_reviewer_receipt_id: string
+          supplied_screened_json: string
+          supplied_study_id: string
+        }
+        Returns: string
+      }
       attest_gate3_reviewed_support: {
         Args: {
           supplied_actor_auth_user_id: string
@@ -1774,6 +1797,18 @@ export type Database = {
           supplied_finding_id: string
           supplied_report_id: string
           supplied_sources: Json
+        }
+        Returns: boolean
+      }
+      authorize_gate3_analyst_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_snapshot: Json
+          supplied_study_id: string
         }
         Returns: boolean
       }
@@ -2242,6 +2277,28 @@ export type Database = {
         Args: { supplied_invite_id: string }
         Returns: Json
       }
+      read_gate3_analyst_candidate_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_study_id: string
+        }
+        Returns: Json
+      }
+      read_gate3_analyst_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_study_id: string
+        }
+        Returns: Json
+      }
       read_gate3_committed_probe: {
         Args: {
           supplied_auth_user_id: string
@@ -2539,6 +2596,29 @@ export type Database = {
         Returns: boolean
       }
       verify_gate2_referred_profile: { Args: never; Returns: Json }
+      write_gate3_private_analysis_proposal: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_binding_key: string
+          supplied_draft: Json
+          supplied_draft_json: string
+          supplied_map_prompt_digest: string
+          supplied_map_prompt_version: string
+          supplied_map_provider_model: string
+          supplied_output_receipt_id: string
+          supplied_quote_id: string
+          supplied_reduce_prompt_digest: string
+          supplied_reduce_prompt_version: string
+          supplied_reduce_provider_model: string
+          supplied_request_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_screened: Json
+          supplied_screened_json: string
+          supplied_snapshot: Json
+          supplied_study_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never
