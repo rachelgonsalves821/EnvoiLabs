@@ -3,7 +3,6 @@ import { isAbsolute, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 const route = "/(respondent)/r/interviews/[inviteId]/page";
-const routeRoot = `server/app/${route.slice(1)}`;
 
 function json(path) {
   return JSON.parse(readFileSync(path, "utf8"));
@@ -11,18 +10,22 @@ function json(path) {
 
 function clientReferences(path) {
   const source = readFileSync(path, "utf8");
-  const marker = `globalThis.__RSC_MANIFEST[${JSON.stringify(route)}] = `;
+  const marker = `globalThis.__RSC_MANIFEST[${JSON.stringify(route)}]`;
   const start = source.indexOf(marker);
   if (start < 0) throw new Error("Interview client reference manifest has an unknown format.");
-  const value = source.slice(start + marker.length).trim().replace(/;$/, "");
+  const assignment = source.slice(start + marker.length).trim();
+  if (!assignment.startsWith("=")) throw new Error("Interview client reference manifest has an unknown assignment.");
+  const value = assignment.slice(1).trim().replace(/;$/, "");
   return JSON.parse(value);
 }
 
 function size(next, file) {
-  if (!/^static\/chunks\/[a-zA-Z0-9._-]+\.js$/.test(file)) {
+  const diskFile = file.replace(/%5B/gi, "[").replace(/%5D/gi, "]");
+  if (!/^static\/chunks\/[a-zA-Z0-9._()/\[\]-]+\.js$/.test(diskFile)
+    || diskFile.split("/").some((part) => part === ".." || part === ".")) {
     throw new Error(`Unexpected JavaScript chunk path: ${file}`);
   }
-  const bytes = readFileSync(resolve(next, file));
+  const bytes = readFileSync(resolve(next, diskFile));
   return { file, rawBytes: bytes.length, gzipBytes: gzipSync(bytes).length };
 }
 
@@ -40,26 +43,31 @@ function moduleEntry(loadable, name) {
 }
 
 export function inspectBundle(next) {
-  const routeManifest = json(resolve(next, routeRoot, "build-manifest.json"));
+  const routeManifest = json(resolve(next, "build-manifest.json"));
   const references = clientReferences(resolve(next, `server/app/${route.slice(1)}_client-reference-manifest.js`));
-  const loadable = json(resolve(next, routeRoot, "react-loadable-manifest.json"));
+  const loadable = json(resolve(next, "react-loadable-manifest.json"));
   if (!Array.isArray(routeManifest.rootMainFiles) || routeManifest.rootMainFiles.length === 0
     || !loadable || typeof loadable !== "object" || Array.isArray(loadable)
     || Object.values(loadable).some((item) => !item || !Array.isArray(item.files))) {
     throw new Error("Interview build or loadable manifest is incomplete.");
   }
-  const entry = references.entryJSFiles ?? {};
-  const routeEntries = Object.entries(entry).filter(([key]) =>
-    key.endsWith("/apps/web/app/layout") || key.endsWith("/apps/web/app/(respondent)/r/layout") ||
-    key.endsWith("/apps/web/app/(respondent)/r/interviews/[inviteId]/page"));
-  if (routeEntries.length < 2 || routeEntries.some(([, files]) =>
-    !Array.isArray(files) || files.length === 0)) {
-    throw new Error("Interview entry JavaScript is missing from client references.");
-  }
+  const modules = references.clientModules;
+  if (!modules || typeof modules !== "object") throw new Error("Interview client modules are missing.");
+  const entryFiles = (name) => {
+    const keys = Object.entries(modules).filter(([key]) => key.replaceAll("\\", "/").endsWith(name));
+    if (keys.length !== 1) throw new Error(`Expected one ${name} client entry; found ${keys.length}.`);
+    const chunks = keys[0][1]?.chunks;
+    if (!Array.isArray(chunks) || chunks.length < 2 || chunks.length % 2 !== 0
+      || chunks.some((value) => typeof value !== "string")) {
+      throw new Error(`${name} has incomplete client chunks.`);
+    }
+    return chunks.filter((_, index) => index % 2 === 1);
+  };
 
   const initialPaths = [...new Set([
     ...(routeManifest.rootMainFiles ?? []),
-    ...routeEntries.flatMap(([, files]) => files),
+    ...entryFiles("/apps/web/app/(respondent)/r/respondent-worker.tsx"),
+    ...entryFiles("/apps/web/app/(respondent)/r/interviews/[inviteId]/view.tsx"),
   ])];
   if (initialPaths.length === 0) throw new Error("Interview initial JavaScript is missing.");
   const voiceEntry = moduleEntry(loadable, "voice-answer");
@@ -80,11 +88,10 @@ export function inspectBundle(next) {
   const otherDynamic = otherDynamicPaths.map((file) => size(next, file));
   const sharedLazyVoice = voicePaths.map((file) => size(next, file));
   const observedGzipBytes = [...initial, ...otherDynamic].reduce((sum, file) => sum + file.gzipBytes, 0);
-  // Diagnostic only: a build can duplicate Echo implementation in an entry chunk.
+  // Diagnostic only: the small Echo React wrapper may be eager while WebGL stays lazy.
   const echoImplementationInInitial = initialPaths.some((file) => {
-    const body = readFileSync(resolve(next, file), "utf8");
-    return (body.includes("Preparing a follow-up") && body.includes("ev-echo") && body.includes("Payout"))
-      || body.includes("Echo program unavailable") || body.includes("createEchoRenderer");
+    const body = readFileSync(resolve(next, file.replace(/%5B/gi, "[").replace(/%5D/gi, "]")), "utf8");
+    return body.includes("createShader") && body.includes("compileShader");
   });
   return {
     route, voiceModuleKey: voiceEntry.key, echoModuleKey: echoEntry.key,
@@ -92,7 +99,7 @@ export function inspectBundle(next) {
     withinBuildBudget: observedGzipBytes < 200_000,
     echoSeparated, echoSharedPaths, echoImplementationInInitial,
     initial, sharedLazyVoice, otherDynamic, excludedLazyEcho: echo,
-    note: "Build-artifact estimate counts voice and other shared lazy chunks. Only manifest-exclusive Echo chunks are excluded. The entry-code marker is diagnostic, not proof of absence. Verify the actual two-stage chunk graph, browser-requested JS, lazy timing, and LCP before acceptance.",
+    note: "Build-artifact estimate counts voice and other shared lazy chunks. Only manifest-exclusive WebGL Echo chunks are excluded; the CSS/React Echo wrapper may be initial. The shader marker is diagnostic, not proof of absence. Verify browser-requested JS, lazy timing, and LCP before acceptance.",
   };
 }
 

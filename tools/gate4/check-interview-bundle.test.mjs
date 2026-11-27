@@ -26,9 +26,8 @@ function fixture({ echoInEntry = false, sharedEcho = false, missingEcho = false,
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body);
   };
-  const routeDir = `server/app/${route.slice(1)}`;
-  put(`${routeDir}/build-manifest.json`, JSON.stringify({ rootMainFiles: ["static/chunks/runtime.js"] }));
-  put(`${routeDir}/react-loadable-manifest.json`, JSON.stringify({
+  put("build-manifest.json", JSON.stringify({ rootMainFiles: ["static/chunks/runtime.js"] }));
+  put("react-loadable-manifest.json", JSON.stringify({
     ...(!missingVoice && { "apps/web/interviews/answer-composer.tsx -> ./voice-answer": {
       id: 75233, files: ["static/chunks/voice.js"] } }),
     ...(!missingEcho && { "packages/ui/src/echo.tsx -> ./echo-webgl": {
@@ -39,14 +38,13 @@ function fixture({ echoInEntry = false, sharedEcho = false, missingEcho = false,
   }));
   put(`server/app/${route.slice(1)}_client-reference-manifest.js`,
     `globalThis.__RSC_MANIFEST = globalThis.__RSC_MANIFEST || {};\n` +
-    `globalThis.__RSC_MANIFEST[${JSON.stringify(route)}] = ${JSON.stringify({ entryJSFiles: {
-      "[project]/apps/web/app/layout": ["static/chunks/runtime.js"],
-      "[project]/apps/web/app/(respondent)/r/layout": ["static/chunks/shared.js"],
-      "[project]/apps/web/app/(respondent)/r/interviews/[inviteId]/page": ["static/chunks/page.js"],
+    `globalThis.__RSC_MANIFEST[${JSON.stringify(route)}]=${JSON.stringify({ clientModules: {
+      "[project]\\apps\\web\\app\\(respondent)\\r\\respondent-worker.tsx": { chunks: ["1", "static/chunks/shared.js"] },
+      "[project]\\apps\\web\\app\\(respondent)\\r\\interviews\\[inviteId]\\view.tsx": { chunks: ["2", "static/chunks/page.js"] },
     } })};\n`);
   put("static/chunks/runtime.js", "runtime");
   put("static/chunks/shared.js", "shared");
-  put("static/chunks/page.js", (echoInEntry ? "ev-echo Preparing a follow-up Payout" : "interview"));
+  put("static/chunks/page.js", (echoInEntry ? "createShader compileShader" : "interview"));
   put("static/chunks/voice.js", "lazy VoiceAnswer, which imports Echo");
   put("static/chunks/echo.js", "lazy Echo implementation");
   put("static/chunks/chart.js", "unrelated dynamic chart implementation");
@@ -70,8 +68,17 @@ test("counts initial and shared lazy voice JS while excluding only a proven Echo
   assert.equal(result.echoImplementationInInitial, false);
 });
 
-test("detects a lazy wrapper whose Echo implementation is still in entry JavaScript", () => {
+test("detects WebGL shader implementation in entry JavaScript", () => {
   assert.equal(inspectBundle(fixture({ echoInEntry: true })).echoImplementationInInitial, true);
+});
+
+test("allows an eager Echo wrapper while WebGL shader code remains exclusive", () => {
+  const next = fixture();
+  writeFileSync(resolve(next, "static/chunks/shared.js"),
+    "ev-echo Preparing a follow-up Payout createEchoRenderer");
+  const result = inspectBundle(next);
+  assert.equal(result.echoImplementationInInitial, false);
+  assert.equal(result.echoSeparated, true);
 });
 
 test("counts an Echo chunk shared with another dynamic module instead of excluding it", () => {
@@ -95,18 +102,22 @@ test("counts an Echo module file in the initial route and refuses separation", (
   assert.deepEqual(result.excludedLazyEcho, []);
 });
 
-test("requires both module entries and the route build manifest", () => {
+test("requires both module entries and the root build manifest", () => {
   assert.throws(() => inspectBundle(fixture({ missingVoice: true })), /voice-answer entry/);
   assert.throws(() => inspectBundle(fixture({ missingEcho: true })), /echo-webgl entry/);
   const next = fixture();
-  rmSync(resolve(next, `server/app/${route.slice(1)}/build-manifest.json`));
+  rmSync(resolve(next, "build-manifest.json"));
   assert.throws(() => inspectBundle(next), /ENOENT/);
   const noLoadable = fixture();
-  rmSync(resolve(noLoadable, `server/app/${route.slice(1)}/react-loadable-manifest.json`));
+  rmSync(resolve(noLoadable, "react-loadable-manifest.json"));
   assert.throws(() => inspectBundle(noLoadable), /ENOENT/);
   const incomplete = fixture();
-  writeFileSync(resolve(incomplete, `server/app/${route.slice(1)}/build-manifest.json`), "{}");
+  writeFileSync(resolve(incomplete, "build-manifest.json"), "{}");
   assert.throws(() => inspectBundle(incomplete), /manifest is incomplete/);
+  const noReferences = fixture();
+  rmSync(resolve(noReferences,
+    `server/app/${route.slice(1)}_client-reference-manifest.js`));
+  assert.throws(() => inspectBundle(noReferences), /ENOENT/);
 });
 
 test("CLI requires an exact build ID and refuses a missing route manifest", () => {
@@ -119,7 +130,7 @@ test("CLI requires an exact build ID and refuses a missing route manifest", () =
   assert.match(mismatch.stderr, /BUILD_ID changed/);
   const success = spawnSync(process.execPath, [...args, "synthetic-build"], { encoding: "utf8" });
   assert.equal(success.status, 0);
-  rmSync(resolve(next, `server/app/${route.slice(1)}/react-loadable-manifest.json`));
+  rmSync(resolve(next, "react-loadable-manifest.json"));
   const absent = spawnSync(process.execPath, [...args, "synthetic-build"], { encoding: "utf8" });
   assert.equal(absent.status, 2);
   assert.match(absent.stderr, /ENOENT/);
