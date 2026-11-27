@@ -45,6 +45,11 @@ if (-not $rootModules.StartsWith($targetRoot + [IO.Path]::DirectorySeparatorChar
 if (Test-Path -LiteralPath $rootModules) {
   $existing = Get-Item -LiteralPath $rootModules -Force
   if ($existing.LinkType) { throw 'Refusing to replace an existing dependency link' }
+  $unexpected = @(Get-ChildItem -LiteralPath $rootModules -Force |
+    Where-Object Name -NotIn @('.pnpm', '.modules.yaml'))
+  if ($unexpected.Count) {
+    throw 'Refusing to replace populated disposable dependencies'
+  }
   Remove-Item -LiteralPath $rootModules -Recurse -Force
 }
 New-Item -ItemType Junction -Path $rootModules `
