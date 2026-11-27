@@ -132,7 +132,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
     }).select("id").single();
     if (study.error || !study.data) throw new Error(`Study: ${study.error?.message}`);
     const brief = await db.from("brief_versions").insert({
-      study_id: study.data.id, version: 1, brief_json: { purpose: "Synthetic fixture replay" },
+      study_id: study.data.id, version: 1, brief_json: {
+        purpose: "Synthetic fixture replay",
+        hypotheses: ["A clear meal choice reduces hesitation."],
+      },
       created_by: researcher.data.id,
     });
     expect(brief.error).toBeNull();
@@ -828,6 +831,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(qualifiedRead.headers()["cache-control"]).toBe("private, no-store");
           const published = await qualifiedRead.json() as {
             reportId: string; studyId: string; summary: { version: number;
+              hypotheses: { hypothesis: string; result: string }[];
               themes: { count: number; total: number; confidence: string;
                 supportingQuotes: { studyId: string; transcriptId: string;
                   sourceVersion: string; startChar: number; endChar: number;
@@ -843,6 +847,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(published.summary.themes[0]).toMatchObject({
             count: 1, total: 10, confidence: "low",
           });
+          expect(published.summary.hypotheses).toEqual([{
+            hypothesis: "A clear meal choice reduces hesitation.", result: "untested",
+          }]);
           const quote = published.summary.themes[0]?.supportingQuotes[0];
           expect(quote).toMatchObject({ studyId: qualifiedStudyId,
             startChar: 29, endChar: 42, exactText: "meal decision" });
@@ -862,6 +869,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
           await expect(page.getByText("1 of 10 respondents · low confidence"))
             .toBeVisible();
+          await expect(page.getByText("A clear meal choice reduces hesitation. · untested"))
+            .toBeVisible();
           await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
           const reportDownload = page.waitForEvent("download");
           await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
@@ -871,6 +880,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const csv = await readFile(await exported.path(), "utf8");
           expect(csv).toContain("meal decision");
           expect(csv).toContain('"1","10","low","supporting","meal decision"');
+          expect(csv).not.toContain("A clear meal choice reduces hesitation.");
           expect(csv).toContain(`"${quote?.transcriptId}","${quote?.sourceVersion}","29","42"`);
           expect(csv).not.toMatch(/private fictional summary|Fictional private reason/i);
           const revokeSource = await db.from("consents").insert({

@@ -22,6 +22,9 @@ begin
         or (select count(*) from public.sessions
             where study_id = (select study_id from gate5_same)
                 and state = 'removed') <> 1
+        or not exists (select 1 from public.brief_versions
+            where study_id = (select study_id from gate5_same)
+              and brief_json @> '{"hypotheses":["A clear meal choice reduces hesitation."]}'::jsonb)
     then raise exception 'same-study fictional source or reviewed count missing'; end if;
 end;
 $$;
@@ -111,7 +114,7 @@ begin
             jsonb_build_array((quotes -> '1' -> 0) ||
                 '{"confidence":0.9}'::jsonb),
             'contradictingQuotes', '[]'::jsonb)),
-        'hypotheses', '[]'::jsonb);
+        'hypotheses', '[{"hypothesis":"A clear meal choice reduces hesitation.","result":"untested"}]'::jsonb);
     if not public.publish_gate3_reviewed_report(
         'a9800000-0000-4000-8000-000000000001', summary,
         '{"a9800000-0000-4000-8000-000000000002":"One respondent discussed a meal decision"}',
