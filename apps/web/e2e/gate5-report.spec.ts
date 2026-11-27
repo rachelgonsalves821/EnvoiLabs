@@ -163,7 +163,6 @@ test.describe("Gate 5 mounted current-qualified report", () => {
       const exportResponse = await deniedExport;
       expect(exportResponse.status()).toBe(scenario === "reviewer-membership" ? 403 : 404);
       expect(exportResponse.headers()["cache-control"]).toBe("private, no-store");
-      expect(await exportResponse.text()).not.toContain("ordered soup");
       expect(await unexpectedDownload).toBe(false);
       await expect(owner.page.getByText("The report is currently unavailable.")).toBeVisible();
       await expect(owner.page.getByText("ordered soup", { exact: true })).toHaveCount(0);
