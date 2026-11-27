@@ -29,6 +29,11 @@ export interface ReadyProbeTurn {
 
 export type ProbeRpc = (name: string, args: Record<string, unknown>) =>
   Promise<{ data: unknown; error: unknown }>;
+export interface ProbeReadyCandidate {
+  readonly answerId: string;
+  readonly sessionId: string;
+  readonly authUserId: string;
+}
 type Request = ReadyProbeTurn["request"];
 type Source = { readonly sourceText: string; readonly questionText: string };
 
@@ -44,6 +49,98 @@ function uuid(value: unknown): value is string {
 }
 function finite(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
+}
+
+// IDs only: the model-ready source is fetched later under the answer/session
+// lock through begin_gate3_probe_turn_with_clock and readReadyTurn.
+export async function listReadyProbeCandidates(call: ProbeRpc, limit = 25):
+  Promise<readonly ProbeReadyCandidate[]> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("ready selector limit must be between 1 and 100");
+  const { data, error } = await call("list_gate3_probe_ready", { supplied_limit: limit });
+  if (error) throw error;
+  if (!Array.isArray(data) || data.length > limit ||
+    data.some((value) => {
+      const item = record(value);
+      return !item || Object.keys(item).length !== 3 ||
+        !uuid(item.answerId) || !uuid(item.sessionId) || !uuid(item.authUserId);
+    })) throw new Error("invalid private ready selector");
+  const items = data as ProbeReadyCandidate[];
+  if (new Set(items.map((item) => item.answerId)).size !== items.length)
+    throw new Error("duplicate ready answer");
+  return items;
+}
+
+// Both the qualified-answer wake and browser-receipt wake may arrive first.
+// Select the exact saved answer; a global bounded page can omit it until expiry.
+export async function readReadyProbeAnswer(call: ProbeRpc, answerId: string):
+  Promise<ProbeReadyCandidate | null> {
+  if (!uuid(answerId)) return null;
+  const { data, error } = await call("read_gate3_probe_ready_answer", {
+    supplied_answer_id: answerId });
+  if (error) throw error;
+  if (data === null) return null;
+  const item = record(data);
+  if (!item || Object.keys(item).length !== 3 || item.answerId !== answerId
+    || !uuid(item.sessionId) || !uuid(item.authUserId))
+    throw new Error("invalid private targeted candidate");
+  return item as unknown as ProbeReadyCandidate;
+}
+
+export async function dispatchReadyProbeAnswer(call: ProbeRpc, answerId: string,
+  buildRequest: (candidate: ProbeReadyCandidate, source: Source) => Request,
+  runSaved: (candidate: ProbeReadyCandidate,
+    port: ReturnType<typeof createProbeDecisionPort>) =>
+      Promise<{ readonly status: "committed" | "stale" | "unavailable" }>):
+  Promise<"committed" | "stale" | "unavailable"> {
+  try {
+    const candidate = await readReadyProbeAnswer(call, answerId);
+    if (!candidate) return "stale";
+    const port = createProbeDecisionPort(call, candidate.authUserId,
+      (source) => buildRequest(candidate, source));
+    return (await runSaved(candidate, port)).status;
+  } catch { return "unavailable"; }
+}
+
+export interface ProbeDispatchBatchResult {
+  readonly scanned: number;
+  readonly committed: number;
+  readonly stale: number;
+  readonly unavailable: number;
+}
+
+// An injected runner must begin the captured turn and re-read current source,
+// consent, cap and deadline before dispatch. Selection alone authorizes no AI.
+export async function dispatchReadyProbeCandidates(call: ProbeRpc,
+  runOne: (candidate: ProbeReadyCandidate) => Promise<"committed" | "stale" | "unavailable">,
+  limit = 25): Promise<ProbeDispatchBatchResult> {
+  const candidates = await listReadyProbeCandidates(call, limit);
+  const counts = { scanned: 0, committed: 0, stale: 0, unavailable: 0 };
+  for (const candidate of candidates) {
+    let status: "committed" | "stale" | "unavailable";
+    try { status = await runOne(candidate); }
+    catch { status = "unavailable"; }
+    counts.scanned++;
+    if (status === "committed") counts.committed++;
+    else if (status === "stale") counts.stale++;
+    else counts.unavailable++;
+  }
+  return counts;
+}
+
+// Bind the candidate's respondent identity before handing the saved-answer
+// wrapper a port. A worker cannot replace it with request or model input.
+export async function dispatchReadyProbeBatch(call: ProbeRpc,
+  buildRequest: (candidate: ProbeReadyCandidate, source: Source) => Request,
+  runSaved: (candidate: ProbeReadyCandidate,
+    port: ReturnType<typeof createProbeDecisionPort>) =>
+      Promise<{ readonly status: "committed" | "stale" | "unavailable" }>,
+  limit = 25): Promise<ProbeDispatchBatchResult> {
+  return dispatchReadyProbeCandidates(call, async (candidate) => {
+    const port = createProbeDecisionPort(call, candidate.authUserId,
+      (source) => buildRequest(candidate, source));
+    return (await runSaved(candidate, port)).status;
+  }, limit);
 }
 function decision(value: unknown): ProbeDecision | null {
   const item = record(value);
@@ -74,6 +171,15 @@ export function createProbeDecisionPort(call: ProbeRpc, authUserId: string,
   buildRequest: (source: Source) => Request) {
   if (!string(authUserId)) throw new Error("verified respondent identity required");
   return {
+    async beginCurrentTurn(answerId: string): Promise<string | null> {
+      if (!uuid(answerId)) return null;
+      const { data, error } = await call("begin_gate3_probe_turn_with_clock", {
+        supplied_answer_id: answerId, supplied_auth_user_id: authUserId });
+      if (error) throw error;
+      if (data === null) return null;
+      if (!uuid(data)) throw new Error("invalid captured probe turn");
+      return data;
+    },
     async readCommitted(sessionId: string, turnId: string): Promise<CommittedProbe | null> {
       const { data, error } = await call("read_gate3_committed_probe", {
         supplied_session_id: sessionId, supplied_turn_id: turnId,
@@ -133,11 +239,13 @@ export function createProbeDecisionPort(call: ProbeRpc, authUserId: string,
         ? { status: "committed", value: saved } : { status: "unavailable" };
     },
     async markShown(input: { readonly sessionId: string; readonly turnId: string;
-      readonly probeId: string; readonly browserRenderedAtMs: number }): Promise<
+      readonly probeId: string; readonly browserClockOriginId: string;
+      readonly browserRenderedAtMs: number }): Promise<
       "recorded" | "stale" | "unavailable"> {
-      const { data, error } = await call("mark_gate3_probe_shown", {
+      const { data, error } = await call("mark_gate3_probe_shown_with_clock", {
         supplied_session_id: input.sessionId, supplied_turn_id: input.turnId,
         supplied_probe_id: input.probeId, supplied_auth_user_id: authUserId,
+        supplied_browser_clock_origin_id: input.browserClockOriginId,
         supplied_browser_rendered_ms: input.browserRenderedAtMs });
       if (error) return "unavailable";
       return data === "recorded" || data === "stale" ? data : "unavailable";

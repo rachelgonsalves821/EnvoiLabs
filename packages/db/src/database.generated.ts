@@ -1775,6 +1775,10 @@ export type Database = {
         }
         Returns: string
       }
+      begin_gate3_probe_turn_with_clock: {
+        Args: { supplied_answer_id: string; supplied_auth_user_id: string }
+        Returns: string
+      }
       claim_gate1_answer_job: {
         Args: { supplied_answer_id?: string }
         Returns: Json
@@ -2056,6 +2060,10 @@ export type Database = {
       }
       list_gate2_offer_push_dispatchable: { Args: never; Returns: Json }
       list_gate3_probe_due: { Args: { supplied_limit: number }; Returns: Json }
+      list_gate3_probe_ready: {
+        Args: { supplied_limit: number }
+        Returns: Json
+      }
       list_gate3_probe_render_due: {
         Args: { supplied_limit: number }
         Returns: Json
@@ -2063,6 +2071,17 @@ export type Database = {
       mark_gate3_probe_shown: {
         Args: {
           supplied_auth_user_id: string
+          supplied_browser_rendered_ms: number
+          supplied_probe_id: string
+          supplied_session_id: string
+          supplied_turn_id: string
+        }
+        Returns: string
+      }
+      mark_gate3_probe_shown_with_clock: {
+        Args: {
+          supplied_auth_user_id: string
+          supplied_browser_clock_origin_id: string
           supplied_browser_rendered_ms: number
           supplied_probe_id: string
           supplied_session_id: string
@@ -2233,6 +2252,10 @@ export type Database = {
         Args: { supplied_auth_user_id: string; supplied_session_id: string }
         Returns: boolean
       }
+      read_gate3_probe_ready_answer: {
+        Args: { supplied_answer_id: string }
+        Returns: Json
+      }
       read_gate3_qualified_report: {
         Args: { supplied_report_id: string; supplied_study_id: string }
         Returns: Json
@@ -2320,6 +2343,16 @@ export type Database = {
       record_gate3_probe_timeout: {
         Args: { supplied_answer_id: string; supplied_auth_user_id: string }
         Returns: Json
+      }
+      record_gate3_probe_upload_clock: {
+        Args: {
+          supplied_answer_id: string
+          supplied_auth_user_id: string
+          supplied_browser_clock_origin_id: string
+          supplied_browser_upload_confirmed_ms: number
+          supplied_browser_upload_kind: string
+        }
+        Returns: string
       }
       record_gate3_withheld_proposal: {
         Args: {

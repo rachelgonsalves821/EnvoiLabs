@@ -32,6 +32,10 @@ select ok(not has_function_privilege('authenticated',
     and not has_function_privilege('authenticated',
     'public.read_gate3_probe_pending(uuid,uuid)', 'EXECUTE')
     and not has_function_privilege('authenticated',
+    'public.record_gate3_probe_upload_clock(uuid,uuid,uuid,double precision,text)', 'EXECUTE')
+    and not has_function_privilege('authenticated',
+    'public.list_gate3_probe_ready(integer)', 'EXECUTE')
+    and not has_function_privilege('authenticated',
     'public.commit_gate3_probe_decision(uuid,uuid,uuid,uuid,uuid,uuid,text,jsonb)', 'EXECUTE')
     and not has_table_privilege('service_role', 'internal.gate3_probe_turns', 'SELECT'),
     'private ledger and source read are restricted to service RPCs');
@@ -72,6 +76,8 @@ select is(public.begin_gate3_probe_turn(
     'a9700000-0000-4000-8000-000000000008',
     '90300000-0000-4000-8000-000000000001', 900), null::uuid,
     'a later consent grant cannot begin an uncaptured answer');
+select is(public.list_gate3_probe_ready(1), '[]'::jsonb,
+    'late grant cannot create an uncaptured ready candidate');
 select is(public.read_gate3_probe_pending(
     'a9700000-0000-4000-8000-000000000003',
     '90300000-0000-4000-8000-000000000001'), false,
@@ -102,6 +108,64 @@ values ('a9700000-0000-4000-8000-000000000004',
 create temporary table probe_ids (turn_id uuid not null);
 grant select, insert on probe_ids to service_role;
 set local role service_role;
+select ok(not has_function_privilege('authenticated',
+    'public.read_gate3_probe_ready_answer(uuid)', 'EXECUTE'),
+    'respondent tokens cannot call the private targeted selector');
+select is(public.read_gate3_probe_ready_answer(
+    'a9700000-0000-4000-8000-000000000004'), null::jsonb,
+    'qualification wake before the browser receipt exposes no candidate');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000002',
+    'a9700000-0000-4000-8000-000000000010', 1000,
+    'text_save_response'), 'stale',
+    'another respondent cannot stamp the upload clock');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000010', 1000,
+    'text_save_response'), 'recorded',
+    'current answer stores its page-clock upload acknowledgement');
+select is(public.list_gate3_probe_ready(1) #>> '{0,answerId}',
+    'a9700000-0000-4000-8000-000000000004',
+    'bounded ready selector returns the qualified captured answer ID only');
+select is(public.list_gate3_probe_ready(1) #>> '{0,authUserId}',
+    '90300000-0000-4000-8000-000000000001',
+    'ready selector takes respondent identity from the database');
+select is(public.list_gate3_probe_ready(1) #>> '{0,sessionId}',
+    'a9700000-0000-4000-8000-000000000003',
+    'ready selector binds the database session for future dispatch');
+select is(public.read_gate3_probe_ready_answer(
+    'a9700000-0000-4000-8000-000000000004'),
+    jsonb_build_object('answerId', 'a9700000-0000-4000-8000-000000000004',
+        'sessionId', 'a9700000-0000-4000-8000-000000000003',
+        'authUserId', '90300000-0000-4000-8000-000000000001'),
+    'targeted wake exposes only the current answer and database-bound identities');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000010', 1000,
+    'text_save_response'), 'recorded',
+    'identical upload-clock retry is idempotent');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000011', 1000,
+    'text_save_response'), 'stale',
+    'a changed page clock cannot rewrite the first receipt');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000010', 1000,
+    'voice_object_put'), 'stale',
+    'text answers cannot claim a voice upload acknowledgement');
+reset role;
+select throws_ok($$
+    update internal.gate3_probe_opportunities
+    set browser_clock_origin_id = 'a9700000-0000-4000-8000-000000000011'
+    where answer_id = 'a9700000-0000-4000-8000-000000000004'
+$$, '23514', null, 'the private upload receipt cannot be rewritten');
+set local role service_role;
 select is(public.read_gate3_probe_pending(
     'a9700000-0000-4000-8000-000000000003',
     '90300000-0000-4000-8000-000000000002'), false,
@@ -114,10 +178,24 @@ select is(public.begin_gate3_probe_turn(
     'a9700000-0000-4000-8000-000000000004',
     '90300000-0000-4000-8000-000000000002', 1000), null::uuid,
     'other respondent cannot begin the turn');
+select is(public.begin_gate3_probe_turn(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001', 1001), null::uuid,
+    'legacy begin cannot replace a captured page-clock upload receipt');
+reset role;
+select is((select count(*) from internal.gate3_probe_turns
+    where answer_id = 'a9700000-0000-4000-8000-000000000004'), 0::bigint,
+    'mismatched legacy begin created no provider-ready turn');
+set local role service_role;
 insert into probe_ids values (public.begin_gate3_probe_turn(
     'a9700000-0000-4000-8000-000000000004',
     '90300000-0000-4000-8000-000000000001', 1000));
 select ok((select turn_id is not null from probe_ids), 'explicit synthetic consent opens one turn');
+select is(public.begin_gate3_probe_turn_with_clock(
+    'a9700000-0000-4000-8000-000000000004',
+    '90300000-0000-4000-8000-000000000001'),
+    (select turn_id from probe_ids),
+    'captured upload receipt replays the exact first turn');
 select is(public.begin_gate3_probe_turn(
     'a9700000-0000-4000-8000-000000000004',
     '90300000-0000-4000-8000-000000000001', 1000),
@@ -205,6 +283,11 @@ select is(public.read_gate3_probe_pending(
     'a9700000-0000-4000-8000-000000000003',
     '90300000-0000-4000-8000-000000000001'), false,
     'a committed decision clears the pending state');
+select is(public.list_gate3_probe_ready(1), '[]'::jsonb,
+    'committed decision leaves no ready candidate for another worker');
+select is(public.read_gate3_probe_ready_answer(
+    'a9700000-0000-4000-8000-000000000004'), null::jsonb,
+    'targeted replay after a committed decision cannot call a provider');
 select is((select result -> 'value' -> 'decision' ->> 'text' from probe_actions),
     'What made speed matter?', 'committed decision retains exact wording');
 select is((select public.commit_gate3_probe_decision(
@@ -236,16 +319,43 @@ select is((select public.mark_gate3_probe_shown(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     (select (result -> 'value' ->> 'probeId')::uuid from probe_actions),
     '90300000-0000-4000-8000-000000000001', 1200)
+    from probe_ids), 'stale',
+    'legacy shown RPC cannot bypass a captured page-clock receipt');
+select is((select public.mark_gate3_probe_shown_with_clock(
+    'a9700000-0000-4000-8000-000000000003', turn_id,
+    (select (result -> 'value' ->> 'probeId')::uuid from probe_actions),
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000011', 1200)
+    from probe_ids), 'stale', 'a different page clock cannot mark the probe shown');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,0,browserMeasurementComparable}', 'false',
+    'changed-origin shown attempt is not a measurement');
+select is((select public.mark_gate3_probe_shown_with_clock(
+    'a9700000-0000-4000-8000-000000000003', turn_id,
+    (select (result -> 'value' ->> 'probeId')::uuid from probe_actions),
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000010', 1200)
     from probe_ids), 'recorded', 'paint before cutoff survives delayed RPC receipt');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,0,browserClockOriginId}',
+    'a9700000-0000-4000-8000-000000000010',
+    'private snapshot preserves the page-clock origin for scorer comparison');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,0,browserMeasurementComparable}', 'true',
+    'same-origin shown receipt is a comparable browser measurement');
 reset role;
 select ok((select shown_at > decision_deadline_at
     from internal.gate3_probe_turns where id = (select turn_id from probe_ids)),
     'shown receipt records after the server decision deadline');
 set local role service_role;
-select is((select public.mark_gate3_probe_shown(
+select is((select public.mark_gate3_probe_shown_with_clock(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     (select (result -> 'value' ->> 'probeId')::uuid from probe_actions),
-    '90300000-0000-4000-8000-000000000001', 1200)
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000010', 1200)
     from probe_ids), 'recorded', 'shown retry is idempotent');
 select is((select public.record_gate3_probe_render_terminal(turn_id,
     '90300000-0000-4000-8000-000000000001') ->> 'outcome'
@@ -304,11 +414,87 @@ where answer_id = 'a9700000-0000-4000-8000-000000000006';
 create temporary table second_probe_turn (turn_id uuid not null);
 grant select, insert on second_probe_turn to service_role;
 set local role service_role;
+select is(public.begin_gate3_probe_turn_with_clock(
+    'a9700000-0000-4000-8000-000000000006',
+    '90300000-0000-4000-8000-000000000001'), null::uuid,
+    'production begin cannot invent a missing second upload receipt');
+reset role;
+savepoint legacy_receipt_race;
+set local role service_role;
 insert into second_probe_turn values (public.begin_gate3_probe_turn(
     'a9700000-0000-4000-8000-000000000006',
     '90300000-0000-4000-8000-000000000001', 1400));
 select ok((select turn_id is not null from second_probe_turn),
-    'qualified first probe answer can begin the second turn');
+    'legacy begin can create a turn before the page receipt arrives');
+reset role;
+create temporary table second_probe_binding as
+select id as turn_id, source_version, transcript_revision
+from internal.gate3_probe_turns
+where answer_id = 'a9700000-0000-4000-8000-000000000006';
+grant select on second_probe_binding to service_role;
+set local role service_role;
+select is((select public.read_gate3_ready_probe_turn(
+    'a9700000-0000-4000-8000-000000000003', turn_id,
+    '90300000-0000-4000-8000-000000000001') from second_probe_turn),
+    null::jsonb, 'legacy turn without a captured receipt exposes no model source');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,1,outcome}', 'invalidated',
+    'a clockless legacy turn is invalidated in the private denominator');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,1,browserMeasurementComparable}', 'false',
+    'clockless legacy turn is never a comparable p95 sample');
+select is((select public.commit_gate3_probe_decision(
+    'a9700000-0000-4000-8000-000000000003',
+    'a9700000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000006', turn_id,
+    '90300000-0000-4000-8000-000000000001', source_version,
+    transcript_revision, jsonb_build_object('action', 'next',
+        'turnId', turn_id, 'outcome', 'no_probe')) ->> 'status'
+    from second_probe_binding), 'stale',
+    'legacy turn without a receipt cannot commit a model decision');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000006',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000012', 1500,
+    'text_save_response'), 'recorded',
+    'a later different immutable browser receipt can still be captured');
+select is((select public.read_gate3_ready_probe_turn(
+    'a9700000-0000-4000-8000-000000000003', turn_id,
+    '90300000-0000-4000-8000-000000000001') from second_probe_turn),
+    null::jsonb, 'mismatched later receipt cannot expose the old model source');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,1,currentTurn}', 'false',
+    'mismatched later receipt cannot mark the turn current');
+select is((select public.commit_gate3_probe_decision(
+    'a9700000-0000-4000-8000-000000000003',
+    'a9700000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000006', turn_id,
+    '90300000-0000-4000-8000-000000000001', source_version,
+    transcript_revision, jsonb_build_object('action', 'next',
+        'turnId', turn_id, 'outcome', 'no_probe')) ->> 'status'
+    from second_probe_binding), 'stale',
+    'mismatched later receipt cannot commit the old turn');
+reset role;
+rollback to savepoint legacy_receipt_race;
+set local role service_role;
+insert into second_probe_turn values (public.begin_gate3_probe_turn(
+    'a9700000-0000-4000-8000-000000000006',
+    '90300000-0000-4000-8000-000000000001', 1400));
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000006',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000012', 1400,
+    'text_save_response'), 'recorded',
+    'matching later receipt authorizes the exact frozen turn on replay');
+select is(public.record_gate3_probe_upload_clock(
+    'a9700000-0000-4000-8000-000000000006',
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000012', 1400,
+    'text_save_response'), 'recorded',
+    'an identical receipt retry leaves the frozen clock identity intact');
 select is((select public.read_gate3_ready_probe_turn(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     '90300000-0000-4000-8000-000000000001') ->> 'probesUsed'
@@ -332,20 +518,31 @@ select is((select public.read_gate3_respondent_probe(
     'a9700000-0000-4000-8000-000000000003',
     '90300000-0000-4000-8000-000000000001') ->> 'text'),
     'What else made the route useful?', 'second probe is the current respondent prompt');
-select is((select public.mark_gate3_probe_shown(
+select is((select public.mark_gate3_probe_shown_with_clock(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     (public.read_gate3_respondent_probe(
         'a9700000-0000-4000-8000-000000000003',
         '90300000-0000-4000-8000-000000000001') ->> 'probeId')::uuid,
-    '90300000-0000-4000-8000-000000000001', 7401)
-    from second_probe_turn), 'stale', 'late browser paint cannot claim a timely receipt');
-select is((select public.mark_gate3_probe_shown(
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000012', 7500)
+    from second_probe_turn), 'recorded',
+    '6,100 ms same-origin paint is recorded as a slow measurement');
+select is((select public.mark_gate3_probe_shown_with_clock(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     (public.read_gate3_respondent_probe(
         'a9700000-0000-4000-8000-000000000003',
         '90300000-0000-4000-8000-000000000001') ->> 'probeId')::uuid,
-    '90300000-0000-4000-8000-000000000001', 1500)
-    from second_probe_turn), 'recorded', 'second probe has its own shown receipt');
+    '90300000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000012', 1500)
+    from second_probe_turn), 'recorded', 'later shown retry retains the first slow paint');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,1,browserRenderedMs}', '7500',
+    'the snapshot preserves the first 6,100 ms browser paint');
+select is(public.read_gate3_probe_opportunity_snapshot(
+    '90600000-0000-4000-8000-000000000001')
+    #>> '{items,1,browserMeasurementComparable}', 'true',
+    'slow matching page-clock receipt stays in the measured p95 sample');
 select is((select public.record_gate3_probe_text_answer(
     'a9700000-0000-4000-8000-000000000003', turn_id,
     (public.read_gate3_respondent_probe(

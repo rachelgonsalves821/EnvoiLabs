@@ -977,11 +977,16 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const probeId = randomUUID();
           let answerCalls = 0;
           let pendingReads = 0;
+          let noProbeReads = 0;
           let releasePending: () => void = () => {};
           const pendingGate = new Promise<void>((resolve) => { releasePending = resolve; });
           let sessionId = "";
           let questionId = "";
           let holdNextRead = false;
+          let heldReadStatus: number | null = null;
+          let consentWithdrawn = false;
+          const freshReadStatuses: number[] = [];
+          const freshReadBodies: unknown[] = [];
           let signalReadStarted: () => void = () => {};
           const readStarted = new Promise<void>((resolve) => { signalReadStarted = resolve; });
           let releaseRead: () => void = () => {};
@@ -992,12 +997,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const receiptGate = new Promise<void>((resolve) => { releaseReceipt = resolve; });
           let signalShown: () => void = () => {};
           const shownSeen = new Promise<void>((resolve) => { signalShown = resolve; });
-          let heldReadStatus: number | null = null;
-          let withdrawalApplied = false;
-          const freshAfterWithdrawal: number[] = [];
           await secondRespondent.route("**/api/respondent/sessions/start", async (route) => {
             const response = await route.fetch();
-            const pendingRead = answerCalls === 0 && ++pendingReads <= 3;
+            const pendingRead = answerCalls === 0 ? ++pendingReads <= 3
+              : answerCalls === 1 && ++noProbeReads <= 2;
             if (answerCalls === 0 && pendingReads === 4) await pendingGate;
             const held = holdNextRead;
             if (held) {
@@ -1006,10 +1009,11 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               await readGate;
               holdNextRead = false;
             }
-            if (withdrawalApplied && !held) {
-              freshAfterWithdrawal.push(response.status());
+            if (consentWithdrawn && !held) {
+              freshReadStatuses.push(response.status());
+              const denied = await response.json() as Record<string, unknown>;
+              freshReadBodies.push(denied);
               if (response.status() === 409) {
-                const denied = await response.json() as Record<string, unknown>;
                 expect(denied).toEqual({ ok: false });
                 expect(denied).not.toHaveProperty("nextQuestion");
               }
@@ -1048,6 +1052,18 @@ test.describe("Gate 2 marketplace fixture replay", () => {
                 durationMs: null, sequence: 1011, createdAt: now, updatedAt: now } }) });
           });
           await secondRespondent.emulateMedia({ reducedMotion: "reduce" });
+          await secondRespondent.addInitScript(() => {
+            const calls: Record<string, number> = {};
+            (window as typeof window & { probeFocusCalls: Record<string, number> }).probeFocusCalls = calls;
+            const focus = HTMLElement.prototype.focus;
+            HTMLElement.prototype.focus = function(...args) {
+              if (this.tagName === "H1") {
+                const label = this.textContent?.trim() ?? "";
+                calls[label] = (calls[label] ?? 0) + 1;
+              }
+              return focus.apply(this, args);
+            };
+          });
           await secondRespondent.goto("/r");
           await secondRespondent.getByRole("button", { name: "Start answering" }).click();
           await expect(secondRespondent).toHaveURL(origin + `/r/interviews/${second.id}`);
@@ -1061,11 +1077,17 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(home).toBeFocused();
           await expect(preparing).toHaveCount(1);
           await expect(secondRespondent.locator("body")).not.toContainText("PRIVATE_ANSWER_SENTINEL");
+          expect(await secondRespondent.evaluate(() =>
+            (window as typeof window & { probeFocusCalls: Record<string, number> })
+              .probeFocusCalls["Preparing this follow-up…"])).toBe(1);
           releasePending();
           await expect(secondRespondent.getByRole("heading", { name: "What shaped your choice?" }))
             .toBeVisible();
           await expect(secondRespondent.getByRole("heading", { name: "What shaped your choice?" }))
             .toBeFocused();
+          expect(await secondRespondent.evaluate(() =>
+            (window as typeof window & { probeFocusCalls: Record<string, number> })
+              .probeFocusCalls["What shaped your choice?"])).toBe(1);
           await shownSeen;
           await expect(secondRespondent.getByRole("button", { name: "Save answer" })).toBeDisabled();
           await expect(secondRespondent.getByLabel("Type your answer")).toBeDisabled();
@@ -1074,7 +1096,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(secondRespondent.getByRole("button", { name: "Save answer" })).toBeEnabled();
           await secondRespondent.getByLabel("Type your answer").fill("A shorter wait mattered.");
           await secondRespondent.getByRole("button", { name: "Save answer" }).click();
+          await expect(preparing).toBeVisible();
+          await expect.poll(() => noProbeReads).toBeGreaterThanOrEqual(2);
           await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toBeVisible();
+          await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toBeFocused();
+          expect(await secondRespondent.evaluate((label) =>
+            (window as typeof window & { probeFocusCalls: Record<string, number> })
+              .probeFocusCalls[label], firstQuestion)).toBe(1);
           expect(answerCalls).toBe(1);
           holdNextRead = true;
           await secondRespondent.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -1097,19 +1125,20 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             text_version: "synthetic-marketplace-withdrawal",
           });
           expect(withdrawn.error).toBeNull();
-          withdrawalApplied = true;
+          consentWithdrawn = true;
           await secondRespondent.evaluate(() => {
             Reflect.deleteProperty(document, "visibilityState");
             document.dispatchEvent(new Event("visibilitychange"));
           });
           await expect.poll(() => secondRespondent.evaluate(() => document.visibilityState))
             .toBe("visible");
+          await expect.poll(() => freshReadStatuses[0]).toBe(409);
+          expect(freshReadBodies[0]).toEqual({ ok: false });
           await expect(secondRespondent.getByRole("heading", { name: firstQuestion })).toHaveCount(0);
           await expect(secondRespondent.getByRole("textbox", { name: "Type your answer" })).toHaveCount(0);
-          await expect.poll(() => freshAfterWithdrawal)
-            .toContain(409);
-          await expect(secondRespondent.getByRole("main").getByRole("alert"))
-            .toHaveText("This interview isn’t available anymore.");
+          const closedAlert = secondRespondent.getByRole("main").getByRole("alert");
+          await expect(closedAlert).toHaveText("This interview isn’t available anymore.");
+          await expect(closedAlert).toBeFocused();
         } finally {
           await secondContext.close();
         }

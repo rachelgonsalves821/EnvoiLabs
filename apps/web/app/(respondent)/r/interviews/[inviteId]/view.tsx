@@ -7,6 +7,7 @@ import { interviewRequest } from "../../interview-request";
 import { formatReward } from "../../reward";
 import { interviewCopy as copy } from "./copy";
 import { AnswerComposer } from "./answer-composer";
+import { browserProbeClockStamp } from "./browser-probe-clock";
 import { ProbeTextAnswer } from "./probe-text-answer";
 import { ProbeRenderBoundary } from "./probe-render-boundary";
 import { currentPrompt } from "./current-prompt";
@@ -22,6 +23,7 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
   const [confirmedProbeId, setConfirmedProbeId] = useState<string | null>(null);
   const submitting = useRef(false);
   const prompt = useRef<HTMLHeadingElement>(null);
+  const closedAlert = useRef<HTMLParagraphElement>(null);
   const currentState = useRef(state.kind);
   currentState.current = state.kind;
   const displayed = state.kind === "open" ? currentPrompt(state.session) : null;
@@ -60,6 +62,10 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
   }, [promptIdentity]);
 
   useEffect(() => {
+    if (state.kind === "closed") closedAlert.current?.focus();
+  }, [state.kind]);
+
+  useEffect(() => {
     if (state.kind !== "open" || !state.session.probePending || state.session.currentProbe) return;
     const timer = window.setTimeout(() => {
       if (document.visibilityState !== "visible") return;
@@ -85,10 +91,11 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
           paintedFrame = requestAnimationFrame(() => {
             if (!active) return;
             try {
-              const browserRenderedAtMs = performance.now();
+              const rendered = browserProbeClockStamp();
               void interviewRequest("/api/respondent/probes/shown", {
                 sessionId, turnId: probe.turnId, probeId: probe.probeId,
-                browserRenderedAtMs,
+                browserClockOriginId: rendered.browserClockOriginId,
+                browserRenderedAtMs: rendered.atMs,
               }).then((result) => {
                 if (!active) return;
                 if (result.status === 200) setConfirmedProbeId(probe.probeId);
@@ -173,7 +180,9 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
       ) : (
         <div>
           <h1>{copy.title}</h1>
-          <p role={state.kind === "opening" ? "status" : "alert"}>{copy[state.kind]}</p>
+          <p ref={state.kind === "closed" ? closedAlert : undefined}
+            tabIndex={state.kind === "closed" ? -1 : undefined}
+            role={state.kind === "opening" ? "status" : "alert"}>{copy[state.kind]}</p>
         </div>
       )}
       {pendingSubmit && <p role="status">{copy.submitting}</p>}
