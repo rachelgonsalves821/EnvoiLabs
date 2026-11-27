@@ -20,6 +20,7 @@ export interface FrozenQualifiedAnalysisSnapshot extends AnalystMapReduceSnapsho
       readonly qualificationDigest: string };
   })[];
   readonly sourceSetVersion: string;
+  readonly quoteId: string;
   readonly consentRevision: string;
   readonly reviewerReceiptId: string;
   readonly briefVersion: number;
@@ -35,6 +36,7 @@ export interface CurrentAnalysisPort {
     readonly promptDigest: string; readonly bindingDigest: string }): Promise<boolean>;
   /** Atomic compare-and-store of a restricted proposal, never a public report. */
   writePrivateProposal(input: { readonly studyId: string; readonly bindingDigest: string;
+    readonly bindingKey: string; readonly snapshot: FrozenQualifiedAnalysisSnapshot;
     readonly draft: AnalystMapReduceDraft;
     readonly screened: ScreenedAnalystEvidence }): Promise<boolean>;
 }
@@ -42,9 +44,10 @@ export interface CurrentAnalysisPort {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = /^[0-9a-f]{64}$/i;
 
-async function snapshotKey(value: FrozenQualifiedAnalysisSnapshot | null,
+export async function qualifiedAnalysisBindingKey(value: FrozenQualifiedAnalysisSnapshot | null,
   studyId: string): Promise<string | null> {
   if (!value || value.studyId !== studyId || !uuid.test(value.sourceSetVersion)
+    || !uuid.test(value.quoteId)
     || !uuid.test(value.consentRevision) || !uuid.test(value.reviewerReceiptId)
     || !Number.isSafeInteger(value.briefVersion) || value.briefVersion < 1
     || !Number.isSafeInteger(value.pricingConfigVersion) || value.pricingConfigVersion < 1
@@ -94,7 +97,8 @@ async function snapshotKey(value: FrozenQualifiedAnalysisSnapshot | null,
     transcripts.add(source.transcriptId);
     versions.add(source.sourceVersion);
   }
-  return JSON.stringify({ studyId, sourceSetVersion: value.sourceSetVersion,
+  return JSON.stringify({ studyId, quoteId: value.quoteId,
+    sourceSetVersion: value.sourceSetVersion,
     consentRevision: value.consentRevision, reviewerReceiptId: value.reviewerReceiptId,
     briefVersion: value.briefVersion, pricingConfigVersion: value.pricingConfigVersion,
     guideDigest: value.guideDigest,
@@ -120,17 +124,17 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
   if (!deadline) return "withheld";
   try {
     const first = await deadline.run(() => port.readFrozenCurrent(input.studyId));
-    const key = await deadline.run(() => snapshotKey(first, input.studyId));
+    const key = await deadline.run(() => qualifiedAnalysisBindingKey(first, input.studyId));
     if (!first || !key) return "withheld";
     const bindingDigest = await deadline.run(() => analystTextDigest(key));
     const stillCurrent = async () => {
       const current = await deadline.run(() => port.readFrozenCurrent(input.studyId));
-      return await deadline.run(() => snapshotKey(current, input.studyId)) === key;
+      return await deadline.run(() => qualifiedAnalysisBindingKey(current, input.studyId)) === key;
     };
     const adapter = {
       readCurrent: async (studyId: string) => {
         const current = await deadline.run(() => port.readFrozenCurrent(studyId));
-        return await deadline.run(() => snapshotKey(current, input.studyId)) === key
+        return await deadline.run(() => qualifiedAnalysisBindingKey(current, input.studyId)) === key
           ? current : null;
       },
       authorize: async (request: { purpose: "ai_analysis"; providerModel: string;
@@ -148,7 +152,8 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
       || screened.decisions.some((decision) => decision.action !== "accept")
       || !await stillCurrent() || deadline.expired()) return "withheld";
     const stored = await deadline.run(() => port.writePrivateProposal({
-      studyId: input.studyId, bindingDigest, draft, screened }));
+      studyId: input.studyId, bindingDigest, bindingKey: key, snapshot: first,
+      draft, screened }));
     return stored === true && !deadline.expired() ? "stored" : "withheld";
   } catch { return "withheld"; }
 }

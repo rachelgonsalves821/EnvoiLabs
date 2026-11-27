@@ -2,7 +2,8 @@ import { expect, it, vi } from "vitest";
 import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence,
   type AnalystMapReduceSnapshot } from "../src/analyst-map-reduce.js";
 import { draftHypothesisAssessment } from "../src/analyst-hypothesis-draft.js";
-import { runCurrentQualifiedAnalysis, type FrozenQualifiedAnalysisSnapshot } from
+import { qualifiedAnalysisBindingKey, runCurrentQualifiedAnalysis,
+  type FrozenQualifiedAnalysisSnapshot } from
   "../src/current-analysis-run.js";
 import { analystTextDigest } from "../src/analyst-draft.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
@@ -59,7 +60,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
     })));
   const frozen: FrozenQualifiedAnalysisSnapshot = { ...snapshot,
     sources: qualifiedSources, approvedSessions, guideDigest: "c".repeat(64),
-    sourceSetVersion: id(400), consentRevision: id(401),
+    quoteId: id(399), sourceSetVersion: id(400), consentRevision: id(401),
     reviewerReceiptId: id(402), briefVersion: 1, pricingConfigVersion: 101 };
   let current = frozen;
   const authorizeCurrent = vi.fn(async (request: { promptVersion: string }) =>
@@ -88,12 +89,17 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(generate).toHaveBeenCalledTimes(41);
   expect(writePrivateProposal).toHaveBeenCalledTimes(1);
   expect(writePrivateProposal.mock.calls[0]![0]).toMatchObject({ studyId,
-    screened: { themes: [{ position: 1 }] } });
+    snapshot: frozen, screened: { themes: [{ position: 1 }] } });
+  expect(writePrivateProposal.mock.calls[0]![0].bindingKey)
+    .toBe(await qualifiedAnalysisBindingKey(frozen, studyId));
+  expect(writePrivateProposal.mock.calls[0]![0].bindingDigest)
+    .toBe(await analystTextDigest(writePrivateProposal.mock.calls[0]![0].bindingKey));
   expect(JSON.stringify(writePrivateProposal.mock.calls[0]![0].screened))
     .not.toContain("Private invented rationale");
   writePrivateProposal.mockClear();
   const missingBindings = [
     { ...frozen, sourceSetVersion: undefined },
+    { ...frozen, quoteId: undefined },
     { ...frozen, consentRevision: undefined },
     { ...frozen, reviewerReceiptId: undefined },
     { ...frozen, briefVersion: undefined },
@@ -156,6 +162,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   current = frozen;
   for (const changed of [
     { ...frozen, sourceSetVersion: id(998) },
+    { ...frozen, quoteId: id(996) },
     { ...frozen, reviewerReceiptId: id(997) },
     { ...frozen, pricingConfigVersion: 102 },
     { ...frozen, guideQuestions: frozen.guideQuestions.map((question, n) => n === 0
