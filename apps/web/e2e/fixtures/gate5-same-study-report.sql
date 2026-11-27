@@ -15,7 +15,7 @@ do $$
 begin
     if (select count(*) from gate5_same) <> 1
         or (select source_text from gate5_same)
-            is distinct from 'Synthetic answer 1 about a meal decision'
+            is distinct from 'Synthetic 😀 answer 1 about a meal decision'
         or (select count(*) from public.sessions
             where study_id = (select study_id from gate5_same)
                 and state = 'approved') <> 10

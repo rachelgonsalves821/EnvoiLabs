@@ -204,7 +204,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
           await respondent.getByRole("textbox", { name: "Type your answer" })
-            .fill(`Synthetic answer ${index + 1} about a meal decision`);
+            .fill(index === 0 ? "Synthetic 😀 answer 1 about a meal decision"
+              : `Synthetic answer ${index + 1} about a meal decision`);
           await respondent.getByRole("button", { name: "Save answer" }).click();
         }
         await expect(respondent.getByRole("heading", { name: "You’ve answered every question" })).toBeVisible();
@@ -699,10 +700,38 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             `/api/researcher/studies/${qualifiedStudyId}/report`);
           expect(qualifiedRead.status()).toBe(200);
           expect(qualifiedRead.headers()["cache-control"]).toBe("private, no-store");
-          expect(await qualifiedRead.json()).toMatchObject({
+          const published = await qualifiedRead.json() as {
+            reportId: string; studyId: string; summary: { version: number;
+              themes: { count: number; total: number; confidence: string;
+                supportingQuotes: { studyId: string; transcriptId: string;
+                  sourceVersion: string; startChar: number; endChar: number;
+                  exactText: string }[] }[] };
+          };
+          expect(Object.keys(published).sort()).toEqual(["reportId", "studyId", "summary"]);
+          expect(published).toMatchObject({
             studyId: qualifiedStudyId,
             reportId: "a9800000-0000-4000-8000-000000000001",
           });
+          expect(published.summary.version).toBe(2);
+          expect(published.summary.themes).toHaveLength(1);
+          expect(published.summary.themes[0]).toMatchObject({
+            count: 1, total: 10, confidence: "low",
+          });
+          const quote = published.summary.themes[0]?.supportingQuotes[0];
+          expect(quote).toMatchObject({ studyId: qualifiedStudyId,
+            startChar: 29, endChar: 42, exactText: "meal decision" });
+          const sourceAnswer = await db.from("answers").select("id")
+            .eq("session_id", session.data.id).eq("sequence", 1).single();
+          expect(sourceAnswer.error).toBeNull();
+          const source = await db.from("transcripts")
+            .select("id,redacted_text,redacted_source_version")
+            .eq("answer_id", sourceAnswer.data?.id).single();
+          expect(source.error).toBeNull();
+          expect(quote?.transcriptId).toBe(source.data?.id);
+          expect(quote?.sourceVersion).toBe(source.data?.redacted_source_version);
+          expect(Array.from(source.data?.redacted_text ?? "")
+            .slice(quote?.startChar, quote?.endChar).join("")).toBe("meal decision");
+          expect(JSON.stringify(published)).not.toMatch(/private fictional summary|Fictional private reason/i);
           await page.goto(`/app/studies/${qualifiedStudyId}`);
           await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
           await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
@@ -711,7 +740,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const exported = await reportDownload;
           expect(exported.suggestedFilename())
             .toBe("envoi-labs-themes-and-quotes.csv");
-          expect(await readFile(await exported.path(), "utf8")).toContain("meal decision");
+          const csv = await readFile(await exported.path(), "utf8");
+          expect(csv).toContain("meal decision");
+          expect(csv).toContain(`"${quote?.transcriptId}","${quote?.sourceVersion}","29","42"`);
+          expect(csv).not.toMatch(/private fictional summary|Fictional private reason/i);
           const revokeSource = await db.from("consents").insert({
             respondent_id: first.respondent_id, purpose: "researcher_access",
             granted: false, text_version: "synthetic-same-study-revocation",
