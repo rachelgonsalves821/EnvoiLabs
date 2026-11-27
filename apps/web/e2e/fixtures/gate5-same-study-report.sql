@@ -99,30 +99,43 @@ select jsonb_build_array(jsonb_build_object(
     'approvedQuote', payload -> '1' -> 0)) as payload
 from gate5_quotes;
 grant select on gate5_quotes, gate5_reviews to service_role;
-set local role service_role;
-do $$
-declare
-    quotes jsonb := (select payload from gate5_quotes);
-    summary jsonb;
-begin
-    summary := jsonb_build_object('version', 2,
+create temp table gate3_fixture_publication as
+select 'a9800000-0000-4000-8000-000000000001'::uuid as report_id,
+    'a9800000-0000-4000-8000-000000000002'::uuid as finding_id,
+    (select researcher.auth_user_id from public.researchers as researcher
+     join public.studies as study
+       on study.organization_id = researcher.organization_id
+     where study.id = (select study_id from gate5_same)
+       and researcher.auth_user_id is not null
+     order by researcher.id limit 1) as actor_auth_user_id,
+    'a9800000-0000-4000-8000-000000000006'::uuid as review_causation_id,
+    jsonb_build_array(jsonb_build_object('transcriptId',
+        (select transcript_id from gate5_same), 'sourceVersion',
+        (select source_version from public.evidence_quotes
+         where id = 'a9800000-0000-4000-8000-000000000003'))) as source_refs,
+    jsonb_build_object('version', 2,
         'executiveAnswer', 'One fictional respondent mentioned a meal decision',
         'themes', jsonb_build_array(jsonb_build_object(
             'claim', 'One respondent discussed a meal decision',
             'count', 1, 'total', 10, 'confidence', 'low',
             'supportingQuotes',
-            jsonb_build_array((quotes -> '1' -> 0) ||
+            jsonb_build_array(((select payload from gate5_quotes) -> '1' -> 0) ||
                 '{"confidence":0.9}'::jsonb),
             'contradictingQuotes', '[]'::jsonb)),
-        'hypotheses', '[{"hypothesis":"A clear meal choice reduces hesitation.","result":"untested"}]'::jsonb);
-    if not public.publish_gate3_reviewed_report(
-        'a9800000-0000-4000-8000-000000000001', summary,
-        '{"a9800000-0000-4000-8000-000000000002":"One respondent discussed a meal decision"}',
-        quotes, repeat('a', 64), repeat('b', 64),
-        (select payload from gate5_reviews),
-        '{"a9800000-0000-4000-8000-000000000002":1}')
-    then raise exception 'same-study fictional report publication refused'; end if;
+        'hypotheses', '[]'::jsonb) as summary,
+    '{"a9800000-0000-4000-8000-000000000002":"One respondent discussed a meal decision"}'::jsonb as claims,
+    (select payload from gate5_quotes) as quotes,
+    (select payload from gate5_reviews) as reviews,
+    '{"a9800000-0000-4000-8000-000000000002":1}'::jsonb as positions,
+    repeat('a', 64) as policy_digest,
+    repeat('b', 64) as qualification_digest,
+    'a9800000-0000-4000-8000-000000000007'::uuid as qualifier_receipt_id;
+do $$
+begin
+    if (select count(*) from gate3_fixture_publication) <> 1
+        or (select actor_auth_user_id from gate3_fixture_publication) is null
+    then raise exception 'same-study fictional reviewer missing'; end if;
 end;
 $$;
-reset role;
+\i /tmp/gate3_fictional_report_receipts.sql
 commit;

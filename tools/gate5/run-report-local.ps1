@@ -64,11 +64,18 @@ try {
     docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 *> (Join-Path $target 'seed.log')
   if ($LASTEXITCODE -ne 0) { throw 'Fictional seed failed' }
   $migrationReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-    "select count(*),bool_or(version='20261124007100'),bool_or(version='20261124015100') from supabase_migrations.schema_migrations"
-  if ($LASTEXITCODE -ne 0 -or $migrationReceipt -notmatch '^\d+\|t\|t$') {
-    throw 'Required report publisher and quality guard migrations are absent'
+    "select count(*),bool_or(version='20261124007100'),bool_or(version='20261124015100'),bool_or(version='20261124018900') from supabase_migrations.schema_migrations"
+  if ($LASTEXITCODE -ne 0 -or $migrationReceipt -notmatch '^\d+\|t\|t\|t$') {
+    throw 'Required report publisher, quality and reviewed-support migrations are absent'
   }
-  Write-Output "Applied migration count, report 071, quality 151: $migrationReceipt"
+  Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
+  $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
+  if (-not (Test-Path -LiteralPath $receiptHelper -PathType Leaf)) {
+    throw 'Gate 2 trusted fictional receipt helper is absent from this source'
+  }
+  & docker cp $receiptHelper `
+    "$($dbContainer):/tmp/gate3_fictional_report_receipts.sql" *> (Join-Path $target 'receipt-helper.log')
+  if ($LASTEXITCODE -ne 0) { throw 'Gate 2 receipt helper copy failed' }
   $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate5-qualified-report.sql'
   if ($Scenario -eq 'source-unqualified') {
     $gate3Repo = [IO.Path]::GetFullPath((Join-Path $repo '..\EnvoiLabs-parallel-gate-3'))

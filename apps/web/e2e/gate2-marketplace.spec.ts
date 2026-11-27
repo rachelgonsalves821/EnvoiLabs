@@ -851,9 +851,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(published.summary.themes[0]).toMatchObject({
             count: 1, total: 10, confidence: "low",
           });
-          expect(published.summary.hypotheses).toEqual([{
-            hypothesis: "A clear meal choice reduces hesitation.", result: "untested",
-          }]);
+          // Migration 189 holds model-origin categorical verdicts until the
+          // separate reviewed public hypothesis contract exists.
+          expect(published.summary.hypotheses).toEqual([]);
           const quote = published.summary.themes[0]?.supportingQuotes[0];
           expect(quote).toMatchObject({ studyId: qualifiedStudyId,
             startChar: 29, endChar: 42, exactText: "meal decision" });
@@ -876,7 +876,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(page.getByText("1 of 10 respondents · low confidence"))
             .toBeVisible();
           await expect(page.getByText("A clear meal choice reduces hesitation. · untested"))
-            .toBeVisible();
+            .toHaveCount(0);
           await expect(page.getByText("meal decision", { exact: true })).toBeVisible();
           expect(await page.locator("main").textContent()).not.toMatch(fictionalPrivateSentinels);
           const reportDownload = page.waitForEvent("download");

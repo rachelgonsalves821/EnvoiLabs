@@ -2,6 +2,8 @@
 
 Status: integrated local commit `cf54e4a` passed the full fictional Chromium journey on 96 migrations, including same-study source UUID, Unicode quote span, V2 count/total, private-field absence, consent revocation and no stale-client second CSV. Earlier `4bb2a5f` separately passed the normal held-200/fresh-409 consent path; Gate 3's local-only `source-unqualified` case passed on `698e0fa`. Draft #253's prior `c46c2d7` and coordinator draft #260 `9f9fe52` each have successful hosted CI, Database and Local Auth checks; the newer local commits are not hosted-checked. The protected-preview walkthrough remains open. No actual provider receipt exists.
 
+**Current combined-source hold (2026-11-27):** Gate 2 migration 189 requires separately attested reviewed support and independently qualified public text. Gate 5's earlier local report passes predate that guard. The two disposable SQL fixtures now target Gate 2's published receipt helper and deliberately publish an empty public hypothesis list under the temporary categorical hold. They require coordinator integration of the exact Gate 2 helper/migration and a fresh disposable browser run before Step 7 can pass on the combined source. No hosted report publication, actual Visa order or protected-preview run is claimed.
+
 ## Isolation and evidence record
 
 Use a new protected preview with its own disposable database and private Storage. Never reuse Gate 1's standalone cleanup preview database. Record the preview deployment SHA, database identifier, actual `schema_migrations` history, Gate 2 migration 151 presence, and rollback deployment. Use fictional names, addresses, answers and profiles only. Keep external model dispatch and production money settings off.
