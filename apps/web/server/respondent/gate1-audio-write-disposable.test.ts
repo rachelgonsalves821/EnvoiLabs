@@ -41,6 +41,9 @@ it.runIf(!!signingKey)("recovers the exact stored take through the real route ha
   vi.stubEnv("ENVOI_APP_ORIGIN", origin);
   vi.stubEnv("ENVOI_GATE1_AUTHENTICATED_AUDIO_WRITE", "1");
   const service = createClient(url, serviceKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  expect(sql("select not rolcanlogin and not pg_has_role('authenticated', rolname, 'MEMBER')"
+    + " and not pg_has_role('anon', rolname, 'MEMBER') and not pg_has_role('service_role', rolname, 'MEMBER')"
+    + " from pg_roles where rolname = 'gate1_audio_write_issuer'")).toBe("t");
   const cookies = new Map<string, string>();
   const respondent = createServerClient(url, publicKey, {
     cookies: {
@@ -100,6 +103,7 @@ it.runIf(!!signingKey)("recovers the exact stored take through the real route ha
   expect(committed.status).toBe(200);
   expect((await committed.json()).answer.id).toBe(answer);
   expect((await confirm(first.id, guideQuestionId, answer)).status).toBe(200);
+  expect((await confirm(first.id, guideQuestionId, randomUUID())).status).toBe(409);
   expect(sql("select count(*) from public.answers where id = '" + answer + "'")).toBe("1");
   console.log("same_origin_prior_commit_retry_and_confirm_once=passed");
   if (process.env.ENVOI_STORAGE_TEST_CONFIRMED_EXPIRY === "1") {
@@ -113,6 +117,7 @@ it.runIf(!!signingKey)("recovers the exact stored take through the real route ha
     expect(sql("select count(*) from public.answers where id = '" + answer + "'")).toBe("1");
     expect(afterExpiry.status, "a confirmed answer remains replayable after upload expiry with unchanged consent").toBe(200);
     expect((await afterExpiry.json()).answer.id).toBe(answer);
+    expect((await confirm(first.id, guideQuestionId, randomUUID())).status).toBe(409);
     console.log("confirmed_current_answer_replayed_after_upload_expiry=passed");
   }
 

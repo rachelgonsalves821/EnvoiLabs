@@ -920,3 +920,15 @@ Needs from others. The shared integration owner has the exact migration and fixt
 Contract or schema changes. This checkout adds an opt-in regression check. The shared read policy allows replay of a previously confirmed answer after upload expiry only with its exact current receipt.
 
 Risks. The tests use disposable app handlers without a hosted proxy. The address examples informed the rule, so independent qualification is still pending.
+
+### 2026-11-28 Gate 1 confirmed expiry on combined source
+
+Done. The exact combined app and all 123 migrations passed the disposable upload and confirmation check. It recovered the exact confirmed answer after the upload deadline and rejected a different answer ID, changed bytes, an expired pending upload, and stale consent. The audio issuer role was isolated before synthetic provisioning. [Combined expiry evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7247075876)
+
+Next. Verify the hosted browser upload path once the protected release is authorized. Independent redaction qualification still gates researcher publication.
+
+Needs from others. None for the completed disposable check.
+
+Contract or schema changes. No additional migration from this checkout. The regression covers the shared exact receipt contract.
+
+Risks. The test uses real app handlers and disposable Storage without a hosted proxy. Hosted cutover remains off.
