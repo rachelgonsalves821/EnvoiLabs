@@ -524,6 +524,92 @@ select ok(public.begin_gate3_private_analysis_request(
     (select key from analyst_binding), (select digest from analyst_binding),
     'a9990000-0000-4000-8000-000000000005') is not null,
     'server issues a bounded request before private proposal save');
+select is(public.read_gate3_analysis_attempt_policy(
+    'a9990000-0000-4000-8000-000000000005', 'fixture-provider',
+    'fixture-model', 'fixture-prompt-v1', repeat('d', 64),
+    'fixture-reduce-v1', repeat('e', 64)), null::jsonb,
+    'model policy alone does not approve provider dispatch');
+reset role;
+update internal.gate3_analysis_model_policies set
+    ledger_provider = 'fixture-provider', ledger_per_call_timeout_ms = 1000
+where provider_model = 'fixture-model'
+    and prompt_version = 'fixture-prompt-v1';
+insert into internal.gate3_analysis_model_policies (
+    provider_model, prompt_version, prompt_digest,
+    consent_text_version, consent_text_digest, approved_at,
+    ledger_provider, ledger_per_call_timeout_ms)
+values ('fixture-model', 'fixture-reduce-v1', repeat('e', 64),
+    'fictional-analysis-v1', repeat('c', 64), now() - interval '1 day',
+    'fixture-provider', 1200);
+set local role service_role;
+select is(public.read_gate3_analysis_attempt_policy(
+    'a9990000-0000-4000-8000-000000000005', 'fixture-provider',
+    'fixture-model', 'fixture-prompt-v1', repeat('d', 64),
+    'fixture-reduce-v1', repeat('e', 64)) ->> 'perCallTimeoutMs', '1000',
+    'current reviewed request approves the bounded map and reduce tuples');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64)), true,
+    'numeric attempt reserves before provider dispatch');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64)), false,
+    'attempt ID cannot authorize duplicate dispatch');
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64), 'timeout', 25, null, null, null, null), true,
+    'timeout stores one terminal row with unknown usage');
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64), 'timeout', 25, null, null, null, null), true,
+    'exact terminal retry is idempotent');
+select is(public.reconcile_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 91), true,
+    'late provider bill attaches to the timed-out attempt');
+select is(public.reconcile_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 91), true,
+    'same late bill is idempotent');
+select is(public.reconcile_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 92), false,
+    'conflicting late cost cannot rewrite the bill');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000102', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-reduce-v1',
+    repeat('e', 64)), true,
+    'reduce retry uses a distinct attempt under the same request');
+select is(public.close_gate3_analysis_attempt_without_dispatch(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000102'), true,
+    'pre-transport abort records no dispatch');
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000102', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-reduce-v1',
+    repeat('e', 64), 'success', 10, 10, 2, 1, 5), false,
+    'no-dispatch attempt cannot later become a billable success');
+select ok(not has_table_privilege('service_role',
+    'internal.gate3_analysis_attempts', 'SELECT')
+    and not has_function_privilege('authenticated',
+    'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)',
+    'EXECUTE'), 'attempt rows have no direct service or client read');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000103', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('f', 64)), false,
+    'unapproved prompt digest cannot reach provider');
 select is(public.write_gate3_private_analysis_proposal(
     'a9900000-0000-4000-8000-000000000001',
     (select id from analyst_quote),
@@ -756,6 +842,17 @@ select is(public.read_gate3_analyst_snapshot(
     '90200000-0000-4000-8000-000000000001',
     'fixture-model', 'fixture-prompt-v1', repeat('d', 64)), null::jsonb,
     'same-text regrant cannot revive an old captured source');
+select is(public.read_gate3_analysis_attempt_policy(
+    'a9990000-0000-4000-8000-000000000005', 'fixture-provider',
+    'fixture-model', 'fixture-prompt-v1', repeat('d', 64),
+    'fixture-reduce-v1', repeat('e', 64)), null::jsonb,
+    'regrant without a new qualified source disables further model attempts');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000104', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64)), false,
+    'stale reviewed source cannot reserve another provider attempt');
 reset role;
 
 select * from finish();

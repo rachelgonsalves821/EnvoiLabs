@@ -1876,6 +1876,10 @@ export type Database = {
         Args: { supplied_audio_id?: string }
         Returns: Json
       }
+      close_gate3_analysis_attempt_without_dispatch: {
+        Args: { supplied_attempt_id: string; supplied_request_id: string }
+        Returns: boolean
+      }
       commit_gate2_qualified_screening_decision: {
         Args: {
           requested_action: string
@@ -2318,6 +2322,18 @@ export type Database = {
         Args: { supplied_invite_id: string }
         Returns: Json
       }
+      read_gate3_analysis_attempt_policy: {
+        Args: {
+          supplied_map_prompt_digest: string
+          supplied_map_prompt_version: string
+          supplied_model: string
+          supplied_provider: string
+          supplied_reduce_prompt_digest: string
+          supplied_reduce_prompt_version: string
+          supplied_request_id: string
+        }
+        Returns: Json
+      }
       read_gate3_analyst_candidate_snapshot: {
         Args: {
           supplied_prompt_digest: string
@@ -2383,6 +2399,17 @@ export type Database = {
       read_gate3_reviewed_support_snapshot: {
         Args: { supplied_report_id: string }
         Returns: Json
+      }
+      reconcile_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_cost_micros: number
+          supplied_input_tokens: number
+          supplied_output_tokens: number
+          supplied_provider_latency_ms: number
+          supplied_request_id: string
+        }
+        Returns: boolean
       }
       record_gate1_text_answer: {
         Args: {
@@ -2526,6 +2553,18 @@ export type Database = {
         Args: { supplied_answer_id: string }
         Returns: boolean
       }
+      reserve_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_model: string
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider: string
+          supplied_purpose: string
+          supplied_request_id: string
+        }
+        Returns: boolean
+      }
       reserve_gate1_audio: {
         Args: {
           supplied_bytes: number
@@ -2650,6 +2689,24 @@ export type Database = {
         Returns: boolean
       }
       verify_gate2_referred_profile: { Args: never; Returns: Json }
+      write_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_cost_micros: number
+          supplied_elapsed_ms: number
+          supplied_input_tokens: number
+          supplied_model: string
+          supplied_outcome: string
+          supplied_output_tokens: number
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider: string
+          supplied_provider_latency_ms: number
+          supplied_purpose: string
+          supplied_request_id: string
+        }
+        Returns: boolean
+      }
       write_gate3_private_analysis_proposal: {
         Args: {
           supplied_binding_digest: string
