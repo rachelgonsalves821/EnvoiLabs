@@ -179,6 +179,13 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(service.reserveAttempt).toHaveBeenCalledTimes(41);
   expect(service.writeAttempt).toHaveBeenCalledTimes(41);
   expect(generate).toHaveBeenCalledTimes(41);
+  const reservations = vi.mocked(service.reserveAttempt).mock.invocationCallOrder;
+  const dispatches = generate.mock.invocationCallOrder;
+  const terminals = vi.mocked(service.writeAttempt).mock.invocationCallOrder;
+  for (let index = 0; index < 41; index++) {
+    expect(reservations[index]).toBeLessThan(dispatches[index]!);
+    expect(dispatches[index]).toBeLessThan(terminals[index]!);
+  }
   expect(new Set(attemptRows.map((row) => (row as { attemptId: string }).attemptId)).size)
     .toBe(41);
   expect(attemptRows.every((row) => (row as { requestId: string }).requestId
@@ -189,6 +196,23 @@ it("stores only a complete current-qualified private proposal and withholds stal
     .toBeLessThan(vi.mocked(service.reserveAttempt).mock.invocationCallOrder[0]!);
   generate.mockClear();
   serviceWrite.mockClear();
+  vi.mocked(service.reserveAttempt).mockClear();
+  vi.mocked(service.writeAttempt).mockClear();
+  serviceWrite.mockResolvedValueOnce(false);
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(serviceWrite).toHaveBeenCalledTimes(1);
+  expect(generate).toHaveBeenCalledTimes(41);
+  expect(service.reserveAttempt).toHaveBeenCalledTimes(41);
+  expect(service.writeAttempt).toHaveBeenCalledTimes(41);
+  generate.mockClear();
+  serviceWrite.mockClear();
+  vi.mocked(service.writeAttempt).mockResolvedValueOnce(false);
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(serviceWrite).not.toHaveBeenCalled();
+  generate.mockClear();
   vi.mocked(service.beginPrivateAnalysisRequest).mockResolvedValueOnce(null);
   expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
     prompt, serviceIdentity)).toBe("withheld");
