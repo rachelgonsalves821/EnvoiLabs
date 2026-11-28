@@ -9,6 +9,8 @@ import { reconcilePaidStudyLaunch } from "@envoi-labs/services/paid-study";
 import type { Database } from "../../../packages/db/src/database.generated";
 import { createGate2CheckoutDatabase } from "../server/platform/gate2-checkout-db";
 import { createGate2PaidStudyDatabase } from "../server/platform/gate2-paid-study-db";
+import { createGate2SandboxBatchPayoutDatabase } from
+  "../server/platform/gate2-sandbox-payout-db";
 import { issueGate2SandboxVisaBatch } from "../server/platform/gate2-visa-batch-issue";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
@@ -753,6 +755,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         let postCreate404s = oneCreate119 ? 2 : 0;
         let outageAfterCreate = !oneCreate119;
         let orderPosts = 0;
+        const orderEndpoints: string[] = [];
+        const lookupEndpoints: string[] = [];
         const request: typeof fetch = async (input, init) => {
           const url = String(input);
           const json = (body: unknown, status = 200) =>
@@ -764,12 +768,14 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             skus: [{ min: 10, max: 500, currency_code: "USD" }],
           }] });
           if (init?.method === "POST") {
+            if (oneCreate119) orderEndpoints.push(url);
             orderPosts += 1;
             const body = JSON.parse(String(init.body)) as { external_id: string };
             payoutKey = body.external_id;
             created = true;
           }
           if (url.includes("/orders")) {
+            if (oneCreate119 && init?.method === "GET") lookupEndpoints.push(url);
             if (!created) return json({}, 404);
             if (init?.method === "GET" && postCreate404s > 0) {
               postCreate404s -= 1;
@@ -806,6 +812,22 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(disabledRoute.status()).toBe(404);
           expect(orderPosts).toBe(0);
         }
+        if (oneCreate119 && !fictionalIssuerClient)
+          throw new Error("One-create fixture requires the separate local fictional issuer");
+        if (oneCreate119 && fictionalIssuerClient) {
+          const batchDb = createGate2SandboxBatchPayoutDatabase(typedDb,
+            200_000, true, fictionalIssuerClient);
+          const reserved = await batchDb.reserveBatchPayout(
+            first.respondent_id, batchRequestId);
+          if ("status" in reserved) throw new Error("Fictional Visa batch was below minimum");
+          expect(await batchDb.claimIssuer(reserved.id)).toBe(true);
+          const ordinaryCreateBeforeClaim = await db.rpc(
+            "claim_gate2_sandbox_payout_create", {
+              supplied_payout_id: reserved.id,
+            });
+          expect(ordinaryCreateBeforeClaim.data).not.toBe(true);
+          expect(orderPosts).toBe(0);
+        }
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
         expect(orderPosts).toBe(1);
         const pendingPayout = await db.from("payouts")
@@ -814,6 +836,16 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         expect(pendingPayout.error).toBeNull();
         if (!pendingPayout.data) throw new Error("Pending fictional payout missing");
         expect(pendingPayout.data.tremendous_order_id).toBeNull();
+        if (oneCreate119) {
+          const root = "https://testflight.tremendous.com/api/v2/orders";
+          const expectedKey = `gate2-payout:${pendingPayout.data.id}`;
+          expect(payoutKey).toBe(expectedKey);
+          expect(orderEndpoints).toEqual([root]);
+          expect(lookupEndpoints).toEqual([
+            `${root}/${encodeURIComponent(expectedKey)}`,
+            `${root}/${encodeURIComponent(expectedKey)}`,
+          ]);
+        }
         if (distinctIssuer) {
           const ordinaryClaim = await db.rpc("claim_gate2_payout_issuer", {
             supplied_payout_id: pendingPayout.data.id, supplied_origin: "fictional",
@@ -849,6 +881,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         if (oneCreate119) {
           expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
           expect(orderPosts).toBe(1);
+          expect(lookupEndpoints).toHaveLength(3);
+          expect(new Set(lookupEndpoints).size).toBe(1);
           expect(await fictionalIssuerClient?.rpc("claim_gate2_sandbox_payout_create", {
             supplied_payout_id: pendingPayout.data.id,
           })).toMatchObject({ data: false, error: null });
@@ -856,6 +890,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(orderPosts).toBe(1);
+        if (oneCreate119) {
+          expect(orderEndpoints).toHaveLength(1);
+          expect(new Set(lookupEndpoints).size).toBe(1);
+        }
         const afterObservation = await db.from("gate2_payout_events")
           .select("id,observation_origin")
           .eq("payout_id", pendingPayout.data.id);
