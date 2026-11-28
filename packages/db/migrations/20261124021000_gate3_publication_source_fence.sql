@@ -33,7 +33,8 @@ $$;
 -- the study and current population before rereading the reviewed manifest;
 -- lock every cited source, including supporters without a displayed quote.
 create function internal.gate3_lock_reviewed_publication_sources(
-    supplied_report_id uuid
+    supplied_report_id uuid, supplied_policy text,
+    supplied_qualification text
 ) returns boolean language plpgsql security definer set search_path = ''
     set lock_timeout = '3s' as $$
 declare target public.reports%rowtype;
@@ -45,6 +46,12 @@ begin
     select * into target from public.reports where id = supplied_report_id;
     if not found then return false; end if;
     perform 1 from public.studies where id = target.study_id for share;
+    if not found then return false; end if;
+    -- A policy rotation must serialize with the currentness check below.
+    perform 1 from internal.gate1_redaction_policies
+        where policy_digest = supplied_policy
+            and qualification_digest = supplied_qualification
+            and revoked_at is null for share;
     if not found then return false; end if;
     for respondent_id in
         select distinct offer.respondent_id from public.sessions as interview
@@ -92,7 +99,7 @@ begin
 exception when lock_not_available then return false;
 end;
 $$;
-revoke all on function internal.gate3_lock_reviewed_publication_sources(uuid)
+revoke all on function internal.gate3_lock_reviewed_publication_sources(uuid, text, text)
     from public, anon, authenticated, service_role;
 
 create or replace function public.publish_gate3_reviewed_report(
@@ -104,7 +111,8 @@ declare target public.reports%rowtype;
 begin
     select * into target from public.reports where id = supplied_report_id for update;
     if not found or supplied_summary -> 'hypotheses' is distinct from '[]'::jsonb
-        or not internal.gate3_lock_reviewed_publication_sources(target.id)
+        or not internal.gate3_lock_reviewed_publication_sources(target.id,
+            supplied_policy, supplied_qualification)
         or not internal.gate3_reviewed_support_current(
             target.id, supplied_policy, supplied_qualification)
         or not internal.gate3_public_text_current(target.id, supplied_summary,
