@@ -1,5 +1,6 @@
 param(
   [ValidateSet('gate5-report.spec.ts', 'gate2-marketplace.spec.ts',
+    'gate2-screening-storage.spec.ts',
     'researcher/gate3-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
@@ -12,6 +13,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$gate2StorageSpec = Join-Path $repo 'apps\web\e2e\gate2-screening-storage.spec.ts'
+if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
+    -not (Test-Path -LiteralPath $gate2StorageSpec -PathType Leaf)) {
+  throw 'Gate 2 owner Storage fixture is absent from this combined source'
+}
 $target = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $projectId = 'gate5-auth-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
@@ -63,7 +69,10 @@ try {
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\migrations') -Destination (Join-Path $target 'supabase') -Recurse
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\templates') -Destination (Join-Path $target 'supabase') -Recurse
   $ErrorActionPreference = 'Continue'
-  & $supabaseCli start --workdir $target --exclude storage-api,imgproxy,vector,logflare *> (Join-Path $target 'start.log')
+  $excludedServices = if ($Spec -eq 'gate2-screening-storage.spec.ts') {
+    'imgproxy,vector,logflare'
+  } else { 'storage-api,imgproxy,vector,logflare' }
+  & $supabaseCli start --workdir $target --exclude $excludedServices *> (Join-Path $target 'start.log')
   $ErrorActionPreference = 'Stop'
   if ($LASTEXITCODE -ne 0) {
     Get-Content -LiteralPath (Join-Path $target 'start.log') -Tail 15
@@ -126,6 +135,11 @@ try {
     Get-Content -LiteralPath (Join-Path $repo 'packages\db\scripts\gate2-visa-e2e-fixture.sql') -Raw |
       docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 *> (Join-Path $target 'marketplace.log')
     if ($LASTEXITCODE -ne 0) { throw 'Fictional marketplace helper failed' }
+  }
+  if ($Spec -eq 'gate2-screening-storage.spec.ts') {
+    $env:ENVOI_GATE1_TEST_LAUNCH = '1'
+    $env:ENVOI_GATE2_SCREENING_SHEET_ENABLED = 'true'
+    $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
   }
 
   $env:SUPABASE_URL = $values['API_URL']
