@@ -784,13 +784,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           throw new Error(`Unexpected synthetic provider URL: ${url}`);
         };
         const batchRequestId = randomUUID();
-        const integrated115 = process.env.ENVOI_GATE5_INTEGRATED115 === "1";
-        const fictionalIssuerClient = integrated115 ? localFictionalIssuerClient() : undefined;
+        const distinctIssuer = process.env.ENVOI_GATE5_DISTINCT_ISSUER === "1";
+        const fictionalIssuerClient = distinctIssuer ? localFictionalIssuerClient() : undefined;
         const batchInput = { client: typedDb, apiKey: "TEST_browser_fixture",
           respondentId: first.respondent_id, requestId: batchRequestId,
           annualCapCents: 200_000, fictionalProvider: true, request,
           ...(fictionalIssuerClient ? { fictionalIssuerClient } : {}) };
-        if (integrated115) {
+        if (distinctIssuer) {
           // The generic service credential cannot mint a fictional issuer origin.
           // The separate local role is exercised only after reservation exists.
           expect(fictionalIssuerClient).not.toBe(typedDb);
@@ -808,7 +808,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         expect(pendingPayout.error).toBeNull();
         if (!pendingPayout.data) throw new Error("Pending fictional payout missing");
         expect(pendingPayout.data.tremendous_order_id).toBeNull();
-        if (integrated115) {
+        if (distinctIssuer) {
           const ordinaryClaim = await db.rpc("claim_gate2_payout_issuer", {
             supplied_payout_id: pendingPayout.data.id, supplied_origin: "fictional",
           });

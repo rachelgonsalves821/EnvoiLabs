@@ -20,9 +20,9 @@ function id(value: unknown) {
 export function localFictionalIssuerClient(): SupabaseClient<Database> {
   const container = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
   if (process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1" ||
-      process.env.ENVOI_GATE5_INTEGRATED115 !== "1" ||
+      process.env.ENVOI_GATE5_DISTINCT_ISSUER !== "1" ||
       !container || !/^supabase_db_gate5-auth-[a-f0-9]{8}$/u.test(container))
-    throw new Error("Distinct fictional issuer requires a disposable 115-migration database");
+    throw new Error("Distinct fictional issuer requires a disposable pinned migration database");
 
   const rpc = async (name: string, args: Record<string, unknown>) => {
     let call: string;
