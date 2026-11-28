@@ -15,6 +15,8 @@ Use a documented mid-range Android device profile for the acceptance run; a phys
 
 Record at least 20 cold navigations in each of voice and typed modes from the interview route to the first usable question on the agreed mid-range mobile profile. Capture the browser's LCP entry, element, time, and request waterfall for each; report median, p75, p95, failures, first-question DOM-ready, and whether Echo was requested before LCP. The coordinator selected **p75 under 2.5 seconds in each mode separately** for final acceptance. An opening-screen LCP does not establish first-question usability. Verify a no-WebGL or reduced-motion fallback as well.
 
+The Gate 4 fixture also records each JavaScript resource's response end. Its summary reports the median and p75 interval from the last completed, non-Echo JavaScript response before `/api/respondent/sessions/start` begins. This is a diagnostic of client startup delay, not a browser main-thread attribution: compare it with the retained CPU/long-task trace before choosing an app change. Older reports without response-end values retain their prior fields and cannot claim this interval.
+
 On an earlier Gate 2 build, Echo remained in initial JavaScript. On the later Gate 2 Echo split build, the inspector identifies Echo module `75233`, an exclusive 404-byte gzipped chunk, zero other dynamic chunks, and 193,482 gzipped bytes of counted JavaScript. The state-label implementation is absent from the initial chunks in that build. This is a single local build observation, not browser transfer, final WebGL separation, or LCP evidence.
 
 ## Pinned synthetic browser baseline, 2026-11-23
