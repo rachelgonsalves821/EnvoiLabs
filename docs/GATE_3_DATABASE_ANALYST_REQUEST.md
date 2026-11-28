@@ -39,8 +39,17 @@ writer held across expiry, an ignored-abort late `true`, quarantine failure,
 replay and private read denial. The AI-only regression proves only that its
 caller returns `withheld` and requests quarantine after the late response.
 
+Gate 2's `codex/gate2-analyst-deadline` revision `974c0d3` now sets a local
+PostgreSQL transaction timeout to the remaining request lease before the
+writer takes its locks. Its disposable full-writer script, corrected at
+`f607327`, tests both a writer that returned `true` but committed after expiry
+and a writer blocked on an earlier study lock. The coordinator reports that
+database run green. Gate 3 reviewed the source only and did not run that DB
+stack; the AI quarantine callback remains a secondary signal, while the
+database transaction rollback is the required protection.
+
 The service adapter is pure and has no production RPC registration yet. Its
 fake service test proves a bound begin on the normal 41-call path and no model
 call on null/past begin; it does not prove the SQL lock-crossing race. Gate 2
-owns the two-connection expiry test, service implementation and durable
+owns maintenance of that separate two-connection test, service implementation and durable
 attempt sink. No real provider or public publication is enabled.

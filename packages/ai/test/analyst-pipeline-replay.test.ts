@@ -219,21 +219,48 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(serviceWrite).not.toHaveBeenCalled();
   let writeStarted!: () => void;
   let releaseLateWrite!: (stored: boolean) => void;
+  let quarantineStarted!: () => void;
   const beganWrite = new Promise<void>((resolve) => { writeStarted = resolve; });
   const heldWrite = new Promise<boolean>((resolve) => { releaseLateWrite = resolve; });
+  const beganQuarantine = new Promise<void>((resolve) => {
+    quarantineStarted = resolve; });
   serviceWrite.mockImplementationOnce(async () => {
     writeStarted();
     return await heldWrite; // Deliberately ignores the injected AbortSignal.
   });
-  const delayed = runCurrentQualifiedAnalysisFromService(service, { generate },
-    { ...prompt, timeoutMs: 1_000 }, serviceIdentity);
-  await beganWrite;
-  expect(await delayed).toBe("withheld");
-  releaseLateWrite(true);
-  await vi.waitFor(() => expect(service.quarantineLatePrivateProposal)
-    .toHaveBeenCalledWith(expect.objectContaining({ ...serviceIdentity,
-      reviewerReceiptId: frozen.reviewerReceiptId,
-      outputReceiptId: id(720) })));
+  vi.mocked(service.quarantineLatePrivateProposal).mockImplementationOnce(async () => {
+    quarantineStarted();
+    return true;
+  });
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+  const bounded = <T>(task: Promise<T>) => Promise.race([task,
+    new Promise<never>((_resolve, reject) => {
+      watchdog = realSetTimeout(() => reject(new Error(
+        "Delayed writer or quarantine did not start")), 20_000);
+    })]);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const delayed = runCurrentQualifiedAnalysisFromService(service, { generate },
+      { ...prompt, timeoutMs: 30_000 }, serviceIdentity);
+    await bounded(Promise.race([beganWrite, delayed.then(() => {
+      throw new Error("Analysis ended before the delayed writer started"); })]));
+    expect(serviceWrite).toHaveBeenCalledTimes(1);
+    if (watchdog) realClearTimeout(watchdog);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await delayed).toBe("withheld");
+    releaseLateWrite(true);
+    await bounded(beganQuarantine);
+    expect(service.quarantineLatePrivateProposal)
+      .toHaveBeenCalledWith(expect.objectContaining({ ...serviceIdentity,
+        reviewerReceiptId: frozen.reviewerReceiptId,
+        outputReceiptId: id(720) }));
+  } finally {
+    releaseLateWrite(false);
+    if (watchdog) realClearTimeout(watchdog);
+    vi.useRealTimers();
+  }
   serviceWrite.mockClear();
   generate.mockClear();
   for (const bad of [
