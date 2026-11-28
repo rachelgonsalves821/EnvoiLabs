@@ -247,5 +247,16 @@ select ok(not public.read_gate1_audio_write_receipt(
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
     'regrant does not revive a receipt from the old consent revision');
 reset role;
+set local role service_role;
+select throws_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    '23514', null,
+    'same-answer confirmation replay is denied after withdrawal/regrant');
+reset role;
 select * from finish();
 rollback;
