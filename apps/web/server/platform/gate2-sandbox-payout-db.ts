@@ -56,6 +56,15 @@ export function createGate2SandboxPayoutDatabase(client: SupabaseClient<Database
       if (error) throw error;
       return data === true;
     },
+    async claimProviderCreate(payoutId) {
+      if (!uuid(payoutId)) return false;
+      const { data, error } = await observationClient.rpc(
+        "claim_gate2_sandbox_payout_create", {
+          supplied_payout_id: payoutId,
+        });
+      if (error) throw error;
+      return data === true;
+    },
     async recordOrder(payoutId, observation) {
       if (!uuid(payoutId) || observation.recipientId !== payoutId ||
         !Number.isSafeInteger(observation.amountCents) ||
@@ -117,6 +126,7 @@ export function createGate2SandboxBatchPayoutDatabase(client: SupabaseClient<Dat
       return saved;
     },
     claimIssuer: single.claimIssuer,
+    claimProviderCreate: single.claimProviderCreate,
     recordOrder: single.recordOrder,
   };
 }
@@ -156,6 +166,7 @@ export function createGate2SandboxReferralPayoutDatabase(
         providerOrderId: data.providerOrderId } as ReferralReservation;
     },
     claimIssuer: single.claimIssuer,
+    claimProviderCreate: single.claimProviderCreate,
     recordOrder: single.recordOrder,
   };
 }
