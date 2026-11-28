@@ -38,8 +38,8 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
 }
 if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
     $Scenario -notin @('withdrawal', 'reredaction', 'source-unqualified') -or
-    -not $RequireIntegrated118 -or $PortBase -ne 54321)) {
-  throw 'Dual-quote mounted report requires one selected scenario on exact 118 loopback migrations'
+    -not ($RequireIntegrated118 -or $RequireIntegrated123) -or $PortBase -ne 54321)) {
+  throw 'Dual-quote mounted report requires one selected scenario on exact 118 or 123 loopback migrations'
 }
 if ($RequireIntegrated118 -and -not $DualQuote -and
     ($Spec -ne 'gate2-marketplace.spec.ts' -or -not $FullWalkthrough)) {
@@ -57,7 +57,7 @@ if ($RequireIntegrated123 -and -not (
     ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and -not $DualQuote) -or
     ($Spec -eq 'researcher/mounted-report.spec.ts' -and
       $Scenario -eq 'withdrawal' -and -not $FullWalkthrough -and
-      -not $DualQuote -and $PortBase -eq 54321))) {
+      $PortBase -eq 54321))) {
   throw 'Exact 123 receipt requires full fictional marketplace or mounted withdrawal'
 }
 if ($IssuerRecovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or
