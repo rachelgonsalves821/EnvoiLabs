@@ -99,6 +99,8 @@ begin
     if interview.state <> 'in_progress'
         or not internal.gate1_voice_allowed(
             supplied_respondent_id, interview.study_id)
+        or not internal.gate1_consent(
+            supplied_respondent_id, interview.study_id, 'retention')
     then return null; end if;
     select * into reservation from internal.gate1_audio_uploads
     where id = supplied_audio_id and session_id = supplied_session_id
@@ -215,6 +217,8 @@ begin
     if interview.state <> 'in_progress'
         or not internal.gate1_voice_allowed(
             ticket.respondent_id, interview.study_id)
+        or not internal.gate1_consent(
+            ticket.respondent_id, interview.study_id, 'retention')
     then raise check_violation; end if;
     select * into reservation from internal.gate1_audio_uploads
     where id = ticket.audio_id and session_id = ticket.session_id
