@@ -1855,6 +1855,7 @@ export type Database = {
         Args: { supplied_audio_id?: string }
         Returns: Json
       }
+      claim_gate2_test_payout_retry: { Args: never; Returns: Json }
       commit_gate2_qualified_screening_decision: {
         Args: {
           requested_action: string
@@ -2007,6 +2008,14 @@ export type Database = {
           supplied_study_id: string
         }
         Returns: Json
+      }
+      finish_gate2_test_payout_retry: {
+        Args: {
+          supplied_lease_id: string
+          supplied_outcome: string
+          supplied_payout_id: string
+        }
+        Returns: boolean
       }
       freeze_gate2_marketplace_quote: {
         Args: {

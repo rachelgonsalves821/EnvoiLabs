@@ -61,6 +61,46 @@ export type PayoutProvider = {
   }): Promise<ProviderOrder | null>;
 };
 
+export type PayoutRetryLease = {
+  leaseId: string;
+  reservation: Omit<Reservation, "sessionId"> & { sessionId?: string | null };
+};
+export type PayoutRetryDatabase = Pick<PayoutDatabase,
+  "recordOrder" | "claimIssuer" | "claimProviderCreate"> & {
+  claimNextRetry(): Promise<PayoutRetryLease | null>;
+  finishRetry(leaseId: string, payoutId: string,
+    outcome: "ordered" | "delivered" | "failed" | "blocked" | "unavailable"): Promise<boolean>;
+};
+
+// A retry worker never submits a second create. A missing provider lookup is
+// unresolved, even if the provider's idempotency retention window has elapsed.
+export async function retryExistingPayouts(db: PayoutRetryDatabase,
+  provider: PayoutProvider, limit: number): Promise<number> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25)
+    throw new Error("Invalid payout retry limit");
+  let processed = 0;
+  for (; processed < limit; processed++) {
+    const lease = await db.claimNextRetry();
+    if (!lease) break;
+    const reserved = lease.reservation;
+    let outcome: "ordered" | "delivered" | "failed" | "blocked" | "unavailable" =
+      "unavailable";
+    if (reserved.id && reserved.recipientId === reserved.id &&
+        reserved.state !== "delivered" && reserved.state !== "failed" &&
+        Number.isSafeInteger(reserved.amountCents) && reserved.amountCents > 0 &&
+        reserved.productId && reserved.respondentId) {
+      outcome = await reconcileReservedPayout(db, provider, reserved, false);
+    } else if (reserved.state === "delivered" || reserved.state === "failed") {
+      outcome = reserved.state;
+    } else {
+      outcome = "blocked";
+    }
+    if (!await db.finishRetry(lease.leaseId, reserved.id, outcome))
+      throw new Error("Payout retry lease lost");
+  }
+  return processed;
+}
+
 export async function issueReservedPayout(
   db: PayoutDatabase, provider: PayoutProvider, sessionId: string,
 ): Promise<"ordered" | "delivered" | "failed" | "blocked" | "unavailable"> {
@@ -115,7 +155,8 @@ export async function issueReservedReferralPayout(db: PayoutReferralDatabase,
 
 async function reconcileReservedPayout(db: Pick<PayoutDatabase,
   "recordOrder" | "claimIssuer" | "claimProviderCreate">,
-  provider: PayoutProvider, reserved: Omit<Reservation, "sessionId">): Promise<
+  provider: PayoutProvider, reserved: Omit<Reservation, "sessionId">,
+  allowCreate = true): Promise<
   "ordered" | "delivered" | "failed" | "blocked" | "unavailable"> {
   if (reserved.state === "delivered" || reserved.state === "failed") return reserved.state;
   try {
@@ -131,6 +172,7 @@ async function reconcileReservedPayout(db: Pick<PayoutDatabase,
     return "unavailable";
   }
   if (!observed) {
+    if (!allowCreate) return "unavailable";
     if (reserved.state !== "pending" || reserved.providerOrderId) return "unavailable";
     // A 404 after an earlier uncertain create is not permission to create
     // again. The claim is never reset; an operator must reconcile by key.
