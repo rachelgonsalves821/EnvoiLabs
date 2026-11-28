@@ -23,6 +23,10 @@ path and invoice correction for providers that never return usage.
 
 The AI wrapper waits for the initial restricted write before returning a
 provider result; sink failure throws and must withhold private save. Its
+`generate(request, signal)` forwards the shared run AbortSignal through the
+numeric observer to the provider transport. Run-level abort is recorded as a
+timeout, suppresses late output and still permits same-attempt billed-usage
+reconciliation. A pre-aborted signal never dispatches the provider. Its
 `flush()` covers known late-reconciliation writes at call time, but a provider
 can settle after the process exits, so Gate 2 needs a durable callback/inbox
 or billing reconciliation job. Apply one overall database-issued analysis

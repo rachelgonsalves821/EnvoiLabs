@@ -12,7 +12,8 @@ const request: LLMRequest = { purpose: "ai_analysis", promptVersion: "map-v1",
 const response: LLMResponse = { output: { rationale: secret }, model: "offline-model-v1",
   inputTokens: 13, outputTokens: 7, latencyMs: 48, costMicros: 91 };
 
-async function fixture(generate: (request: LLMRequest) => Promise<LLMResponse>) {
+async function fixture(generate: (request: LLMRequest,
+  signal?: AbortSignal) => Promise<LLMResponse>) {
   const rows = new Map<string, AnalystAttemptRow>();
   const billed = new Map<string, number | null>();
   const writeAttempt = vi.fn(async (row: AnalystAttemptRow) => {
@@ -81,6 +82,30 @@ describe("content-free analyst attempt ledger", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("forwards the run abort through both wrappers and reconciles a late bill", async () => {
+    let release!: (value: LLMResponse) => void;
+    let started!: () => void;
+    const providerStarted = new Promise<void>((resolve) => { started = resolve; });
+    let seenSignal: AbortSignal | undefined;
+    const { ledger, rows, billed, reconcileLate } = await fixture(
+      async (_request, signal) => { seenSignal = signal; started();
+        return await new Promise<LLMResponse>((resolve) => { release = resolve; }); });
+    const controller = new AbortController();
+    const call = ledger.provider.generate(request, controller.signal);
+    const rejected = expect(call).rejects.toThrow("AI call timed out");
+    await providerStarted;
+    expect(seenSignal).toBe(controller.signal);
+    controller.abort();
+    await rejected;
+    expect(seenSignal?.aborted).toBe(true);
+    expect(rows.get(id(2))).toMatchObject({ outcome: "timeout", costMicros: null });
+    release(response);
+    await Promise.resolve();
+    expect(await ledger.flush()).toBe(true);
+    expect(reconcileLate).toHaveBeenCalledTimes(1);
+    expect(billed.get(id(2))).toBe(91);
+  });
+
   it("denies unapproved prompt and duplicate attempt before provider dispatch", async () => {
     const generate = vi.fn(async () => response);
     const { ledger, rows } = await fixture(generate);
@@ -100,6 +125,16 @@ describe("content-free analyst attempt ledger", () => {
       "Invalid analyst attempt identity");
     expect(generate).toHaveBeenCalledTimes(2);
     expect(rows.size).toBe(1);
+  });
+
+  it("does not dispatch or record an attempt for an already aborted run", async () => {
+    const generate = vi.fn(async () => response);
+    const { ledger, rows } = await fixture(generate);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(ledger.provider.generate(request, controller.signal)).rejects.toThrow();
+    expect(generate).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
   });
 
   it("fails closed when the restricted write fails", async () => {

@@ -66,7 +66,8 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
   };
   const flush = async () => !failed
     && (await Promise.all(pending.values())).every((okay) => okay) && !failed;
-  return { flush, provider: { async generate(request: LLMRequest): Promise<LLMResponse> {
+  return { flush, provider: { async generate(request: LLMRequest,
+    signal?: AbortSignal): Promise<LLMResponse> {
     if (request.purpose !== "ai_analysis") throw new Error("Unapproved analyst purpose");
     const tuple = input.prompts.find((item) => item.promptVersion === request.promptVersion);
     if (!tuple || await analystTextDigest(request.system) !== tuple.promptDigest)
@@ -83,7 +84,7 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
     }, { nextAttempt: () => ({ operationId: input.requestId, attemptId }),
       timeoutMs: input.perCallTimeoutMs,
       reconcileLate: (value) => queued(attemptId, () => port.reconcileLate(value)) });
-    try { return await observed.generate(request); }
+    try { return await observed.generate(request, signal); }
     finally {
       if (!await flush()) throw new Error("Analyst attempt ledger unavailable");
     }

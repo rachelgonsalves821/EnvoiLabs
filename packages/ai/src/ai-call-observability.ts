@@ -51,7 +51,8 @@ export function observeAiCalls(provider: LLMProvider, record: (receipt: AiCallRe
   options: AiCallObserverOptions): LLMProvider {
   let ordinal = 0;
   const usedAttempts = new Set<string>();
-  return { async generate(request: LLMRequest): Promise<LLMResponse> {
+  return { async generate(request: LLMRequest, signal?: AbortSignal): Promise<LLMResponse> {
+    signal?.throwIfAborted();
     const identity = options.nextAttempt(++ordinal);
     if (!identity || !uuid.test(identity.operationId) || !uuid.test(identity.attemptId)
       || usedAttempts.has(identity.attemptId)) throw new Error("Invalid AI call identity");
@@ -59,6 +60,7 @@ export function observeAiCalls(provider: LLMProvider, record: (receipt: AiCallRe
     const now = options.now ?? (() => performance.now());
     const started = now();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let removeAbort: (() => void) | undefined;
     let outcome: AiCallReceipt["outcome"] = "error";
     let response: LLMResponse | undefined;
     let timeoutWon = false;
@@ -73,27 +75,36 @@ export function observeAiCalls(provider: LLMProvider, record: (receipt: AiCallRe
     };
     const bounded = Number.isSafeInteger(options.timeoutMs) && Number(options.timeoutMs) > 0;
     try {
-      const providerCall = Promise.resolve().then(() => provider.generate(request));
+      const providerCall = Promise.resolve().then(() => {
+        signal?.throwIfAborted();
+        return provider.generate(request, signal);
+      });
       void providerCall.then((value) => {
         if (timeoutWon) {
           if (receiptSent) late(value);
           else bufferedLate = value;
         }
       }, () => undefined);
-      response = await (bounded ? Promise.race([
-        providerCall,
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => { timeoutWon = true; outcome = "timeout";
-            reject(new Error("AI call timed out")); },
-            options.timeoutMs);
-        }),
-      ]) : providerCall);
+      const races: Promise<LLMResponse>[] = [providerCall];
+      if (bounded) races.push(new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => { timeoutWon = true; outcome = "timeout";
+          reject(new Error("AI call timed out")); }, options.timeoutMs);
+      }));
+      if (signal) races.push(new Promise<never>((_resolve, reject) => {
+        const onAbort = () => { timeoutWon = true; outcome = "timeout";
+          reject(new Error("AI call timed out")); };
+        signal.addEventListener("abort", onAbort, { once: true });
+        removeAbort = () => signal.removeEventListener("abort", onAbort);
+        if (signal.aborted) onAbort();
+      }));
+      response = await Promise.race(races);
       outcome = [response.latencyMs, response.inputTokens, response.outputTokens,
         response.costMicros].every((value) => metric(value) !== null)
         ? "success" : "invalid_metadata";
       return response;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      removeAbort?.();
       const elapsedMs = metric(Math.max(0, Math.round(now() - started))) ?? MAX_METRIC;
       const receipt: AiCallReceipt = Object.freeze({ operationId: identity.operationId,
         attemptId: identity.attemptId, purpose: purpose(request.purpose), outcome,
