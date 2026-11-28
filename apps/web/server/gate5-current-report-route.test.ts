@@ -73,6 +73,19 @@ describe("Gate 5 current-qualified report route", () => {
     expect(withheld.headers.get("cache-control")).toBe("private, no-store");
     expect(rpc).toHaveBeenCalledTimes(2);
   });
+  it("withholds an RPC report containing a nonempty public hypothesis", async () => {
+    authorized();
+    rpc.mockResolvedValue({ data: { report: { id: reportId, studyId,
+      summary: { ...summary, hypotheses: [{
+        hypothesis: "Fictional fee preference", result: "supported",
+      }] } } }, error: null });
+    const response = await request();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(await response.json()).toEqual({ ok: false });
+    expect(commit).toHaveBeenCalledOnce();
+  });
   it("fails closed on malformed request, wrong study, private summary or outage", async () => {
     authorized();
     expect((await request("bad")).status).toBe(404);
