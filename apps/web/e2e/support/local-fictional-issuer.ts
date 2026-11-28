@@ -58,9 +58,9 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
       const output = execFileSync("docker", ["exec", "-i", container, "psql", "-U",
         "postgres", "-d", "postgres", "-At", "-q", "-v", "ON_ERROR_STOP=1"],
       { input: sql, encoding: "utf8", timeout: 15000 });
-      const match = /^FICTIONAL_ISSUER:(t|f)$/mu.exec(output);
+      const match = /^FICTIONAL_ISSUER:(true|false)$/mu.exec(output);
       if (!match) throw new Error("Disposable issuer returned no boolean receipt");
-      return { data: match[1] === "t", error: null };
+      return { data: match[1] === "true", error: null };
     } catch {
       return { data: null, error: { message: "Disposable fictional issuer RPC failed" } };
     }

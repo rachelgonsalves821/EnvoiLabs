@@ -1,0 +1,45 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { localFictionalIssuerClient } from "../e2e/support/local-fictional-issuer";
+
+const { exec, read } = vi.hoisted(() => ({ exec: vi.fn(), read: vi.fn() }));
+vi.mock("node:child_process", async (original) => ({
+  ...await original<typeof import("node:child_process")>(), execFileSync: exec,
+}));
+vi.mock("node:fs", async (original) => ({
+  ...await original<typeof import("node:fs")>(), readFileSync: read,
+}));
+
+const payoutId = "11111111-1111-4111-8111-111111111111";
+
+describe("disposable fictional issuer receipt", () => {
+  beforeEach(() => {
+    vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+    vi.stubEnv("ENVOI_GATE5_DISTINCT_ISSUER", "1");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_gate5-auth-1234abcd");
+    read.mockReturnValue('project_id = "gate5-auth-1234abcd"\n');
+  });
+  afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks(); });
+
+  it("accepts PostgreSQL's text booleans only from the matching local role call", async () => {
+    exec.mockReturnValueOnce("FICTIONAL_ISSUER:true\n")
+      .mockReturnValueOnce("FICTIONAL_ISSUER:false\n");
+    const issuer = localFictionalIssuerClient();
+    expect(await issuer.rpc("claim_gate2_payout_issuer", {
+      supplied_payout_id: payoutId, supplied_origin: "fictional",
+    })).toMatchObject({ data: true, error: null });
+    expect(await issuer.rpc("claim_gate2_payout_issuer", {
+      supplied_payout_id: payoutId, supplied_origin: "fictional",
+    })).toMatchObject({ data: false, error: null });
+    expect(exec).toHaveBeenCalledTimes(2);
+    const args = exec.mock.calls[0]?.[1] as string[];
+    expect(args).toContain("supabase_db_gate5-auth-1234abcd");
+    expect(exec.mock.calls[0]?.[2]?.input).toContain("set local role gate2_fictional_issuer");
+  });
+
+  it("refuses a mismatched project receipt before touching the database", () => {
+    read.mockReturnValue('project_id = "gate5-auth-deadbeef"\n');
+    expect(() => localFictionalIssuerClient()).toThrow(/receipt does not match/u);
+    expect(exec).not.toHaveBeenCalled();
+  });
+});
