@@ -154,11 +154,29 @@ describe("content-free analyst attempt ledger", () => {
     });
     await expect(ledger.provider.generate(request, controller.signal))
       .rejects.toThrow("Analyst attempt cancelled before dispatch");
-    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith({
-      requestId: id(1), attemptId: id(2) });
+    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith(id(1), id(2));
     expect(generate).not.toHaveBeenCalled();
     expect(writeAttempt).not.toHaveBeenCalled();
     expect(rows.size).toBe(0);
+    expect(await ledger.flush()).toBe(true);
+  });
+
+  it("records no dispatch when abort wins the scheduled provider microtask", async () => {
+    const generate = vi.fn(async () => response);
+    const { ledger, reserveAttempt, closeWithoutDispatch,
+      writeAttempt, reconcileLate } = await fixture(generate);
+    const controller = new AbortController();
+    reserveAttempt.mockImplementationOnce(async () => {
+      // First microtask precedes the ledger's post-reserve continuation. Its
+      // second microtask follows that check but precedes provider.generate.
+      queueMicrotask(() => queueMicrotask(() => controller.abort()));
+      return true;
+    });
+    await expect(ledger.provider.generate(request, controller.signal)).rejects.toThrow();
+    expect(generate).not.toHaveBeenCalled();
+    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith(id(1), id(2));
+    expect(writeAttempt).not.toHaveBeenCalled();
+    expect(reconcileLate).not.toHaveBeenCalled();
     expect(await ledger.flush()).toBe(true);
   });
 
