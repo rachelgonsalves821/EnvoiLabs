@@ -37,7 +37,7 @@ test.describe("Gate 5 fictional Earnings isolation", () => {
         const profile = await db.from("respondents").select("id")
           .eq("auth_user_id", user.id).single();
         if (!profile.data) throw new Error("Fictional respondent missing");
-        return { context, page, id: profile.data.id };
+        return { context, page, id: profile.data.id, authUserId: user.id };
       }
 
       const owner = await signedInRespondent();
@@ -51,7 +51,7 @@ test.describe("Gate 5 fictional Earnings isolation", () => {
 do $fixture$
 declare n integer; current_study uuid;
 begin
-  for n in 1..4 loop
+  for n in 1..5 loop
     current_study := format('a9870000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid;
     insert into public.studies (id, organization_id, title, state,
       target_completes, length_minutes, deadline_at)
@@ -70,15 +70,15 @@ set role service_role;
 do $fixture$
 declare n integer; current_study uuid;
 begin
-  for n in 1..4 loop
+  for n in 1..5 loop
     current_study := format('a9870000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid;
     perform public.freeze_gate2_marketplace_quote(current_study, 1,
       (select id from public.pricing_configs where version = 101), 101,
       '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
       10000, 500, '90200000-0000-4000-8000-000000000001');
-    if not public.mark_gate2_fictional_quote((select id from public.gate2_quote_snapshots
-      where study_id = current_study)) then
-      raise exception 'Fictional quote marker refused';
+    if n < 5 and not public.mark_gate2_fictional_quote((select id
+      from public.gate2_quote_snapshots where study_id = current_study)) then
+        raise exception 'Fictional quote marker refused';
     end if;
   end loop;
 end;
@@ -89,7 +89,7 @@ do $fixture$
 declare n integer; current_study uuid; invite_id uuid; session_id uuid;
   answer_id uuid; payout_id uuid;
 begin
-  for n in 1..4 loop
+  for n in 1..5 loop
     current_study := format('a9870000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid;
     invite_id := format('a9870000-0000-4000-8000-%s', lpad((n + 10)::text, 12, '0'))::uuid;
     session_id := format('a9870000-0000-4000-8000-%s', lpad((n + 20)::text, 12, '0'))::uuid;
@@ -100,7 +100,8 @@ begin
       currency, provider_observed_at, observation_origin)
     select id, current_study, 'cs_test_gate5_earnings_' || n,
       'fictional:paid:gate5-earnings:' || n, 'paid', total_cents,
-      'usd', clock_timestamp(), 'fictional' from public.gate2_quote_snapshots
+      'usd', clock_timestamp(), case when n < 5 then 'fictional' else 'provider' end
+      from public.gate2_quote_snapshots
     where gate2_quote_snapshots.study_id = current_study;
     insert into public.invites (id, study_id, respondent_id, state,
       reward_cents, expires_at)
@@ -129,7 +130,8 @@ begin
       insert into public.payouts (id, session_id, respondent_id,
         amount_cents, state, idempotency_key)
       values (payout_id, session_id, '${owner.id}', 100,
-        case n when 2 then 'pending' when 3 then 'ordered' else 'delivered' end,
+        case n when 2 then 'pending' when 3 then 'ordered' when 4 then 'delivered'
+          else 'pending' end,
         'fictional:gate5-earnings:' || n);
       if n = 4 then
         insert into public.gate2_payout_events (payout_id, provider_event_id,
@@ -148,7 +150,7 @@ $fixture$;`;
           .select("state,tremendous_order_id").eq("respondent_id", owner.id);
         expect(payouts.error).toBeNull();
         expect(payouts.data?.map(({ state }) => state).sort())
-          .toEqual(["delivered", "ordered", "pending"]);
+          .toEqual(["delivered", "ordered", "pending", "pending"]);
         expect(payouts.data?.every(({ tremendous_order_id }) =>
           tremendous_order_id === null)).toBe(true);
 
@@ -156,7 +158,7 @@ $fixture$;`;
         await owner.page.goto("/r/earnings");
         await owner.page.reload();
         const rows = owner.page.locator(".respondent-earnings-list li");
-        await expect(rows).toHaveCount(4);
+        await expect(rows).toHaveCount(5);
         await expect(rows.nth(0)).toContainText("Reward approved · payout not scheduled");
         await expect(rows.nth(1)).toContainText("Payout pending");
         await expect(rows.nth(1).getByTestId("gate5-mocked-payout-inline"))
@@ -168,8 +170,10 @@ $fixture$;`;
         await expect(rows.nth(3).getByTestId("gate5-mocked-payout-inline"))
           .toContainText("Payout mocked. No Visa sent. This receipt is synthetic.");
         await expect(rows.nth(3)).toContainText("Receipt a9870000-0000-4000-8000-000000000054");
+        await expect(rows.nth(4)).toContainText("Payment source unverified");
+        await expect(rows.nth(4)).not.toContainText("Fictional product test");
         await expect(owner.page.getByRole("heading", { name: "Earned" })
-          .locator("..")).toContainText("$4.00");
+          .locator("..")).toContainText("$5.00");
         await expect(owner.page.getByRole("heading", { name: "Delivered" })
           .locator("..")).toContainText("$1.00");
         expect(await owner.page.evaluate(() => document.documentElement.scrollWidth))
@@ -178,13 +182,37 @@ $fixture$;`;
         const own = await owner.page.request.get("/api/respondent/earnings");
         expect(own.status()).toBe(200);
         const ownBody = await own.json() as { earnedCents: number; deliveredCents: number;
-          sessions: { sessionId: string; payoutStatus: string }[] };
-        expect(ownBody.earnedCents).toBe(400);
+          containsFictionalMoney: boolean;
+          sessions: { sessionId: string; payoutStatus: string;
+            simulationProvenance: string }[] };
+        expect(ownBody.earnedCents).toBe(500);
         expect(ownBody.deliveredCents).toBe(100);
         expect(ownBody.sessions.map(({ payoutStatus }) => payoutStatus))
-          .toEqual(["awaiting_reservation", "pending", "ordered", "delivered"]);
-        expect((ownBody as typeof ownBody & { containsFictionalMoney: boolean })
-          .containsFictionalMoney).toBe(true);
+          .toEqual(["awaiting_reservation", "pending", "ordered", "delivered", "pending"]);
+        expect(ownBody.sessions.map(({ simulationProvenance }) => simulationProvenance))
+          .toEqual(["fictional", "fictional", "fictional", "fictional", "unverified"]);
+        expect(ownBody.containsFictionalMoney).toBe(true);
+        const directSql = `begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '${owner.authUserId}', true);
+select set_config('request.jwt.claims',
+  '{"sub":"${owner.authUserId}","role":"authenticated"}', true);
+select 'EARNINGS:' || public.read_gate2_current_respondent_earnings()::text;
+rollback;`;
+        const directOutput = execFileSync("docker", ["exec", "-i", container,
+          "psql", "-U", "postgres", "-d", "postgres", "-At", "-q",
+          "-v", "ON_ERROR_STOP=1"], { input: directSql, encoding: "utf8" });
+        const directLine = directOutput.split(/\r?\n/).find((line) =>
+          line.startsWith("EARNINGS:"));
+        if (!directLine) throw new Error("Authenticated direct Earnings RPC returned no snapshot");
+        const direct = JSON.parse(directLine.slice("EARNINGS:".length)) as {
+          containsFictionalMoney: boolean;
+          sessions: { simulationProvenance: string }[];
+          referral: { simulationProvenance: string } };
+        expect(direct.containsFictionalMoney).toBe(true);
+        expect(direct.sessions.map(({ simulationProvenance }) => simulationProvenance))
+          .toEqual(["fictional", "fictional", "fictional", "fictional", "unverified"]);
+        expect(direct.referral.simulationProvenance).toBe("unverified");
 
         await other.page.goto(`/r/earnings?respondentId=${owner.id}`);
         await expect(other.page.getByText("No approved study rewards yet.")).toBeVisible();

@@ -61,6 +61,8 @@ export default async function RespondentEarningsPage() {
                 <strong>{formatReward(item.earnedCents)}</strong>
                 {item.simulationProvenance === "fictional" &&
                   <small>Fictional product test reward. No real payment made.</small>}
+                {item.simulationProvenance === "unverified" &&
+                  <small>Payment source unverified. Check the receipt before relying on this status.</small>}
                 <span>{labels[item.payoutStatus]}</span>
                 {item.simulationProvenance === "fictional" &&
                   item.payoutStatus !== "awaiting_reservation" &&

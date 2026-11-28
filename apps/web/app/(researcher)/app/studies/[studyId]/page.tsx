@@ -2,9 +2,9 @@ import "@envoi-labs/ui/styles.css";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireResearcher } from "../../../../../server/auth/identity";
-import { fictionalMoneyLabelsEnabled, previewFictionalMoneyWithheld
-} from "../../../../../server/gate5/fictional-preview";
-import { readResearcherStudyTracking } from "../../../../../server/researcher/study-tracking";
+import { previewFictionalMoneyWithheld } from "../../../../../server/gate5/fictional-preview";
+import { readCurrentFictionalPaymentProvenance, readResearcherStudyTracking
+} from "../../../../../server/researcher/study-tracking";
 import workspace from "../../researcher.module.css";
 import { trackingCopy as copy } from "./copy";
 import { StudyTrackingPanel } from "./study-tracking-panel";
@@ -20,6 +20,8 @@ export default async function StudyTrackingPage({ params }: { params: Promise<{ 
   if (result.status === 403 || result.status === 404) notFound();
 
   const available = result.status === 200;
+  const fictionalPayment = available ?
+    await readCurrentFictionalPaymentProvenance(studyId) : false;
   return (
     <div className={workspace.workspace}>
       <a className={workspace.skip} href="#study-tracking">{copy.skip}</a>
@@ -33,7 +35,7 @@ export default async function StudyTrackingPage({ params }: { params: Promise<{ 
           <>
             <StudyTrackingPanel key={result.tracking.studyId} initial={result.tracking}
               targetCompletes={result.targetCompletes}
-              fictionalPayment={fictionalMoneyLabelsEnabled()} />
+              fictionalPayment={fictionalPayment} />
             <StudyReportMount key={result.tracking.studyId} studyId={result.tracking.studyId} />
           </>
         ) : (

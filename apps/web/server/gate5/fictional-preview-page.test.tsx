@@ -13,7 +13,8 @@ vi.mock("../auth/identity", () => ({ requireRespondent: vi.fn(async () => {}),
   requireResearcher: vi.fn(async () => {}) }));
 vi.mock("../auth/supabase", () => ({ sessionClient: vi.fn() }));
 vi.mock("../respondent/earnings", () => ({ readCurrentEarnings: vi.fn() }));
-vi.mock("../researcher/study-tracking", () => ({ readResearcherStudyTracking: vi.fn() }));
+vi.mock("../researcher/study-tracking", () => ({ readResearcherStudyTracking: vi.fn(),
+  readCurrentFictionalPaymentProvenance: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: vi.fn() }));
 

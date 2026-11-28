@@ -801,10 +801,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           .locator("..").getByText("$15.00")).toBeVisible();
         await expect(respondent.getByRole("heading", { name: "Delivered" })
           .locator("..").getByText("$15.00")).toBeVisible();
-        await expect(respondent.locator(".respondent-earnings-list small:not([data-testid])"))
-          .toHaveCount(3);
-        const receipts = await respondent.locator(".respondent-earnings-list small:not([data-testid])")
-          .allTextContents();
+        const receiptLines = respondent.locator(".respondent-earnings-list small")
+          .filter({ hasText: /^Delivered \d{4}-\d{2}-\d{2} · Receipt / });
+        await expect(receiptLines).toHaveCount(3);
+        const receipts = await receiptLines.allTextContents();
         expect(new Set(receipts)).toHaveProperty("size", 1);
         if (fullWalkthrough) {
           const remaining = [offers.data?.[1], ...(offers.data?.slice(5) ?? [])];
