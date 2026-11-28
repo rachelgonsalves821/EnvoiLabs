@@ -170,10 +170,28 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     draft!, screened!, qualification!);
   expect(await serviceAssemble()).toMatchObject({ scope: "restricted_reviewed_text_proposal",
     themes: [{ claim: reviewedClaim, count: 12, total: 14 }] });
+  // Raw media has reached its ordinary retirement deadline, while the trusted
+  // reader still returns the exact current, qualified redacted-source receipt.
+  const retiredAudio = { storageBytesPresent: false, deleteAfterPassed: true };
+  vi.mocked(service.readReviewedSnapshot).mockImplementation(async () => {
+    if (!retiredAudio.deleteAfterPassed || retiredAudio.storageBytesPresent)
+      throw new Error("Fictional media-retirement fixture not reached");
+    return structuredClone(reviewedCurrent.snapshot);
+  });
+  expect(frozen.sources[0]!.receipt).toMatchObject({
+    sourceVersion: frozen.sources[0]!.sourceVersion,
+    redactedTextDigest: await analystTextDigest(frozen.sources[0]!.redactedText) });
+  const afterRetirement = await serviceAssemble();
+  expect(afterRetirement?.themes[0]?.supportingQuotes)
+    .toEqual(screened!.themes[0]!.supportingQuotes);
+  expect(afterRetirement?.themes[0]?.contradictingQuotes)
+    .toEqual(screened!.themes[0]!.contradictingQuotes);
+  expect(afterRetirement?.themes[0]?.supportingSources).toHaveLength(12);
+  expect(JSON.stringify(afterRetirement)).not.toContain("Private invented rationale");
   expect(vi.mocked(service.readHumanReview)).toHaveBeenCalledWith({
     studyId, quoteId: frozen.quoteId, researcherAuthUserId: identity.researcherAuthUserId,
     proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
-  expect(qualifyReviewedText).toHaveBeenCalledTimes(8);
+  expect(qualifyReviewedText).toHaveBeenCalledTimes(16);
   vi.mocked(service.readHumanReview).mockResolvedValueOnce(null);
   expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
@@ -228,4 +246,6 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     snapshot: ++reads === 4 ? policyRotated : frozen, review }));
   expect(await assemble()).toBeNull();
   expect(reads).toBe(4);
+  reviewedCurrent = { snapshot: policyRotated, review };
+  expect(await serviceAssemble()).toBeNull();
 }, 60_000);
