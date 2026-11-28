@@ -20,10 +20,31 @@ export type AnalystAttempt = {
 };
 export type LateAnalystCost = Pick<AnalystAttempt, "operationId" | "attemptId" |
   "providerLatencyMs" | "inputTokens" | "outputTokens" | "costMicros">;
+export type AnalystAttemptSummary = {
+  reservedCount: number; unknownDispatchCount: number; terminalCount: number;
+  noDispatchCount: number; knownCostMicros: number;
+  costUnknownCount: number; totalCostMicros: number | null;
+};
 
 /** Restricted server-side RPC adapter. It never receives source or model text. */
 export function createGate3AnalystAttemptDb(client: SupabaseClient<Database>) {
   return {
+    async readAttemptSummary(requestId: string): Promise<AnalystAttemptSummary | null> {
+      if (!uuid.test(requestId)) return null;
+      const { data, error } = await client.rpc(
+        "read_gate3_analysis_attempt_summary", { supplied_request_id: requestId });
+      if (error) throw error;
+      if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+      const value = data as Record<string, unknown>;
+      const counts = [value.reservedCount, value.unknownDispatchCount,
+        value.terminalCount, value.noDispatchCount, value.knownCostMicros,
+        value.costUnknownCount];
+      if (!counts.every((item) => typeof item === "number" && metric(item))
+        || (value.totalCostMicros !== null &&
+          (typeof value.totalCostMicros !== "number" ||
+            !metric(value.totalCostMicros)))) return null;
+      return value as AnalystAttemptSummary;
+    },
     async readApprovedLedgerPolicy(input: Identity): Promise<{
       provider: string; model: string; perCallTimeoutMs: number } | null> {
       if (!uuid.test(input.requestId) || !digest.test(input.bindingDigest)

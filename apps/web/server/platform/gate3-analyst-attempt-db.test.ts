@@ -46,13 +46,35 @@ describe("restricted analyst attempt adapter", () => {
     expect(await port.reconcileLate({ operationId: requestId, attemptId,
       providerLatencyMs: 26, inputTokens: 12, outputTokens: 3,
       costMicros: 91 })).toBe(true);
-    expect(await port.closeWithoutDispatch({ requestId, attemptId })).toBe(true);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual([
       "reserve_gate3_analysis_attempt", "write_gate3_analysis_attempt",
-      "reconcile_gate3_analysis_attempt",
-      "close_gate3_analysis_attempt_without_dispatch"]);
+      "reconcile_gate3_analysis_attempt"]);
     expect(rpc.mock.calls[1]?.[1]).toEqual(expect.objectContaining({
       supplied_cost_micros: null, supplied_attempt_id: attemptId }));
+  });
+
+  it("closes only a reservation aborted before transport", async () => {
+    const { port, rpc } = mockDb(true);
+    expect(await port.reserveAttempt({ requestId, attemptId,
+      purpose: "ai_analysis", provider: "fixture-provider",
+      model: "fixture-model", promptVersion: "map-v1",
+      promptDigest: "d".repeat(64) })).toBe(true);
+    expect(await port.closeWithoutDispatch({ requestId, attemptId })).toBe(true);
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+      "reserve_gate3_analysis_attempt",
+      "close_gate3_analysis_attempt_without_dispatch"]);
+  });
+
+  it("keeps unknown dispatch and cost visible only as private numeric counts", async () => {
+    const { port, rpc } = mockDb({ reservedCount: 0,
+      unknownDispatchCount: 1, terminalCount: 1, noDispatchCount: 0,
+      knownCostMicros: 91, costUnknownCount: 1, totalCostMicros: null });
+    expect(await port.readAttemptSummary(requestId)).toEqual({
+      reservedCount: 0, unknownDispatchCount: 1, terminalCount: 1,
+      noDispatchCount: 0, knownCostMicros: 91, costUnknownCount: 1,
+      totalCostMicros: null });
+    expect(rpc).toHaveBeenCalledWith("read_gate3_analysis_attempt_summary",
+      { supplied_request_id: requestId });
   });
 
   it("withholds mismatched operation, invalid metrics and database errors", async () => {

@@ -58,6 +58,40 @@ from internal.gate3_analysis_attempts;
 revoke all on internal.gate3_analysis_attempt_outcomes
     from public, anon, authenticated, service_role;
 
+-- Numeric-only private operations view. Unknown costs remain null in the
+-- total and require invoice reconciliation; never silently price them at zero.
+create function public.read_gate3_analysis_attempt_summary(
+    supplied_request_id uuid
+) returns jsonb language plpgsql security definer
+    set search_path = '' as $$
+declare summary jsonb;
+begin
+    if not exists (select 1 from internal.gate3_analysis_requests
+        where request_id = supplied_request_id) then return null; end if;
+    select jsonb_build_object(
+        'reservedCount', count(*) filter (where effective_outcome = 'reserved'),
+        'unknownDispatchCount', count(*) filter (
+            where effective_outcome = 'unknown_dispatch'),
+        'terminalCount', count(*) filter (where effective_outcome in
+            ('success','invalid_metadata','error','timeout')),
+        'noDispatchCount', count(*) filter (
+            where effective_outcome = 'no_dispatch'),
+        'knownCostMicros', coalesce(sum(cost_micros), 0),
+        'costUnknownCount', count(*) filter (
+            where effective_outcome <> 'no_dispatch' and cost_micros is null),
+        'totalCostMicros', case when count(*) filter (
+            where effective_outcome <> 'no_dispatch' and cost_micros is null) = 0
+            then coalesce(sum(cost_micros), 0) else null end)
+    into summary from internal.gate3_analysis_attempt_outcomes
+    where request_id = supplied_request_id;
+    return summary;
+end;
+$$;
+revoke all on function public.read_gate3_analysis_attempt_summary(uuid)
+    from public, anon, authenticated, service_role;
+grant execute on function public.read_gate3_analysis_attempt_summary(uuid)
+    to service_role;
+
 -- The current snapshot is authoritative for the approved population, active
 -- purpose, source versions and reviewer receipt. The request binds that exact
 -- snapshot digest. This returns nothing after deadline or source rotation.

@@ -2274,6 +2274,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_gate3_analysis_attempt_summary: {
+        Args: { supplied_request_id: string }
+        Returns: Json
+      }
       read_gate3_analyst_candidate_snapshot: {
         Args: {
           supplied_prompt_digest: string
