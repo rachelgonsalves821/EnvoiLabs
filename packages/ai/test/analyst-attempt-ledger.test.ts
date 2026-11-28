@@ -109,6 +109,36 @@ describe("content-free analyst attempt ledger", () => {
     expect(billed.get(id(2))).toBe(91);
   });
 
+  it("keeps a late bill on the same attempt after the first flush and surfaces a failed reconcile", async () => {
+    let release!: (value: LLMResponse) => void;
+    let started!: () => void;
+    const providerStarted = new Promise<void>((resolve) => { started = resolve; });
+    const { ledger, rows, reserveAttempt, writeAttempt,
+      reconcileLate } = await fixture(async () => {
+      started();
+      return await new Promise<LLMResponse>((resolve) => { release = resolve; });
+    });
+    const controller = new AbortController();
+    const call = ledger.provider.generate(request, controller.signal);
+    const rejected = expect(call).rejects.toThrow("AI call timed out");
+    await providerStarted;
+    controller.abort();
+    await rejected;
+    expect(await ledger.flush()).toBe(true);
+    expect(rows.get(id(2))).toMatchObject({ outcome: "timeout", costMicros: null });
+    expect(reconcileLate).not.toHaveBeenCalled();
+    reconcileLate.mockResolvedValueOnce(false);
+    release(response);
+    await vi.waitFor(() => expect(reconcileLate).toHaveBeenCalledTimes(1));
+    expect(await ledger.flush()).toBe(false);
+    expect(reserveAttempt).toHaveBeenCalledTimes(1);
+    expect(writeAttempt).toHaveBeenCalledTimes(1);
+    expect(reconcileLate).toHaveBeenCalledExactlyOnceWith({
+      operationId: id(1), attemptId: id(2), providerLatencyMs: 48,
+      inputTokens: 13, outputTokens: 7, costMicros: 91 });
+    expect(rows.size).toBe(1);
+  });
+
   it("denies unapproved prompt and duplicate attempt before provider dispatch", async () => {
     const generate = vi.fn(async () => response);
     const { ledger, rows } = await fixture(generate);
@@ -154,7 +184,8 @@ describe("content-free analyst attempt ledger", () => {
     });
     await expect(ledger.provider.generate(request, controller.signal))
       .rejects.toThrow("Analyst attempt cancelled before dispatch");
-    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith(id(1), id(2));
+    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith({
+      requestId: id(1), attemptId: id(2) });
     expect(generate).not.toHaveBeenCalled();
     expect(writeAttempt).not.toHaveBeenCalled();
     expect(rows.size).toBe(0);
@@ -174,7 +205,8 @@ describe("content-free analyst attempt ledger", () => {
     });
     await expect(ledger.provider.generate(request, controller.signal)).rejects.toThrow();
     expect(generate).not.toHaveBeenCalled();
-    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith(id(1), id(2));
+    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith({
+      requestId: id(1), attemptId: id(2) });
     expect(writeAttempt).not.toHaveBeenCalled();
     expect(reconcileLate).not.toHaveBeenCalled();
     expect(await ledger.flush()).toBe(true);

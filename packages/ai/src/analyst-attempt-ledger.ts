@@ -22,7 +22,8 @@ export interface AnalystAttemptLedgerPort {
     readonly attemptId: string; readonly purpose: "ai_analysis" } &
     ApprovedAnalystPromptTuple): Promise<boolean>;
   /** Close a saved reservation if the run aborts before provider dispatch. */
-  closeWithoutDispatch(requestId: string, attemptId: string): Promise<boolean>;
+  closeWithoutDispatch(input: { readonly requestId: string;
+    readonly attemptId: string }): Promise<boolean>;
   /** Gate 2 must insert idempotently and reject changed bytes for the same ID. */
   writeAttempt(row: AnalystAttemptRow): Promise<boolean>;
   /** Replace the same attempt's unknown billed usage, never insert a call. */
@@ -90,7 +91,8 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
     } catch { throw new Error("Analyst attempt ledger unavailable"); }
     if (signal?.aborted) {
       try {
-        if (await port.closeWithoutDispatch(input.requestId, attemptId) !== true)
+        if (await port.closeWithoutDispatch({ requestId: input.requestId,
+          attemptId }) !== true)
           failed = true;
       } catch { failed = true; }
       throw new Error("Analyst attempt cancelled before dispatch");
@@ -101,7 +103,8 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
       return provider.generate(value, activeSignal);
     } }, (receipt) => {
       if (!dispatched) {
-        queued(attemptId, () => port.closeWithoutDispatch(input.requestId, attemptId));
+        queued(attemptId, () => port.closeWithoutDispatch({
+          requestId: input.requestId, attemptId }));
         return;
       }
       const row: AnalystAttemptRow = Object.freeze({ ...receipt,
