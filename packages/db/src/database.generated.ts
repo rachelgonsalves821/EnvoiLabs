@@ -2299,7 +2299,7 @@ export type Database = {
         }
         Returns: Json
       }
-      read_gate1_committed_audio_write: {
+      read_gate1_audio_write_receipt: {
         Args: {
           supplied_audio_id: string
           supplied_question_id: string
