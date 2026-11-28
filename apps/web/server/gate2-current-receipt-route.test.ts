@@ -43,4 +43,23 @@ describe("current researcher money receipt", () => {
     rpc.mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
     expect((await get()).status).toBe(503);
   });
+
+  it("withholds a persisted fictional paid/refund receipt after preview mode turns off", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("ENVOI_GATE5_ISOLATION_APPROVED", "true");
+    vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "true");
+    getClaims.mockResolvedValue({ data: { claims: { sub: studyId, aal: "aal2" } }, error: null });
+    rpc.mockResolvedValue({ data: { studyId, paymentStatus: "paid", totalCents: 10000,
+      refund: { status: "reserved", amountCents: 2000 } }, error: null });
+    expect((await get()).status).toBe(200);
+    rpc.mockClear();
+
+    vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "false");
+    const response = await get();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ ok: false });
+    expect(rpc).not.toHaveBeenCalled();
+  });
 });
