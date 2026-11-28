@@ -269,11 +269,11 @@ try {
         throw "Integrated 122 run requires migrations 203-206; observed $audioReceipt"
       }
       $cutoverReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-        "select (select enabled from internal.gate1_audio_write_cutover where singleton), (select rolcanlogin from pg_roles where rolname='gate1_audio_write_issuer')"
-      if ($LASTEXITCODE -ne 0 -or $cutoverReceipt -ne 'f|f') {
-        throw "Audio upload cutover or issuer login is enabled: $cutoverReceipt"
+        "select (select enabled from internal.gate1_audio_write_cutover where singleton), (select rolcanlogin from pg_roles where rolname='gate1_audio_write_issuer'), pg_has_role('service_role'::regrole,'gate1_audio_write_issuer'::regrole,'member'), pg_has_role('authenticated'::regrole,'gate1_audio_write_issuer'::regrole,'member')"
+      if ($LASTEXITCODE -ne 0 -or $cutoverReceipt -ne 'f|f|f|f') {
+        throw "Audio upload cutover, issuer login or ordinary role membership is enabled: $cutoverReceipt"
       }
-      Write-Output "Integrated 203-206 and default-off audio upload/NOLOGIN issuer: $audioReceipt|$cutoverReceipt"
+      Write-Output "Integrated 203-206 and default-off audio upload/NOLOGIN issuer/no ordinary membership: $audioReceipt|$cutoverReceipt"
     }
   }
   if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
