@@ -168,5 +168,82 @@ reset role;
 select ok(not (select exists(select 1 from storage.objects
     where bucket_id = 'gate1-interview-audio')),
     'ticket issuance alone stores no audio bytes');
+
+-- Fabricate only the durable provider row in this rolled-back SQL fixture;
+-- Gate 1 separately exercises the real Storage HTTP path and byte readback.
+update internal.gate1_audio_write_tickets set used_at = clock_timestamp()
+where id = (select ticket_id from issued where label = 'fresh');
+alter table storage.objects disable trigger gate1_final_audio_write_fence;
+insert into storage.objects(bucket_id, name, metadata, user_metadata)
+values ('gate1-interview-audio',
+    'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh'),
+    '{"size":100,"mimetype":"audio/webm"}'::jsonb,
+    jsonb_build_object('gate1WriteTicket',
+        (select ticket_id from issued where label = 'fresh'),
+        'gate1Sha256', repeat('d', 64)));
+alter table storage.objects enable trigger gate1_final_audio_write_fence;
+set local role authenticated;
+select ok(public.read_gate1_committed_audio_write(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'current owner sees only the exact committed upload receipt');
+select ok(not public.read_gate1_committed_audio_write(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
+    'different bytes cannot use the old committed receipt');
+reset role;
+update storage.objects set user_metadata = jsonb_set(user_metadata,
+    '{gate1Sha256}', to_jsonb(repeat('e', 64)))
+where bucket_id = 'gate1-interview-audio'
+    and name = 'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh');
+set local role authenticated;
+select throws_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    '23514', null, 'confirmation rejects altered Storage receipt metadata');
+reset role;
+update storage.objects set user_metadata = jsonb_set(user_metadata,
+    '{gate1Sha256}', to_jsonb(repeat('d', 64)))
+where bucket_id = 'gate1-interview-audio'
+    and name = 'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh');
+set local role authenticated;
+select lives_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    'confirmation persists only the exact current committed receipt');
+reset role;
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    'retention', false, 'synthetic-voice-v1');
+set local role authenticated;
+select ok(not public.read_gate1_committed_audio_write(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'retention withdrawal closes a formerly committed receipt');
+reset role;
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    'retention', true, 'synthetic-voice-v1');
+set local role authenticated;
+select ok(not public.read_gate1_committed_audio_write(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'regrant does not revive a receipt from the old consent revision');
+reset role;
 select * from finish();
 rollback;
