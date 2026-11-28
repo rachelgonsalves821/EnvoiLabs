@@ -1,7 +1,7 @@
 param(
   [ValidateSet('gate5-report.spec.ts', 'gate2-marketplace.spec.ts',
     'gate2-screening-storage.spec.ts', 'gate5-earnings-states.spec.ts',
-    'researcher/gate3-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
+    'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
     'source-unqualified', 'reviewer-membership')]
@@ -16,6 +16,8 @@ param(
   [switch]$RequireIntegrated115,
   [switch]$RequireIntegrated116,
   [switch]$RequireIntegrated117,
+  [switch]$RequireIntegrated118,
+  [switch]$DualQuote,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
@@ -26,8 +28,17 @@ if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
   throw 'Gate 2 owner Storage fixture is absent from this combined source'
 }
 if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
-    $RequireIntegrated115, $RequireIntegrated116, $RequireIntegrated117).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated115, $RequireIntegrated116, $RequireIntegrated117,
+    $RequireIntegrated118).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
+}
+if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
+    $Scenario -notin @('withdrawal', 'reredaction', 'source-unqualified') -or
+    -not $RequireIntegrated118 -or $PortBase -ne 54321)) {
+  throw 'Dual-quote mounted report requires one selected scenario on exact 118 loopback migrations'
+}
+if ($RequireIntegrated118 -and -not $DualQuote) {
+  throw 'Exact 118 dual-quote receipt requires the opt-in mounted report fixture'
 }
 if ($IssuerRecovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or
     $FullWalkthrough -or -not ($RequireIntegrated114 -or $RequireIntegrated115 -or
@@ -120,11 +131,24 @@ if ($Gate4Recovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or $FullWalkthro
 if ($MobileTrace -and -not $FullWalkthrough) {
   throw 'Mobile diagnostic requires the fictional full walkthrough fixture'
 }
-if ($Scenario -eq 'source-unqualified' -and $Spec -ne 'researcher/gate3-report.spec.ts') {
+if ($Scenario -eq 'source-unqualified' -and $Spec -notin @(
+    'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts')) {
   throw 'Private sentinel fixture requires the local-only Gate 3 mounted case'
 }
 if ($PortBase -ne 54321 -and $Spec -eq 'gate2-marketplace.spec.ts') {
   throw 'Marketplace fictional guard requires the fixed loopback port'
+}
+if ($DualQuote) {
+  foreach ($required in @(
+      'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql',
+      'apps\web\e2e\researcher\mounted-report.spec.ts',
+      'packages\db\migrations\20261124019100_gate1_transcript_receipt_required.sql',
+      'packages\db\migrations\20261124020100_gate3_analyst_attempt_ledger.sql',
+      'packages\db\migrations\20261124020200_gate1_confirmed_audio_cleanup.sql')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
+      throw "Dual-quote integrated fixture is absent: $required"
+    }
+  }
 }
 foreach ($port in @($PortBase, ($PortBase + 1), ($PortBase + 2),
     ($PortBase + 3), ($PortBase + 4))) {
@@ -180,6 +204,14 @@ try {
     throw 'Required report publisher, quality and reviewed-support migrations are absent'
   }
   Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
+  if ($DualQuote) {
+    $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+      "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124020100'),bool_or(version='20261124020200') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $dualReceipt -ne '118|t|t|t') {
+      throw "Dual-quote run requires exact 118 and migrations 191/201/202; observed $dualReceipt"
+    }
+    Write-Output "Dual-quote required migrations: $dualReceipt"
+  }
   if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
       $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
       $RequireIntegrated116 -or $RequireIntegrated117) {
@@ -224,7 +256,9 @@ try {
     "$($dbContainer):/tmp/gate3_fictional_report_receipts.sql" *> (Join-Path $target 'receipt-helper.log')
   if ($LASTEXITCODE -ne 0) { throw 'Gate 2 receipt helper copy failed' }
   $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate5-qualified-report.sql'
-  if ($Scenario -eq 'source-unqualified') {
+  if ($DualQuote) {
+    $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql'
+  } elseif ($Scenario -eq 'source-unqualified') {
     $gate3Repo = [IO.Path]::GetFullPath((Join-Path $repo '..\EnvoiLabs-parallel-gate-3'))
     $reportFixture = Join-Path $gate3Repo `
       'apps\web\e2e\fixtures\gate3-qualified-report-private-sentinels.sql'
@@ -298,8 +332,8 @@ try {
       if ($LASTEXITCODE -ne 0) { throw 'Same-study fictional report fixture copy failed' }
     }
   }
-  if ($Spec -eq 'researcher/gate3-report.spec.ts') {
-    $gate3Spec = Join-Path $repo 'apps\web\e2e\researcher\gate3-report.spec.ts'
+  if ($Spec -in @('researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts')) {
+    $gate3Spec = Join-Path $repo ('apps\web\e2e\' + $Spec.Replace('/', '\'))
     if (-not (Test-Path -LiteralPath $gate3Spec)) {
       throw 'Gate 3 temporary local-only spec is absent'
     }
@@ -307,7 +341,8 @@ try {
     $env:ENVOI_GATE3_MOUNTED_ORIGIN = 'http://127.0.0.1:3100'
     $env:ENVOI_GATE3_MOUNTED_DB_CONTAINER = $dbContainer
     $env:ENVOI_GATE3_MOUNTED_SCENARIO = $Scenario
-    if ($Scenario -eq 'source-unqualified') {
+    if ($DualQuote) { $env:ENVOI_GATE3_DUAL_QUOTE_FIXTURE = '1' }
+    if ($Scenario -eq 'source-unqualified' -and -not $DualQuote) {
       $env:ENVOI_GATE3_MOUNTED_PRIVATE_SENTINELS = '1'
     }
   }
