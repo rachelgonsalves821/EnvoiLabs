@@ -30,7 +30,9 @@ describe("current researcher money receipt", () => {
     getClaims.mockResolvedValue({ data: { claims: { sub: studyId, aal: "aal2" } }, error: null });
     expect((await get("bad-id")).status).toBe(404);
     const receipt = { studyId, quoteId: studyId, paymentStatus: "paid",
-      totalCents: 10000, refund: { status: "reserved", amountCents: 2000 } };
+      totalCents: 10000, simulationProvenance: "fictional",
+      refund: { status: "reserved", amountCents: 2000,
+        simulationProvenance: "fictional" } };
     rpc.mockResolvedValueOnce({ data: receipt, error: null });
     const response = await get();
     expect(response.status).toBe(200);
@@ -38,6 +40,9 @@ describe("current researcher money receipt", () => {
     expect(await response.json()).toEqual(receipt);
     expect(rpc).toHaveBeenCalledWith("read_gate2_current_researcher_receipt",
       { supplied_study_id: studyId });
+    rpc.mockResolvedValueOnce({ data: { ...receipt,
+      refund: { ...receipt.refund, simulationProvenance: "unverified" } }, error: null });
+    expect((await get()).status).toBe(503);
     rpc.mockResolvedValueOnce({ data: null, error: null });
     expect((await get()).status).toBe(404);
     rpc.mockResolvedValueOnce({ data: null, error: { code: "XX000" } });
@@ -51,7 +56,9 @@ describe("current researcher money receipt", () => {
     vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "true");
     getClaims.mockResolvedValue({ data: { claims: { sub: studyId, aal: "aal2" } }, error: null });
     rpc.mockResolvedValue({ data: { studyId, paymentStatus: "paid", totalCents: 10000,
-      refund: { status: "reserved", amountCents: 2000 } }, error: null });
+      simulationProvenance: "fictional",
+      refund: { status: "reserved", amountCents: 2000,
+        simulationProvenance: "fictional" } }, error: null });
     expect((await get()).status).toBe(200);
     rpc.mockClear();
 

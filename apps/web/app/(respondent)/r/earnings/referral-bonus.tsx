@@ -12,6 +12,8 @@ export function ReferralBonus({ bonus, payoutStatus = "vested", payoutId = null,
     payoutStatus === "delivered" ? "delivered" :
     payoutStatus === "failed" ? "payout needs review" : "vested";
   return <p>{formatReward(bonus)} referral bonus {label}
+    {fictionalPayout && (payoutStatus === "vested" || payoutStatus === "not_vested") &&
+      <small data-testid="gate5-mocked-referral-inline"> Fictional product test bonus. No real payment made.</small>}
     {fictionalPayout && (payoutStatus === "pending" || payoutStatus === "ordered" ||
       payoutStatus === "delivered" || payoutStatus === "failed") &&
       <FictionalPayoutNotice status={payoutStatus} testId="gate5-mocked-referral-inline" />}

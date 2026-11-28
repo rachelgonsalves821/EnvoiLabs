@@ -4,15 +4,18 @@ import type { Database } from "../../../../packages/db/src/database.generated";
 const statuses = new Set(["awaiting_reservation", "pending", "ordered", "delivered", "failed"]);
 type Earnings = {
   currency: "usd";
+  containsFictionalMoney: boolean;
   earnedCents: number;
   deliveredCents: number;
   sessions: { sessionId: string; studyId: string; earnedCents: number;
     payoutStatus: "awaiting_reservation" | "pending" | "ordered" | "delivered" | "failed";
     payoutId?: string | null; batchId?: string | null;
-    deliveredAt?: string | null }[];
+    deliveredAt?: string | null;
+    simulationProvenance: "fictional" | "unverified" }[];
   referral: { verifiedProfiles: number; vestedBonusCents: number;
     payoutStatus: "not_vested" | "vested" | "pending" | "ordered" | "delivered" | "failed";
-    payoutId: string | null; deliveredAt: string | null };
+    payoutId: string | null; deliveredAt: string | null;
+    simulationProvenance: "fictional" | "unverified" };
 };
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
@@ -22,9 +25,11 @@ const uuid = (value: unknown) => typeof value === "string" &&
 
 export function parseCurrentEarnings(value: unknown): Earnings | null {
   if (!record(value) || value.currency !== "usd" || !cents(value.earnedCents) ||
+    typeof value.containsFictionalMoney !== "boolean" ||
     !cents(value.deliveredCents) || (value.deliveredCents as number) > (value.earnedCents as number) ||
     !Array.isArray(value.sessions) || !record(value.referral) ||
     !cents(value.referral.verifiedProfiles) || !cents(value.referral.vestedBonusCents) ||
+    !["fictional", "unverified"].includes(value.referral.simulationProvenance as string) ||
     typeof value.referral.payoutStatus !== "string" ||
     !["not_vested", "vested", "pending", "ordered", "delivered", "failed"]
       .includes(value.referral.payoutStatus) ||
@@ -42,6 +47,7 @@ export function parseCurrentEarnings(value: unknown): Earnings | null {
     if (!record(item) || typeof item.sessionId !== "string" ||
       typeof item.studyId !== "string" || !cents(item.earnedCents) ||
       typeof item.payoutStatus !== "string" || !statuses.has(item.payoutStatus) ||
+      !["fictional", "unverified"].includes(item.simulationProvenance as string) ||
       ("payoutId" in item && item.payoutId !== null && !uuid(item.payoutId)) ||
       ("batchId" in item && item.batchId !== null && !uuid(item.batchId)) ||
       (item.batchId !== undefined && item.batchId !== null && !uuid(item.payoutId)) ||
@@ -49,6 +55,9 @@ export function parseCurrentEarnings(value: unknown): Earnings | null {
         (typeof item.deliveredAt !== "string" ||
           !Number.isFinite(Date.parse(item.deliveredAt))))) return null;
   }
+  if (value.containsFictionalMoney !== (value.referral.simulationProvenance === "fictional" ||
+    value.sessions.some((item: Record<string, unknown>) => item.simulationProvenance === "fictional")))
+    return null;
   return value as Earnings;
 }
 

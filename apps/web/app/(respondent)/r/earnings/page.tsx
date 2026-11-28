@@ -4,8 +4,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireRespondent } from "../../../../server/auth/identity";
 import { sessionClient } from "../../../../server/auth/supabase";
-import { fictionalMoneyLabelsEnabled, previewFictionalMoneyWithheld
-} from "../../../../server/gate5/fictional-preview";
+import { previewFictionalMoneyWithheld } from "../../../../server/gate5/fictional-preview";
 import { readCurrentEarnings } from "../../../../server/respondent/earnings";
 import { formatReward } from "../reward";
 import { ReferralEntry } from "./referral-entry";
@@ -24,7 +23,6 @@ const labels = {
 
 export default async function RespondentEarningsPage() {
   if (process.env.ENVOI_GATE2_EARNINGS_ENABLED !== "true") notFound();
-  const fictionalPayout = fictionalMoneyLabelsEnabled();
   await requireRespondent();
   if (previewFictionalMoneyWithheld()) return (
     <section className="respondent-earnings" aria-labelledby="respondent-earnings-heading">
@@ -43,11 +41,14 @@ export default async function RespondentEarningsPage() {
       {earnings === null ? <p role="alert">Earnings couldn’t load. Refresh this page to try again.</p> : <>
         <p>Rewards from approved answers appear here. A payout is delivered only after it is confirmed.</p>
         <div className="respondent-earnings-summary">
-          <Card><h2>Earned</h2><strong>{formatReward(earnings.earnedCents)}</strong></Card>
+          <Card><h2>Earned</h2><strong>{formatReward(earnings.earnedCents)}</strong>
+            {earnings.containsFictionalMoney && <small>Includes fictional product test earnings. No real payment made.</small>}
+          </Card>
           <Card><h2>Delivered</h2><strong>{formatReward(earnings.deliveredCents)}</strong>
-            {fictionalPayout && earnings.deliveredCents > 0 && <small
+            {earnings.sessions.some((item) => item.simulationProvenance === "fictional" &&
+              item.payoutStatus === "delivered") && <small
               data-testid="gate5-mocked-payout-inline">
-              Fictional product test · Payout mocked. No Visa sent.
+              Includes fictional product test delivery · Payout mocked. No Visa sent.
             </small>}
           </Card>
         </div>
@@ -58,8 +59,11 @@ export default async function RespondentEarningsPage() {
               <Card>
                 <span>Study reward</span>
                 <strong>{formatReward(item.earnedCents)}</strong>
+                {item.simulationProvenance === "fictional" &&
+                  <small>Fictional product test reward. No real payment made.</small>}
                 <span>{labels[item.payoutStatus]}</span>
-                {fictionalPayout && item.payoutStatus !== "awaiting_reservation" &&
+                {item.simulationProvenance === "fictional" &&
+                  item.payoutStatus !== "awaiting_reservation" &&
                   <FictionalPayoutNotice status={item.payoutStatus}
                     testId="gate5-mocked-payout-inline" />}
                 {item.payoutStatus === "delivered" && item.payoutId && item.deliveredAt &&
@@ -76,7 +80,7 @@ export default async function RespondentEarningsPage() {
             payoutStatus={earnings.referral.payoutStatus}
             payoutId={earnings.referral.payoutId}
             deliveredAt={earnings.referral.deliveredAt}
-            fictionalPayout={fictionalPayout} />
+            fictionalPayout={earnings.referral.simulationProvenance === "fictional"} />
           {process.env.ENVOI_GATE2_REFERRAL_ENABLED === "true" &&
             <ReferralEntry initialCode={jar.get("gate2-ref")?.value ?? ""} />}
         </Card>

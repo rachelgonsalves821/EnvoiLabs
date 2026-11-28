@@ -10,6 +10,11 @@ describe("referral bonus Earnings copy", () => {
     expect(markup).toContain("$5.00 referral bonus vested");
     expect(markup).not.toMatch(/pending|ordered|delivered/i);
   });
+  it("labels a source-marked fictional vested bonus without claiming delivery", () => {
+    const markup = renderToStaticMarkup(<ReferralBonus bonus={500} fictionalPayout />);
+    expect(markup).toContain("Fictional product test bonus. No real payment made.");
+    expect(markup).not.toMatch(/payout ordered|payout delivered|Receipt/i);
+  });
   it("shows a provider-confirmed referral receipt only after delivery", () => {
     const markup = renderToStaticMarkup(<ReferralBonus bonus={500}
       payoutStatus="delivered" payoutId="22222222-2222-4222-8222-222222222222"

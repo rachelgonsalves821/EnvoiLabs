@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import { fictionalMoneyLabelsEnabled } from "./fictional-preview";
 import { readCurrentEarnings } from "../respondent/earnings";
 import { readResearcherStudyTracking } from "../researcher/study-tracking";
+import { sessionClient } from "../auth/supabase";
+import { cookies } from "next/headers";
 
 vi.mock("../auth/identity", () => ({ requireRespondent: vi.fn(async () => {}),
   requireResearcher: vi.fn(async () => {}) }));
@@ -52,4 +54,29 @@ it("withholds both financial pages after preview fictional mode is turned off", 
     studyId: "00000000-0000-4000-8000-000000000001",
   }) })).rejects.toThrow("fictional tracking withheld");
   expect(readResearcherStudyTracking).not.toHaveBeenCalled();
+});
+
+it("labels only source-marked fictional rows in a mixed Earnings snapshot", async () => {
+  vi.stubEnv("ENVOI_GATE2_EARNINGS_ENABLED", "true");
+  vi.mocked(cookies).mockResolvedValue({ getAll: () => [],
+    get: () => undefined } as never);
+  vi.mocked(sessionClient).mockReturnValue({} as never);
+  vi.mocked(readCurrentEarnings).mockResolvedValue({
+    currency: "usd", earnedCents: 200, deliveredCents: 0,
+    containsFictionalMoney: true,
+    sessions: [
+      { sessionId: "fictional", studyId: "one", earnedCents: 100,
+        payoutStatus: "pending", simulationProvenance: "fictional" },
+      { sessionId: "unverified", studyId: "two", earnedCents: 100,
+        payoutStatus: "pending", simulationProvenance: "unverified" },
+    ], referral: { verifiedProfiles: 0, vestedBonusCents: 0,
+      payoutStatus: "not_vested", payoutId: null, deliveredAt: null,
+      simulationProvenance: "unverified" },
+  });
+  const markup = renderToStaticMarkup(await RespondentEarningsPage());
+  const rows = markup.match(/<li[^>]*>.*?<\/li>/g) ?? [];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("Pending payout simulated");
+  expect(rows[1]).not.toContain("Fictional product test");
+  expect(markup).toContain("Includes fictional product test earnings");
 });

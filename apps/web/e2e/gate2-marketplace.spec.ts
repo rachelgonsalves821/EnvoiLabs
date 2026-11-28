@@ -184,6 +184,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         unitPriceCents: 200, incentivePerQuestionCents: 100 });
       let providerSession: CheckoutSession | null = null;
       const provider = {
+        simulationProvenance: "fictional" as const,
         async create(key: string, quote: { id: string; studyId: string;
           pricingConfigVersion: number; totalCents: number }) {
           expect(key).toBe(`gate2-checkout:${quote.id}`);
@@ -191,7 +192,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             studyId: quote.studyId, quoteId: quote.id,
             pricingConfigVersion: quote.pricingConfigVersion,
             amountCents: quote.totalCents, currency: "usd" as const, status: "open" as const,
-            url: "https://checkout.stripe.com/c/pay/synthetic-fixture" };
+            url: "https://checkout.stripe.com/c/pay/synthetic-fixture",
+            simulationProvenance: "fictional" };
           return providerSession;
         },
         async get(id: string) {
@@ -220,7 +222,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           return { id, eventId: `synthetic-paid:${id}`, studyId: study.data.id,
             quoteId: prepared.quote.id, pricingConfigVersion: 101,
             amountCents: 10_000, currency: "usd", status: "paid", refundedCents: 0,
-            observedAt: new Date().toISOString() };
+            observedAt: new Date().toISOString(), simulationProvenance: "fictional" };
         },
       }, study.data.id, prepared.quote.id);
       expect(launch).toBe("launched");
@@ -672,12 +674,14 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(extraScope?.feasibility.eligibleProfileCount).toBeGreaterThanOrEqual(10);
           let extraSession: CheckoutSession | null = null;
           const checkout = await prepareStudyCheckout(extraDb, {
+            simulationProvenance: "fictional",
             async create(_key, quote) {
               extraSession = { id: `cs_test_fixture_${quote.id.replaceAll("-", "")}`,
                 studyId: quote.studyId, quoteId: quote.id,
                 pricingConfigVersion: quote.pricingConfigVersion,
                 amountCents: quote.totalCents, currency: "usd", status: "open",
-                url: "https://checkout.stripe.com/c/pay/synthetic-fixture" };
+                url: "https://checkout.stripe.com/c/pay/synthetic-fixture",
+                simulationProvenance: "fictional" };
               return extraSession;
             },
             async get(id) {
@@ -697,7 +701,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
                 studyId: extra.data.id, quoteId: checkout.quote.id,
                 pricingConfigVersion: 101, amountCents: 10_000,
                 currency: "usd", status: "paid", refundedCents: 0,
-                observedAt: new Date().toISOString() };
+                observedAt: new Date().toISOString(), simulationProvenance: "fictional" };
             },
           }, extra.data.id, checkout.quote.id)).toBe("launched");
           const wave = await db.rpc("create_gate2_marketplace_offers", {
@@ -776,7 +780,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         const batchRequestId = randomUUID();
         const batchInput = { client: typedDb, apiKey: "TEST_browser_fixture",
           respondentId: first.respondent_id, requestId: batchRequestId,
-          annualCapCents: 200_000, request };
+          annualCapCents: 200_000, fictionalProvider: true, request };
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(orderPosts).toBe(1);

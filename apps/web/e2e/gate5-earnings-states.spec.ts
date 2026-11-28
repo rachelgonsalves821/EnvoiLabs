@@ -76,6 +76,10 @@ begin
       (select id from public.pricing_configs where version = 101), 101,
       '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
       10000, 500, '90200000-0000-4000-8000-000000000001');
+    if not public.mark_gate2_fictional_quote((select id from public.gate2_quote_snapshots
+      where study_id = current_study)) then
+      raise exception 'Fictional quote marker refused';
+    end if;
   end loop;
 end;
 $fixture$;
@@ -93,10 +97,10 @@ begin
     payout_id := format('a9870000-0000-4000-8000-%s', lpad((n + 50)::text, 12, '0'))::uuid;
     insert into public.gate2_payment_events (quote_id, study_id,
       provider_checkout_id, provider_event_id, event_kind, amount_cents,
-      currency, provider_observed_at)
+      currency, provider_observed_at, observation_origin)
     select id, current_study, 'cs_test_gate5_earnings_' || n,
       'fictional:paid:gate5-earnings:' || n, 'paid', total_cents,
-      'usd', clock_timestamp() from public.gate2_quote_snapshots
+      'usd', clock_timestamp(), 'fictional' from public.gate2_quote_snapshots
     where gate2_quote_snapshots.study_id = current_study;
     insert into public.invites (id, study_id, respondent_id, state,
       reward_cents, expires_at)
@@ -179,6 +183,8 @@ $fixture$;`;
         expect(ownBody.deliveredCents).toBe(100);
         expect(ownBody.sessions.map(({ payoutStatus }) => payoutStatus))
           .toEqual(["awaiting_reservation", "pending", "ordered", "delivered"]);
+        expect((ownBody as typeof ownBody & { containsFictionalMoney: boolean })
+          .containsFictionalMoney).toBe(true);
 
         await other.page.goto(`/r/earnings?respondentId=${owner.id}`);
         await expect(other.page.getByText("No approved study rewards yet.")).toBeVisible();

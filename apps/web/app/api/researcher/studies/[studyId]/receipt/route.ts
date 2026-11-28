@@ -20,5 +20,13 @@ export async function GET(request: NextRequest,
     supplied_study_id: studyId,
   });
   if (error) return session.commit(failure(503));
-  return session.commit(data === null ? failure(404) : reply(200, data));
+  if (data === null) return session.commit(failure(404));
+  if (typeof data !== "object" || Array.isArray(data) ||
+    (data.simulationProvenance !== "fictional" &&
+      data.simulationProvenance !== "unverified") ||
+    (data.refund !== null && data.refund !== undefined &&
+      (typeof data.refund !== "object" || Array.isArray(data.refund) ||
+        data.refund.simulationProvenance !== data.simulationProvenance)))
+    return session.commit(failure(503));
+  return session.commit(reply(200, data));
 }
