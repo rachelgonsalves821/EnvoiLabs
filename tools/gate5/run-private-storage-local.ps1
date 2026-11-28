@@ -3,6 +3,7 @@ param(
   [string]$CombinedRepo,
   [string]$Gate1RunnerSha256,
   [string]$Gate1CheckSha256,
+  [string]$Gate1InputsSha256,
   [string]$Gate2SpecSha256
 )
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,8 @@ if (-not $combined.StartsWith($labs + [IO.Path]::DirectorySeparatorChar,
 $gate1 = Join-Path $labs 'EnvoiLabs-gate1-transcript-standalone-check'
 $gate1Runner = Join-Path $gate1 'run-private-storage.ps1'
 $gate1Check = Join-Path $gate1 'check-private-storage.mjs'
+$gate1Source = Join-Path $gate1 'browser-source'
+$gate1Db = Join-Path $gate1Source 'packages\db'
 $gate2Spec = Join-Path $combined 'apps\web\e2e\gate2-screening-storage.spec.ts'
 $combinedRunner = Join-Path $combined 'tools\gate5\run-report-local.ps1'
 foreach ($entry in @(
@@ -38,6 +41,51 @@ foreach ($entry in @(
   $actual = (Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash
   if ($actual -ne $entry.Expected) { throw "$($entry.Name) differs from its owner-approved SHA-256" }
   Write-Output "$($entry.Name) SHA-256: $actual"
+}
+if ($Gate1InputsSha256 -notmatch '^[0-9a-fA-F]{64}$') {
+  throw 'Gate 1 owner-approved source-input SHA-256 is missing'
+}
+# Gate 1's copied browser-source has no Git metadata. Pin every file its
+# standalone runner reads to make a result attributable to that source.
+$inputFiles = @(
+  @{ Path = (Join-Path $gate1Db 'seed.sql'); Key = 'browser-source/packages/db/seed.sql' },
+  @{ Path = (Join-Path $gate1Source 'apps\web\package.json'); Key = 'browser-source/apps/web/package.json' },
+  @{ Path = (Join-Path $gate1Source 'pnpm-lock.yaml'); Key = 'browser-source/pnpm-lock.yaml' },
+  @{ Path = (Join-Path $labs 'envoi-gate1-orphan-disposable\seed-fixture.sql'); Key = 'orphan/seed-fixture.sql' },
+  @{ Path = (Join-Path $labs 'envoi-gate1-orphan-disposable\supabase\config.toml'); Key = 'orphan/supabase/config.toml' }
+)
+foreach ($directory in @('migrations', 'templates')) {
+  $root = Join-Path $gate1Db $directory
+  if (-not (Test-Path -LiteralPath $root -PathType Container)) {
+    throw "Gate 1 $directory input directory is missing"
+  }
+  if (((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw "Gate 1 $directory input directory is linked"
+  }
+  $files = @(Get-ChildItem -LiteralPath $root -Recurse -File)
+  if ($files.Count -eq 0) { throw "Gate 1 $directory input directory is empty" }
+  foreach ($file in $files) {
+    if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      throw "Gate 1 $directory contains a linked input"
+    }
+    $relative = [IO.Path]::GetRelativePath($gate1Db, $file.FullName).Replace('\', '/')
+    $inputFiles += @{ Path = $file.FullName; Key = "browser-source/packages/db/$relative" }
+  }
+}
+$manifest = foreach ($entry in ($inputFiles | Sort-Object Key -CaseSensitive)) {
+  if (-not (Test-Path -LiteralPath $entry.Path -PathType Leaf)) {
+    throw "Gate 1 source input is missing: $($entry.Key)"
+  }
+  if (((Get-Item -LiteralPath $entry.Path).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw "Gate 1 source input is linked: $($entry.Key)"
+  }
+  "$($entry.Key)`t$((Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash.ToLowerInvariant())"
+}
+$manifestBytes = [Text.Encoding]::UTF8.GetBytes(($manifest -join "`n") + "`n")
+$actualInputs = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes))
+Write-Output "Gate 1 source inputs: $($inputFiles.Count) files; SHA-256: $actualInputs"
+if ($actualInputs -ne $Gate1InputsSha256) {
+  throw 'Gate 1 source migrations, templates, seed, config or package inputs changed'
 }
 if (-not (Test-Path -LiteralPath $combinedRunner -PathType Leaf) -or
     -not (Select-String -LiteralPath $combinedRunner -Pattern "gate2-screening-storage.spec.ts" -Quiet)) {
