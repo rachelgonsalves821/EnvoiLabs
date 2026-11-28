@@ -613,11 +613,13 @@ select is(public.write_gate3_analysis_attempt(
     'fixture-provider', 'fixture-model', 'fixture-reduce-v1',
     repeat('e', 64), 'success', 10, 10, 2, 1, 5), false,
     'no-dispatch attempt cannot later become a billable success');
+reset role;
 select ok(not has_table_privilege('service_role',
     'internal.gate3_analysis_attempts', 'SELECT')
     and not has_function_privilege('authenticated',
     'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)',
     'EXECUTE'), 'attempt rows have no direct service or client read');
+set local role service_role;
 select is(public.reserve_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000103', 'ai_analysis',
