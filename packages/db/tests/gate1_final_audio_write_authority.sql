@@ -173,7 +173,8 @@ select ok(not (select exists(select 1 from storage.objects
 -- Gate 1 separately exercises the real Storage HTTP path and byte readback.
 update internal.gate1_audio_write_tickets set used_at = clock_timestamp()
 where id = (select ticket_id from issued where label = 'fresh');
-alter table storage.objects disable trigger gate1_final_audio_write_fence;
+update internal.gate1_audio_write_cutover
+set enabled = false, enabled_at = null;
 insert into storage.objects(bucket_id, name, metadata, user_metadata)
 values ('gate1-interview-audio',
     'a9930000-0000-4000-8000-000000000001/' ||
@@ -182,7 +183,8 @@ values ('gate1-interview-audio',
     jsonb_build_object('gate1WriteTicket',
         (select ticket_id from issued where label = 'fresh'),
         'gate1Sha256', repeat('d', 64)));
-alter table storage.objects enable trigger gate1_final_audio_write_fence;
+update internal.gate1_audio_write_cutover
+set enabled = true, enabled_at = clock_timestamp();
 set local role authenticated;
 select ok(public.read_gate1_committed_audio_write(
     'a9930000-0000-4000-8000-000000000001',
