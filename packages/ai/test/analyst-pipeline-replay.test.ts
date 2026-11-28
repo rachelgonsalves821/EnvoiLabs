@@ -16,6 +16,8 @@ import { attestQualifiedPrivateAnalysisOutput } from
   "../src/private-analysis-attestation.js";
 import { runCurrentQualifiedAnalysisFromService,
   type RestrictedAnalysisService } from "../src/current-analysis-service-adapter.js";
+import { runRestrictedAnalystService,
+  type RestrictedAnalysisComposition } from "../src/restricted-analysis-composition.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -159,8 +161,22 @@ it("stores only a complete current-qualified private proposal and withholds stal
   };
   const serviceIdentity = { studyId, quoteId: frozen.quoteId,
     researcherAuthUserId: id(800), requestId: id(805) };
-  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
-    prompt, serviceIdentity)).toBe("stored");
+  const composedPorts = {
+    current: { readReviewedSnapshot: service.readReviewedSnapshot,
+      authorizeReviewedSnapshot: service.authorizeReviewedSnapshot,
+      beginPrivateAnalysisRequest: service.beginPrivateAnalysisRequest },
+    attempts: { readApprovedLedgerPolicy: service.readApprovedLedgerPolicy,
+      reserveAttempt: service.reserveAttempt,
+      closeWithoutDispatch: service.closeWithoutDispatch,
+      writeAttempt: service.writeAttempt, reconcileLate: service.reconcileLate },
+    validator: { qualifyText: service.qualifyText,
+      attestExact: service.attestExact },
+    privateWriter: { writePrivateProposal: service.writePrivateProposal,
+      quarantineLatePrivateProposal: service.quarantineLatePrivateProposal },
+  } satisfies RestrictedAnalysisComposition;
+  const runComposed = () => runRestrictedAnalystService(composedPorts,
+    { generate }, prompt, serviceIdentity);
+  expect(await runComposed()).toBe("stored");
   expect(serviceWrite).toHaveBeenCalledWith(expect.objectContaining({
     ...serviceIdentity, snapshot: frozen,
     outputReceiptId: id(720),
@@ -199,8 +215,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   vi.mocked(service.reserveAttempt).mockClear();
   vi.mocked(service.writeAttempt).mockClear();
   serviceWrite.mockResolvedValueOnce(false);
-  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
-    prompt, serviceIdentity)).toBe("withheld");
+  expect(await runComposed()).toBe("withheld");
   expect(serviceWrite).toHaveBeenCalledTimes(1);
   expect(generate).toHaveBeenCalledTimes(41);
   expect(service.reserveAttempt).toHaveBeenCalledTimes(41);
@@ -208,8 +223,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   generate.mockClear();
   serviceWrite.mockClear();
   vi.mocked(service.writeAttempt).mockResolvedValueOnce(false);
-  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
-    prompt, serviceIdentity)).toBe("withheld");
+  expect(await runComposed()).toBe("withheld");
   expect(generate).toHaveBeenCalledTimes(1);
   expect(serviceWrite).not.toHaveBeenCalled();
   generate.mockClear();
@@ -298,8 +312,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
       ? { ...source, policyDigest: "0".repeat(64) } : source) },
   ]) {
     serviceRaw = bad;
-    expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
-      prompt, serviceIdentity)).toBe("withheld");
+    expect(await runComposed()).toBe("withheld");
     expect(generate).not.toHaveBeenCalled();
     expect(serviceWrite).not.toHaveBeenCalled();
   }
@@ -308,8 +321,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
     serviceRaw = { ...frozen, consentRevision: id(807) };
     return id(720);
   });
-  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
-    prompt, serviceIdentity)).toBe("withheld");
+  expect(await runComposed()).toBe("withheld");
   expect(serviceWrite).not.toHaveBeenCalled();
   serviceRaw = frozen;
   generate.mockClear();

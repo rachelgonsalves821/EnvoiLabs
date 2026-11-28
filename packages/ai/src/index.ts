@@ -65,6 +65,7 @@ export * from "./reviewed-report-service-adapter.js";
 export * from "./qualified-analysis-reader.js";
 export * from "./private-analysis-attestation.js";
 export * from "./current-analysis-service-adapter.js";
+export * from "./restricted-analysis-composition.js";
 export * from "./private-analysis-erasure.js";
 export * from "./reviewed-next-study.js";
 export * from "./analyst-evidence-screen.js";
