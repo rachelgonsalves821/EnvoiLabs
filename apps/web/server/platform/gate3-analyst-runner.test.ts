@@ -131,6 +131,30 @@ it("withholds malformed or stale sources and withdrawn consent before provider u
   expect(withdrawn.generate).not.toHaveBeenCalled();
 });
 
+it.each(["sourceSetVersion", "consentRevision"] as const)(
+  "withholds a changed %s after a dispatched map and records its terminal receipt",
+  async (field) => {
+    const { frozen, generate, ports, run } = await fixture();
+    const firstGenerate = generate.getMockImplementation()!;
+    const provider = { generate: vi.fn(async (request: LLMRequest,
+      signal?: AbortSignal) => {
+      const result = await firstGenerate(request, signal);
+      if (provider.generate.mock.calls.length === 1)
+        ports.current.readReviewedSnapshot.mockResolvedValue({
+          ...frozen, [field]: id(99) });
+      return result;
+    }) };
+    const runner = createGate3AnalystRunner(ports, provider);
+    expect(await runner.runSaved(run)).toBe("withheld");
+    expect(provider.generate).toHaveBeenCalledTimes(1);
+    expect(ports.attempts.reserveAttempt).toHaveBeenCalledTimes(1);
+    expect(ports.attempts.writeAttempt).toHaveBeenCalledTimes(1);
+    expect(ports.attempts.writeAttempt.mock.calls[0]![0]).toMatchObject({
+      requestId: identity.requestId, outcome: "success" });
+    expect(ports.attempts.reconcileLate).not.toHaveBeenCalled();
+    expect(ports.privateWriter.writePrivateProposal).not.toHaveBeenCalled();
+  });
+
 it("withholds failed terminal receipts or locked private writes", async () => {
   const terminal = await fixture();
   terminal.ports.attempts.writeAttempt.mockResolvedValueOnce(false);
