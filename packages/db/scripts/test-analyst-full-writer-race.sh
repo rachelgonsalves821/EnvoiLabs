@@ -29,7 +29,7 @@ trap cleanup EXIT
 awk '/^savepoint stale_analysis_guide;/{exit} {print}' \
   "$db_dir/tests/gate3_analyst_authority.sql" >"$work/setup.sql"
 cat >>"$work/setup.sql" <<'SQL'
-create table internal.gate3_analyst_race_fixture as
+create table public.gate3_analyst_race_fixture as
 select 'a9900000-0000-4000-8000-000000000001'::uuid as study_id,
   (select id from analyst_quote) as quote_id,
   '90200000-0000-4000-8000-000000000001'::uuid as researcher_id,
@@ -39,6 +39,7 @@ select 'a9900000-0000-4000-8000-000000000001'::uuid as study_id,
   (select draft_text from analyst_private_payload) as draft_text,
   (select screened_text from analyst_private_payload) as screened_text,
   (select id from analyst_output_receipt) as output_receipt_id;
+grant select on public.gate3_analyst_race_fixture to service_role;
 commit;
 truncate table pii.gate3_private_analysis_proposals,
   internal.gate3_analysis_requests;
@@ -50,7 +51,7 @@ psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/setup.sql" \
 fresh="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
   select public.read_gate3_analyst_snapshot(study_id, quote_id,
     researcher_id, 'fixture-model', 'fixture-prompt-v1', repeat('d',64))
-    = snapshot from internal.gate3_analyst_race_fixture;")"
+    = snapshot from public.gate3_analyst_race_fixture;")"
 if [[ $fresh != t ]]; then
   printf 'Committed analyst race fixture is not current.\n' >&2; exit 1
 fi
@@ -64,7 +65,7 @@ select public.write_gate3_private_analysis_proposal(study_id, quote_id,
   snapshot, binding_key, binding_digest, draft_text::jsonb,
   screened_text::jsonb, draft_text, screened_text,
   output_receipt_id, '$request_id')
-from internal.gate3_analyst_race_fixture;
+from public.gate3_analyst_race_fixture;
 SQL
 }
 
@@ -78,7 +79,7 @@ lease() {
   select '$1', study_id, quote_id, researcher_id,
     (snapshot ->> 'reviewerReceiptId')::uuid, binding_digest,
     clock_timestamp(), clock_timestamp() + interval '2500 milliseconds'
-  from internal.gate3_analyst_race_fixture;" >"$work/lease.out"
+  from public.gate3_analyst_race_fixture;" >"$work/lease.out"
 }
 wait_past_deadline() {
   psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
