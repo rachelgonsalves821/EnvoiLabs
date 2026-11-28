@@ -2264,10 +2264,10 @@ export type Database = {
       }
       read_gate3_analysis_attempt_policy: {
         Args: {
+          supplied_binding_digest: string
           supplied_map_prompt_digest: string
           supplied_map_prompt_version: string
           supplied_model: string
-          supplied_provider: string
           supplied_reduce_prompt_digest: string
           supplied_reduce_prompt_version: string
           supplied_request_id: string

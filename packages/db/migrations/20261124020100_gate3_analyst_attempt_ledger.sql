@@ -82,23 +82,38 @@ revoke all on function internal.gate3_attempt_policy_current(
     uuid,text,text,text,text) from public,anon,authenticated,service_role;
 
 create function public.read_gate3_analysis_attempt_policy(
-    supplied_request_id uuid, supplied_provider text, supplied_model text,
+    supplied_request_id uuid, supplied_model text,
     supplied_map_prompt_version text, supplied_map_prompt_digest text,
-    supplied_reduce_prompt_version text, supplied_reduce_prompt_digest text
+    supplied_reduce_prompt_version text, supplied_reduce_prompt_digest text,
+    supplied_binding_digest text
 ) returns jsonb language plpgsql security definer set search_path = '' as $$
-declare map_timeout integer; reduce_timeout integer;
+declare map_timeout integer; reduce_timeout integer; approved_provider text;
 begin
     if supplied_map_prompt_version = supplied_reduce_prompt_version then
         return null;
     end if;
+    if not exists (select 1 from internal.gate3_analysis_requests
+        where request_id = supplied_request_id
+            and binding_digest = supplied_binding_digest)
+    then return null; end if;
+    select min(ledger_provider) into approved_provider
+    from internal.gate3_analysis_model_policies
+    where provider_model = supplied_model
+        and prompt_version = supplied_map_prompt_version
+        and prompt_digest = supplied_map_prompt_digest
+        and ledger_provider is not null
+        and ledger_per_call_timeout_ms is not null
+        and approved_at <= clock_timestamp() and revoked_at is null
+    having count(distinct ledger_provider) = 1;
+    if approved_provider is null then return null; end if;
     map_timeout := internal.gate3_attempt_policy_current(supplied_request_id,
-        supplied_provider, supplied_model, supplied_map_prompt_version,
+        approved_provider, supplied_model, supplied_map_prompt_version,
         supplied_map_prompt_digest);
     reduce_timeout := internal.gate3_attempt_policy_current(supplied_request_id,
-        supplied_provider, supplied_model, supplied_reduce_prompt_version,
+        approved_provider, supplied_model, supplied_reduce_prompt_version,
         supplied_reduce_prompt_digest);
     if map_timeout is null or reduce_timeout is null then return null; end if;
-    return jsonb_build_object('provider', supplied_provider, 'model',
+    return jsonb_build_object('provider', approved_provider, 'model',
         supplied_model, 'perCallTimeoutMs', least(map_timeout, reduce_timeout));
 end;
 $$;
@@ -194,13 +209,13 @@ begin
         return prior.outcome = supplied_outcome
             and prior.elapsed_ms = supplied_elapsed_ms
             and (supplied_provider_latency_ms is null or
-                prior.provider_latency_ms = supplied_provider_latency_ms)
+                prior.provider_latency_ms is not distinct from supplied_provider_latency_ms)
             and (supplied_input_tokens is null or
-                prior.input_tokens = supplied_input_tokens)
+                prior.input_tokens is not distinct from supplied_input_tokens)
             and (supplied_output_tokens is null or
-                prior.output_tokens = supplied_output_tokens)
+                prior.output_tokens is not distinct from supplied_output_tokens)
             and (supplied_cost_micros is null or
-                prior.cost_micros = supplied_cost_micros);
+                prior.cost_micros is not distinct from supplied_cost_micros);
     end if;
     update internal.gate3_analysis_attempts set outcome = supplied_outcome,
         elapsed_ms = supplied_elapsed_ms,
