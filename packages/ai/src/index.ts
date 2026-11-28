@@ -48,6 +48,7 @@ export * from "./probe-integration.js";
 export * from "./probe-opportunity-coverage.js";
 export * from "./probe-timing-acceptance.js";
 export * from "./ai-call-observability.js";
+export * from "./analyst-attempt-ledger.js";
 export * from "./report-evidence.js";
 export * from "./reviewed-report-bridge.js";
 export * from "./report-reader.js";
