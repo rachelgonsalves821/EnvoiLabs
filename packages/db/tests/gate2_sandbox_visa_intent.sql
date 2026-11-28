@@ -122,6 +122,42 @@ select ok(not public.record_gate2_sandbox_visa_observation(
 select ok(public.claim_gate2_payout_issuer(
     (select (value ->> 'id')::uuid from intent), 'test_provider'),
     'frozen sandbox Visa intent receives TEST issuer claim before observation');
+select ok(public.claim_gate2_sandbox_payout_create(
+    (select (value ->> 'id')::uuid from intent)),
+    'one TEST provider create claim exists before retry');
+create temporary table retry_lease (value jsonb not null);
+insert into retry_lease select public.claim_gate2_test_payout_retry();
+select is((select value -> 'reservation' ->> 'id' from retry_lease),
+    (select value ->> 'id' from intent),
+    'retry lease returns the original frozen payout');
+select is((select value -> 'reservation' ->> 'state' from retry_lease),
+    'pending', 'provider outage remains pending');
+select is(public.claim_gate2_test_payout_retry(), null::jsonb,
+    'another worker cannot claim an active lease');
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent), gen_random_uuid(),
+    'delivered'), 'a wrong lease cannot claim delivery');
+select ok(public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'unavailable'),
+    'provider outage releases lease without a payout observation');
+select is((select state from public.payouts where id =
+    (select (value ->> 'id')::uuid from intent)), 'pending',
+    'retry outcome alone cannot falsely deliver a payout');
+select is(public.claim_gate2_test_payout_retry(), null::jsonb,
+    'backoff prevents immediate busy retry');
+reset role;
+update internal.gate2_payout_retry_leases set retry_after =
+    clock_timestamp() - interval '1 second'
+where payout_id = (select (value ->> 'id')::uuid from intent);
+set local role service_role;
+select ok((public.claim_gate2_test_payout_retry() ->> 'leaseId')::uuid
+    is distinct from (select (value ->> 'leaseId')::uuid from retry_lease),
+    'expired backoff claims a new lease for the same payout');
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'delivered'),
+    'stale worker cannot finish after the new claim');
 select ok(public.record_gate2_sandbox_visa_observation(
     (select (value ->> 'id')::uuid from intent),
     (select (value ->> 'id')::uuid from intent), 'sandbox_visa',

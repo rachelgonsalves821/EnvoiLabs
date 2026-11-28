@@ -1888,6 +1888,7 @@ export type Database = {
         Args: { supplied_audio_id?: string }
         Returns: Json
       }
+      claim_gate2_test_payout_retry: { Args: never; Returns: Json }
       close_gate3_analysis_attempt_without_dispatch: {
         Args: { supplied_attempt_id: string; supplied_request_id: string }
         Returns: boolean
@@ -2050,6 +2051,14 @@ export type Database = {
           supplied_audio_object_id: string
           supplied_lease_id: string
           supplied_storage_path: string
+        }
+        Returns: boolean
+      }
+      finish_gate2_test_payout_retry: {
+        Args: {
+          supplied_lease_id: string
+          supplied_outcome: string
+          supplied_payout_id: string
         }
         Returns: boolean
       }
