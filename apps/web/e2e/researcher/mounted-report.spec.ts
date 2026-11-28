@@ -169,6 +169,28 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await page.evaluate(() => { document.body.style.zoom = "1"; });
       await action.focus();
       await expect(action).toBeFocused();
+      if (scenario === "withdrawal") {
+        // One-shot browser failure after a fresh qualified export read. Keep the
+        // installed route/fixture and restore the browser API before normal CSV.
+        await page.evaluate(() => {
+          const original = URL.createObjectURL;
+          URL.createObjectURL = () => {
+            URL.createObjectURL = original;
+            throw new Error("Fictional local download failure");
+          };
+        });
+        const failedRead = page.waitForResponse((item) => item.url().endsWith(reportPath));
+        await page.keyboard.press("Enter");
+        expect((await failedRead).status()).toBe(200);
+        const error = panel.getByText("The download failed. Try again.");
+        await expect(error).toBeVisible();
+        await expect(error).toHaveAttribute("role", "status");
+        await expect(action).toBeFocused();
+        expect(downloads).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth))
+          .toBeLessThanOrEqual(360);
+        expect(await seriousAxeViolations(page)).toEqual([]);
+      }
       const firstRead = page.waitForResponse((item) => item.url().endsWith(reportPath));
       const firstDownload = page.waitForEvent("download");
       await action.click();
