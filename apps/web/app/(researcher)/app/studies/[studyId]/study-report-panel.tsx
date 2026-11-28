@@ -36,9 +36,11 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
   const [view, setView] = useState(() => ({ controller, state: controller.getState() }));
   const state: State = view.controller === controller
     ? view.state : { kind: "loading", canExport: false };
-  const [notice, setNotice] = useState(() => ({ controller, visible: false }));
-  const exportNotice = notice.controller === controller && notice.visible;
-  const setExportNotice = (visible: boolean) => setNotice({ controller, visible });
+  const [notice, setNotice] = useState(() => ({ controller,
+    kind: "none" as "none" | "changed" | "failed" }));
+  const exportNotice = notice.controller === controller ? notice.kind : "none";
+  const setExportNotice = (kind: "none" | "changed" | "failed") =>
+    setNotice({ controller, kind });
   const headingId = useId();
 
   useEffect(() => {
@@ -46,22 +48,26 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
       if (currentController.current === controller) setView({ controller, state: next });
     });
     void controller.refresh();
-    const refresh = () => { if (!document.hidden) { setExportNotice(false); void controller.refresh(); } };
+    const refresh = () => { if (!document.hidden) { setExportNotice("none"); void controller.refresh(); } };
     document.addEventListener("visibilitychange", refresh);
     return () => { unsubscribe(); document.removeEventListener("visibilitychange", refresh); };
   }, [controller]);
 
   async function download() {
-    setExportNotice(false);
-    const payload = await controller.requestExport();
-    if (currentController.current !== controller) return;
-    if (!payload) {
-      // The withheld state already explains a revoked report. A newer ready
-      // version needs review before its first download.
-      if (controller.getState().kind === "ready") setExportNotice(true);
-      return;
+    setExportNotice("none");
+    try {
+      const payload = await controller.requestExport();
+      if (currentController.current !== controller) return;
+      if (!payload) {
+        // The withheld state already explains a revoked report. A newer ready
+        // version needs review before its first download.
+        if (controller.getState().kind === "ready") setExportNotice("changed");
+        return;
+      }
+      save(payload);
+    } catch {
+      if (currentController.current === controller) setExportNotice("failed");
     }
-    save(payload);
   }
 
   return (
@@ -103,7 +109,7 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
       <button type="button" aria-disabled={state.kind === "loading"
         || (state.kind === "ready" && !state.canExport)} onClick={() => {
           if (state.kind === "withheld") {
-            setExportNotice(false);
+            setExportNotice("none");
             void controller.refresh();
           } else if (state.kind === "ready" && state.canExport) void download();
         }}>
@@ -111,8 +117,10 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
           : state.kind === "ready" && state.canExport
             ? "Download themes and quotes CSV" : "Checking report…"}
       </button>
-      {exportNotice && state.kind === "ready" &&
+      {exportNotice === "changed" && state.kind === "ready" &&
         <p role="status">The report changed. Review the current version before downloading.</p>}
+      {exportNotice === "failed" && state.kind === "ready" &&
+        <p role="status">The download failed. Try again.</p>}
     </section>
   );
 }
