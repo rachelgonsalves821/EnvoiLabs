@@ -24,6 +24,7 @@ async function fixture(generate: (request: LLMRequest,
     return true;
   });
   const reserveAttempt = vi.fn(async () => true);
+  const closeWithoutDispatch = vi.fn(async () => true);
   const reconcileLate = vi.fn(async (value: { attemptId: string;
     costMicros: number | null }) => {
     if (!rows.has(value.attemptId)) return false;
@@ -35,9 +36,10 @@ async function fixture(generate: (request: LLMRequest,
   { provider: "offline-provider", model: "offline-model-v1",
     promptVersion: "reduce-v1", promptDigest: await analystTextDigest("Reduce only") }];
   const ledger = createAnalystAttemptLedger({ generate }, {
-    reserveAttempt, writeAttempt, reconcileLate }, { requestId: id(1), prompts,
+    reserveAttempt, closeWithoutDispatch, writeAttempt, reconcileLate }, { requestId: id(1), prompts,
     nextAttemptId: (ordinal) => id(ordinal + 1), perCallTimeoutMs: 20 })!;
-  return { ledger, rows, billed, reserveAttempt, writeAttempt, reconcileLate };
+  return { ledger, rows, billed, reserveAttempt, closeWithoutDispatch,
+    writeAttempt, reconcileLate };
 }
 
 describe("content-free analyst attempt ledger", () => {
@@ -116,6 +118,7 @@ describe("content-free analyst attempt ledger", () => {
     await ledger.provider.generate(request);
     const repeated = createAnalystAttemptLedger({ generate }, {
       reserveAttempt: async () => true,
+      closeWithoutDispatch: async () => true,
       writeAttempt: async () => true, reconcileLate: async () => true,
     }, { requestId: id(1), prompts: [{ provider: "offline", model: "offline-model-v1",
       promptVersion: "map-v1", promptDigest: await analystTextDigest(system) },
@@ -140,6 +143,39 @@ describe("content-free analyst attempt ledger", () => {
     expect(reserveAttempt).not.toHaveBeenCalled();
   });
 
+  it("closes a reserved attempt when cancellation wins before transport", async () => {
+    const generate = vi.fn(async () => response);
+    const { ledger, rows, reserveAttempt, closeWithoutDispatch,
+      writeAttempt } = await fixture(generate);
+    const controller = new AbortController();
+    reserveAttempt.mockImplementationOnce(async () => {
+      controller.abort();
+      return true;
+    });
+    await expect(ledger.provider.generate(request, controller.signal))
+      .rejects.toThrow("Analyst attempt cancelled before dispatch");
+    expect(closeWithoutDispatch).toHaveBeenCalledExactlyOnceWith({
+      requestId: id(1), attemptId: id(2) });
+    expect(generate).not.toHaveBeenCalled();
+    expect(writeAttempt).not.toHaveBeenCalled();
+    expect(rows.size).toBe(0);
+    expect(await ledger.flush()).toBe(true);
+  });
+
+  it("fails the ledger when a cancelled reservation cannot be closed", async () => {
+    const generate = vi.fn(async () => response);
+    const { ledger, reserveAttempt, closeWithoutDispatch } = await fixture(generate);
+    const controller = new AbortController();
+    reserveAttempt.mockImplementationOnce(async () => {
+      controller.abort();
+      return true;
+    });
+    closeWithoutDispatch.mockResolvedValueOnce(false);
+    await expect(ledger.provider.generate(request, controller.signal)).rejects.toThrow();
+    expect(await ledger.flush()).toBe(false);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("fails closed when the restricted write fails", async () => {
     const generate = vi.fn(async () => response);
     const prompts = [{ provider: "offline", model: "offline-model-v1",
@@ -148,6 +184,7 @@ describe("content-free analyst attempt ledger", () => {
       promptVersion: "reduce-v1", promptDigest: await analystTextDigest("Reduce only") }];
     const ledger = createAnalystAttemptLedger({ generate }, {
       reserveAttempt: async () => true,
+      closeWithoutDispatch: async () => true,
       writeAttempt: async () => false, reconcileLate: async () => true,
     }, { requestId: id(1), prompts, nextAttemptId: () => id(2),
       perCallTimeoutMs: 20 })!;

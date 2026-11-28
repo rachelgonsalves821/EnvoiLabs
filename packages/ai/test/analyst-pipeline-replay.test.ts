@@ -149,6 +149,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
     readApprovedLedgerPolicy: vi.fn(async () => ({ provider: "offline-provider",
       model: prompt.providerModel, perCallTimeoutMs: 4_000 })),
     reserveAttempt: vi.fn(async () => true),
+    closeWithoutDispatch: vi.fn(async () => true),
     writeAttempt: vi.fn(async (row) => { attemptRows.push(row); return true; }),
     reconcileLate: vi.fn(async () => true),
     qualifyText: vi.fn(async () => true),

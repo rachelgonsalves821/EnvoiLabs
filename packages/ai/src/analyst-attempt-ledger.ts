@@ -21,6 +21,9 @@ export interface AnalystAttemptLedgerPort {
   reserveAttempt(input: { readonly requestId: string;
     readonly attemptId: string; readonly purpose: "ai_analysis" } &
     ApprovedAnalystPromptTuple): Promise<boolean>;
+  /** Close a saved reservation if the run aborts before provider dispatch. */
+  closeWithoutDispatch(input: { readonly requestId: string;
+    readonly attemptId: string }): Promise<boolean>;
   /** Gate 2 must insert idempotently and reject changed bytes for the same ID. */
   writeAttempt(row: AnalystAttemptRow): Promise<boolean>;
   /** Replace the same attempt's unknown billed usage, never insert a call. */
@@ -86,7 +89,13 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
         purpose: "ai_analysis", ...tuple }) !== true)
         throw new Error("Analyst attempt ledger unavailable");
     } catch { throw new Error("Analyst attempt ledger unavailable"); }
-    signal?.throwIfAborted();
+    if (signal?.aborted) {
+      try {
+        if (await port.closeWithoutDispatch({ requestId: input.requestId,
+          attemptId }) !== true) failed = true;
+      } catch { failed = true; }
+      throw new Error("Analyst attempt cancelled before dispatch");
+    }
     const observed = observeAiCalls(provider, (receipt) => {
       const row: AnalystAttemptRow = Object.freeze({ ...receipt,
         requestId: input.requestId, provider: tuple.provider, model: tuple.model,
