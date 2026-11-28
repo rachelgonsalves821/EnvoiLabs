@@ -587,6 +587,10 @@ select is(public.reconcile_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 91), true,
     'same late bill is idempotent');
+select is(public.close_gate3_analysis_attempt_without_dispatch(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101'), false,
+    'terminal provider attempt cannot later become no-dispatch');
 select is(public.write_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
@@ -630,7 +634,9 @@ select ok(not has_table_privilege('service_role',
     'internal.gate3_analysis_attempts', 'SELECT')
     and not has_function_privilege('authenticated',
     'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)',
-    'EXECUTE'), 'attempt rows have no direct service or client read');
+    'EXECUTE') and not has_function_privilege('authenticated',
+    'public.read_gate3_analysis_attempt_summary(uuid)', 'EXECUTE'),
+    'attempt rows and numeric summary have no direct client read');
 set local role service_role;
 select is(public.reserve_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
@@ -654,6 +660,14 @@ select is((select effective_outcome
     'unknown_dispatch',
     'abandoned reservation becomes dispatch-unknown without a worker');
 set local role service_role;
+select is(public.read_gate3_analysis_attempt_summary(
+    'a9990000-0000-4000-8000-000000000005')
+    ->> 'unknownDispatchCount', '1',
+    'restricted numeric summary counts abandoned attempts');
+select is(public.read_gate3_analysis_attempt_summary(
+    'a9990000-0000-4000-8000-000000000005')
+    ->> 'totalCostMicros', null::text,
+    'unknown provider cost is not misreported as zero');
 select is(public.write_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000106', 'ai_analysis',
