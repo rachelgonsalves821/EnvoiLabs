@@ -12,6 +12,7 @@ import { createGate2PaidStudyDatabase } from "../server/platform/gate2-paid-stud
 import { issueGate2SandboxVisaBatch } from "../server/platform/gate2-visa-batch-issue";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
+import { localFictionalIssuerClient } from "./support/local-fictional-issuer";
 
 const core = [
   "What made you look for a meal?", "What did you compare?",
@@ -783,9 +784,22 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           throw new Error(`Unexpected synthetic provider URL: ${url}`);
         };
         const batchRequestId = randomUUID();
+        const integrated115 = process.env.ENVOI_GATE5_INTEGRATED115 === "1";
+        const fictionalIssuerClient = integrated115 ? localFictionalIssuerClient() : undefined;
         const batchInput = { client: typedDb, apiKey: "TEST_browser_fixture",
           respondentId: first.respondent_id, requestId: batchRequestId,
-          annualCapCents: 200_000, fictionalProvider: true, request };
+          annualCapCents: 200_000, fictionalProvider: true, request,
+          ...(fictionalIssuerClient ? { fictionalIssuerClient } : {}) };
+        if (integrated115) {
+          // The generic service credential cannot mint a fictional issuer origin.
+          // The separate local role is exercised only after reservation exists.
+          expect(fictionalIssuerClient).not.toBe(typedDb);
+          const disabledRoute = await page.request.post("/api/internal/gate5/visa-test", {
+            data: { respondentId: first.respondent_id, requestId: batchRequestId },
+          });
+          expect(disabledRoute.status()).toBe(404);
+          expect(orderPosts).toBe(0);
+        }
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
         expect(orderPosts).toBe(1);
         const pendingPayout = await db.from("payouts")
@@ -794,6 +808,24 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         expect(pendingPayout.error).toBeNull();
         if (!pendingPayout.data) throw new Error("Pending fictional payout missing");
         expect(pendingPayout.data.tremendous_order_id).toBeNull();
+        if (integrated115) {
+          const ordinaryClaim = await db.rpc("claim_gate2_payout_issuer", {
+            supplied_payout_id: pendingPayout.data.id, supplied_origin: "fictional",
+          });
+          expect(ordinaryClaim.data).not.toBe(true);
+          const ordinaryObservation = await db.rpc(
+            "record_gate2_fictional_sandbox_visa_observation", {
+              requested_payout_id: pendingPayout.data.id,
+              requested_recipient_id: pendingPayout.data.id,
+              requested_product_id: "sandbox_visa",
+              requested_event_id: "invented-denied-event",
+              requested_order_id: "invented-denied-order",
+              requested_kind: "EXECUTED",
+              requested_amount_cents: 1500,
+              requested_observed_at: new Date().toISOString(),
+            });
+          expect(ordinaryObservation.data).not.toBe(true);
+        }
         const beforeObservation = await db.from("gate2_payout_events")
           .select("id").eq("payout_id", pendingPayout.data.id);
         expect(beforeObservation.error).toBeNull();
@@ -897,7 +929,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               await referee.goto("/r/signup");
               await referee.getByLabel("Email address").fill(email);
               await referee.getByRole("checkbox", { name: /18 or older/ }).check();
+              const startResponse = referee.waitForResponse((response) =>
+                response.url().endsWith("/api/respondent/auth/start") &&
+                response.request().method() === "POST");
               await referee.getByRole("button", { name: "Email me a sign-in link" }).click();
+              expect((await startResponse).status(),
+                `Disposable referral signup ${index + 1} must issue a local sign-in link`)
+                .toBe(200);
               await expect.poll(async () => (await refereeContext.cookies(origin +
                 "/api/respondent/auth/callback"))
                 .some(({ name }) => name === "envoi-respondent-age")).toBe(true);

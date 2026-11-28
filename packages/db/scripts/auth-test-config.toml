@@ -30,6 +30,11 @@ enable_signup = true
 enable_confirmations = false
 max_frequency = "1s"
 
+# The fictional marketplace browser signs in more than ten disposable users.
+# This only applies to the runner's fresh loopback Auth project and Inbucket.
+[auth.rate_limit]
+email_sent = 100
+
 [auth.email.template.magic_link]
 subject = "Your Envoi Labs sign-in link"
 content_path = "./supabase/templates/magic-link.html"
