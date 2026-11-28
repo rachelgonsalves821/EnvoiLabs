@@ -31,6 +31,7 @@ bash "$db_dir/scripts/test-analyst-deadline-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-payout-retry-lease.sh" "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
