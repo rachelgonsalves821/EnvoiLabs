@@ -128,6 +128,30 @@ select ok(not internal.gate3_summary_evidence_sides_disjoint(
             '{"extraDirectCallerField":"different"}'::jsonb))
         from expected_report_summary)),
     'an extra caller field cannot disguise the same exact source');
+-- Two separately identified stored rows can refer to one identical span.
+-- The ordinary combined quote-list check passes; the side guard must deny.
+insert into public.evidence_quotes (id, finding_id, transcript_id, study_id,
+    start_char, end_char, text, source_version)
+select 'a9700000-0000-4000-8000-000000000089', finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version
+from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000008';
+select ok(internal.gate3_report_quotes_match(
+    'a9700000-0000-4000-8000-000000000006',
+    (select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+        from expected_report_quotes)),
+    'combined quote membership alone accepts two stored identical spans');
+select ok(not internal.gate3_summary_matches_findings(
+    'a9700000-0000-4000-8000-000000000006',
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        payload #> '{themes,0,supportingQuotes}')
+        from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+        from expected_report_quotes)),
+    'publisher correspondence denies opposing sides despite two stored rows');
+delete from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000089';
 create temp table expected_reviews as
 select jsonb_build_array(jsonb_build_object(
     'proposalId', 'a9700000-0000-4000-8000-000000000021',
