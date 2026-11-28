@@ -2,6 +2,10 @@
 set -euo pipefail
 test_dir=${1:?Provide the disposable Supabase workdir}
 mutation=${2:-consent}
+ordering=${3:-publisher_first}
+if [[ $ordering != publisher_first && $ordering != mutator_first ]]; then
+  printf 'Unknown report race ordering: %s\n' "$ordering" >&2; exit 2
+fi
 case "$mutation" in
   consent)
     mutation_sql="insert into public.consents(respondent_id,purpose,granted,text_version)
@@ -95,6 +99,52 @@ for each row execute function internal.gate3_race_pause_publication();
 SQL
 psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/pause.sql" \
   >"$work/pause.out"
+if [[ $ordering == mutator_first ]]; then
+  PGAPPNAME=envoi_gate3_mutate_b psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+    "begin; $mutation_sql; select pg_sleep(2); commit;" \
+    >"$work/withdraw.out" 2>"$work/withdraw.err" & withdraw_pid=$!
+  sleeping=0
+  for _ in $(seq 1 100); do
+    observed="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+      "select count(*) from pg_stat_activity where application_name =
+        'envoi_gate3_mutate_b' and wait_event = 'PgSleep'")"
+    if [[ $observed == 1 ]]; then sleeping=1; break; fi
+    if ! kill -0 "$withdraw_pid" 2>/dev/null; then break; fi
+    sleep 0.05
+  done
+  if [[ $sleeping != 1 ]]; then
+    printf 'Mutator did not hold its source lock before publisher start.\n' >&2
+    cat "$work/withdraw.err" >&2; exit 1
+  fi
+  PGAPPNAME=envoi_gate3_publish_a psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+    "set role service_role; select public.publish_gate3_reviewed_report(
+      report_id, summary, claims, quotes, repeat('a',64), repeat('b',64),
+      reviews, positions) from internal.gate3_race_payload" \
+    >"$work/publisher.out" 2>"$work/publisher.err" & publisher_pid=$!
+  blocked=0
+  for _ in $(seq 1 100); do
+    observed="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+      "select count(*) from pg_stat_activity where application_name =
+        'envoi_gate3_publish_a' and wait_event_type = 'Lock'")"
+    if [[ $observed == 1 ]]; then blocked=1; break; fi
+    if ! kill -0 "$publisher_pid" 2>/dev/null; then break; fi
+    sleep 0.05
+  done
+  if [[ $blocked != 1 ]]; then
+    printf 'Publisher did not wait behind %s mutation.\n' "$mutation" >&2
+    cat "$work/publisher.err" >&2; exit 1
+  fi
+  if ! wait "$withdraw_pid"; then cat "$work/withdraw.err" >&2; exit 1; fi
+  withdraw_pid=''
+  if ! wait "$publisher_pid"; then cat "$work/publisher.err" >&2; exit 1; fi
+  publisher_pid=''
+  if [[ $(tail -n 1 "$work/publisher.out") != f ]]; then
+    printf 'Publisher accepted stale %s after mutator committed.\n' "$mutation" >&2
+    exit 1
+  fi
+  printf 'Observed publisher waiting behind committed %s mutation; stale publication denied.\n' "$mutation"
+  exit 0
+fi
 PGAPPNAME=envoi_gate3_publish_a psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "set role service_role; select public.publish_gate3_reviewed_report(
     report_id, summary, claims, quotes, repeat('a',64), repeat('b',64),
