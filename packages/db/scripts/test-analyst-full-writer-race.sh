@@ -121,6 +121,10 @@ if wait "$writer_pid"; then
   printf 'Expired full-writer transaction committed.\n' >&2; exit 1
 fi
 writer_pid=''
+if ! grep -Eiq 'transaction timeout|transaction_timeout' "$work/writer.err"; then
+  printf 'Full writer failed for a cause other than transaction timeout.\n' >&2
+  cat "$work/writer.err" >&2; exit 1
+fi
 after="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
   select count(*) from pii.gate3_private_analysis_proposals;")"
 if [[ $after != 0 ]]; then
@@ -166,12 +170,26 @@ if [[ $observed != 1 ]]; then
   printf 'Full analyst writer was not observed waiting on study lock.\n' >&2
   cat "$work/blocked.err" >&2; exit 1
 fi
+before_expiry="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
+  select clock_timestamp() < deadline_at
+  from internal.gate3_analysis_requests where request_id = '$request_b';")"
+if [[ $before_expiry != t ]]; then
+  printf 'Full analyst writer entered the lock wait after expiry.\n' >&2
+  exit 1
+fi
 wait_past_deadline "$request_b"
 touch "$work/release-holder"
 if ! wait "$holder_pid"; then cat "$work/holder.err" >&2; exit 1; fi
 holder_pid=''
-wait "$writer_pid" 2>/dev/null || true
+if ! wait "$writer_pid"; then
+  printf 'Lock-delayed full writer failed instead of returning false.\n' >&2
+  cat "$work/blocked.err" >&2; exit 1
+fi
 writer_pid=''
+if [[ $(tail -n 1 "$work/blocked.out") != f ]]; then
+  printf 'Lock-delayed full writer did not return false.\n' >&2
+  cat "$work/blocked.out" >&2; exit 1
+fi
 after="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
   select count(*) from pii.gate3_private_analysis_proposals;")"
 if [[ $after != 0 ]]; then
