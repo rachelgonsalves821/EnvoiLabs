@@ -10,7 +10,8 @@ values ('a9a10000-0000-4000-8000-000000000001',
 insert into public.invites(id,study_id,respondent_id,state,reward_cents,expires_at)
 select format('a9a20000-0000-4000-8000-%s', lpad(n::text,12,'0'))::uuid,
     '90600000-0000-4000-8000-000000000001',
-    '90500000-0000-4000-8000-000000000001', 'accepted', 100,
+    format('90500000-0000-4000-8000-%s', lpad(n::text,12,'0'))::uuid,
+    'accepted', 100,
     clock_timestamp() + interval '1 day'
 from generate_series(1,2) n;
 insert into public.sessions(id,invite_id,study_id,state)
