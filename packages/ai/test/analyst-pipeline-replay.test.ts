@@ -140,14 +140,21 @@ it("stores only a complete current-qualified private proposal and withholds stal
   const normalGenerate = generate.getMockImplementation()!;
   let serviceRaw: unknown = JSON.parse(JSON.stringify(frozen));
   const serviceWrite = vi.fn(async () => true);
+  const attemptRows: unknown[] = [];
   const service: RestrictedAnalysisService = {
     readReviewedSnapshot: vi.fn(async () => serviceRaw),
     authorizeReviewedSnapshot: vi.fn(async () => true),
     beginPrivateAnalysisRequest: vi.fn(async () =>
       new Date(Date.now() + 41_000).toISOString()),
+    readApprovedLedgerPolicy: vi.fn(async () => ({ provider: "offline-provider",
+      model: prompt.providerModel, perCallTimeoutMs: 4_000 })),
+    reserveAttempt: vi.fn(async () => true),
+    writeAttempt: vi.fn(async (row) => { attemptRows.push(row); return true; }),
+    reconcileLate: vi.fn(async () => true),
     qualifyText: vi.fn(async () => true),
     attestExact: vi.fn(async () => id(720)),
     writePrivateProposal: serviceWrite,
+    quarantineLatePrivateProposal: vi.fn(async () => true),
   };
   const serviceIdentity = { studyId, quoteId: frozen.quoteId,
     researcherAuthUserId: id(800), requestId: id(805) };
@@ -168,18 +175,67 @@ it("stores only a complete current-qualified private proposal and withholds stal
       bindingKey: await qualifiedAnalysisBindingKey(frozen, studyId),
       bindingDigest: await analystTextDigest(
         (await qualifiedAnalysisBindingKey(frozen, studyId))!) }));
+  expect(service.reserveAttempt).toHaveBeenCalledTimes(41);
+  expect(service.writeAttempt).toHaveBeenCalledTimes(41);
+  expect(generate).toHaveBeenCalledTimes(41);
+  expect(new Set(attemptRows.map((row) => (row as { attemptId: string }).attemptId)).size)
+    .toBe(41);
+  expect(attemptRows.every((row) => (row as { requestId: string }).requestId
+    === serviceIdentity.requestId)).toBe(true);
+  expect(JSON.stringify(attemptRows)).not.toMatch(
+    /Fictional 🍲|Private invented|fictional code|redactedText|rationale/);
+  expect(vi.mocked(service.beginPrivateAnalysisRequest).mock.invocationCallOrder[0])
+    .toBeLessThan(vi.mocked(service.reserveAttempt).mock.invocationCallOrder[0]!);
   generate.mockClear();
   serviceWrite.mockClear();
   vi.mocked(service.beginPrivateAnalysisRequest).mockResolvedValueOnce(null);
   expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
     prompt, serviceIdentity)).toBe("withheld");
   expect(generate).not.toHaveBeenCalled();
+  vi.mocked(service.reserveAttempt).mockResolvedValueOnce(false);
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
   expect(serviceWrite).not.toHaveBeenCalled();
+  vi.mocked(service.readApprovedLedgerPolicy).mockResolvedValueOnce(null);
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
   vi.mocked(service.beginPrivateAnalysisRequest).mockResolvedValueOnce(
     new Date(Date.now() - 1).toISOString());
   expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
     prompt, serviceIdentity)).toBe("withheld");
   expect(generate).not.toHaveBeenCalled();
+  let runSignal: AbortSignal | undefined;
+  const abortGenerate = vi.fn(async (_request: unknown, signal?: AbortSignal) => {
+    runSignal = signal;
+    return await new Promise<LLMResponse>(() => undefined);
+  });
+  expect(await runCurrentQualifiedAnalysisFromService(service,
+    { generate: abortGenerate }, { ...prompt, timeoutMs: 500 },
+    serviceIdentity)).toBe("withheld");
+  expect(abortGenerate).toHaveBeenCalledTimes(1);
+  expect(runSignal?.aborted).toBe(true);
+  expect(serviceWrite).not.toHaveBeenCalled();
+  let writeStarted!: () => void;
+  let releaseLateWrite!: (stored: boolean) => void;
+  const beganWrite = new Promise<void>((resolve) => { writeStarted = resolve; });
+  const heldWrite = new Promise<boolean>((resolve) => { releaseLateWrite = resolve; });
+  serviceWrite.mockImplementationOnce(async () => {
+    writeStarted();
+    return await heldWrite; // Deliberately ignores the injected AbortSignal.
+  });
+  const delayed = runCurrentQualifiedAnalysisFromService(service, { generate },
+    { ...prompt, timeoutMs: 1_000 }, serviceIdentity);
+  await beganWrite;
+  expect(await delayed).toBe("withheld");
+  releaseLateWrite(true);
+  await vi.waitFor(() => expect(service.quarantineLatePrivateProposal)
+    .toHaveBeenCalledWith(expect.objectContaining({ ...serviceIdentity,
+      reviewerReceiptId: frozen.reviewerReceiptId,
+      outputReceiptId: id(720) })));
+  serviceWrite.mockClear();
+  generate.mockClear();
   for (const bad of [
     { ...frozen, quoteId: id(806) },
     { ...frozen, guideDigest: undefined },

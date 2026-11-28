@@ -17,6 +17,10 @@ export interface AnalystAttemptRow extends AiCallReceipt,
 }
 
 export interface AnalystAttemptLedgerPort {
+  /** Persist an ID-only pending dispatch before any provider call. */
+  reserveAttempt(input: { readonly requestId: string;
+    readonly attemptId: string; readonly purpose: "ai_analysis" } &
+    ApprovedAnalystPromptTuple): Promise<boolean>;
   /** Gate 2 must insert idempotently and reject changed bytes for the same ID. */
   writeAttempt(row: AnalystAttemptRow): Promise<boolean>;
   /** Replace the same attempt's unknown billed usage, never insert a call. */
@@ -68,6 +72,7 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
     && (await Promise.all(pending.values())).every((okay) => okay) && !failed;
   return { flush, provider: { async generate(request: LLMRequest,
     signal?: AbortSignal): Promise<LLMResponse> {
+    signal?.throwIfAborted();
     if (request.purpose !== "ai_analysis") throw new Error("Unapproved analyst purpose");
     const tuple = input.prompts.find((item) => item.promptVersion === request.promptVersion);
     if (!tuple || await analystTextDigest(request.system) !== tuple.promptDigest)
@@ -76,6 +81,12 @@ export function createAnalystAttemptLedger(provider: LLMProvider,
     if (!uuid.test(attemptId) || attempts.has(attemptId))
       throw new Error("Invalid analyst attempt identity");
     attempts.add(attemptId);
+    try {
+      if (await port.reserveAttempt({ requestId: input.requestId, attemptId,
+        purpose: "ai_analysis", ...tuple }) !== true)
+        throw new Error("Analyst attempt ledger unavailable");
+    } catch { throw new Error("Analyst attempt ledger unavailable"); }
+    signal?.throwIfAborted();
     const observed = observeAiCalls(provider, (receipt) => {
       const row: AnalystAttemptRow = Object.freeze({ ...receipt,
         requestId: input.requestId, provider: tuple.provider, model: tuple.model,

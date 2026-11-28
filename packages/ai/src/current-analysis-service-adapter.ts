@@ -9,6 +9,8 @@ import { createFrozenQualifiedAnalysisReader,
   type RestrictedQualifiedAnalysisReader } from "./qualified-analysis-reader.js";
 import { attestQualifiedPrivateAnalysisOutput,
   type PrivateAnalysisAttestationPort } from "./private-analysis-attestation.js";
+import { createAnalystAttemptLedger,
+  type AnalystAttemptLedgerPort } from "./analyst-attempt-ledger.js";
 
 export interface AnalysisServiceIdentity {
   /** All four values are derived by the trusted server, never model output. */
@@ -22,7 +24,8 @@ type PromptTuple = { readonly providerModel: string;
   readonly promptVersion: string; readonly promptDigest: string };
 
 export interface RestrictedAnalysisService extends RestrictedQualifiedAnalysisReader,
-  Pick<PrivateAnalysisAttestationPort, "qualifyText" | "attestExact"> {
+  Pick<PrivateAnalysisAttestationPort, "qualifyText" | "attestExact">,
+  AnalystAttemptLedgerPort {
   authorizeReviewedSnapshot(input: AnalysisServiceIdentity & PromptTuple & {
     readonly snapshot: FrozenQualifiedAnalysisSnapshot }): Promise<boolean>;
   /** Gate 2's begin_gate3_private_analysis_request returns its DB deadline. */
@@ -30,6 +33,11 @@ export interface RestrictedAnalysisService extends RestrictedQualifiedAnalysisRe
     readonly map: PromptTuple; readonly snapshot: FrozenQualifiedAnalysisSnapshot;
     readonly bindingKey: string; readonly bindingDigest: string }):
     Promise<string | null>;
+  /** Restricted current model/provider policy, after the DB request begins. */
+  readApprovedLedgerPolicy(input: AnalysisServiceIdentity & {
+    readonly map: PromptTuple; readonly reduce: PromptTuple;
+    readonly bindingDigest: string }): Promise<{ readonly provider: string;
+      readonly model: string; readonly perCallTimeoutMs: number } | null>;
   /** Maps to Gate 2's locked write_gate3_private_analysis_proposal RPC. */
   writePrivateProposal(input: AnalysisServiceIdentity & {
     readonly map: PromptTuple; readonly reduce: PromptTuple;
@@ -40,6 +48,10 @@ export interface RestrictedAnalysisService extends RestrictedQualifiedAnalysisRe
     readonly screened: ScreenedAnalystEvidence;
     readonly draftJson: string; readonly screenedJson: string;
     readonly outputReceiptId: string }, signal?: AbortSignal): Promise<boolean>;
+  /** Defense in depth if an ignored-abort writer reports a late commit. */
+  quarantineLatePrivateProposal(input: AnalysisServiceIdentity & {
+    readonly reviewerReceiptId: string; readonly bindingDigest: string;
+    readonly outputReceiptId: string }): Promise<boolean>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -79,6 +91,20 @@ export async function runCurrentQualifiedAnalysisFromService(
       Math.floor(dbDeadlineAtEpochMs - Date.now()), 41_000);
     if (!Number.isSafeInteger(dbDeadlineAtEpochMs) || remainingMs < 1)
       return "withheld";
+    const policy = await service.readApprovedLedgerPolicy({ ...identity,
+      map, reduce, bindingDigest });
+    if (!policy || policy.model !== input.providerModel
+      || !Number.isSafeInteger(policy.perCallTimeoutMs)
+      || policy.perCallTimeoutMs < 1) return "withheld";
+    const ledger = createAnalystAttemptLedger(provider, service, {
+      requestId: identity.requestId,
+      prompts: [map, reduce].map((tuple) => ({ provider: policy.provider,
+        model: policy.model, promptVersion: tuple.promptVersion,
+        promptDigest: tuple.promptDigest })),
+      nextAttemptId: () => crypto.randomUUID(),
+      perCallTimeoutMs: Math.min(policy.perCallTimeoutMs, remainingMs),
+    });
+    if (!ledger) return "withheld";
     const port: CurrentAnalysisPort = {
       readFrozenCurrent,
       authorizeCurrent: async (request) => {
@@ -115,7 +141,7 @@ export async function runCurrentQualifiedAnalysisFromService(
         if (signal?.aborted || Date.now() >= dbDeadlineAtEpochMs
           || Date.now() >= request.deadlineAtEpochMs)
           return false;
-        return await service.writePrivateProposal({ ...identity, map, reduce,
+        const stored = await service.writePrivateProposal({ ...identity, map, reduce,
           snapshot: current, bindingKey: key,
           bindingDigest: request.bindingDigest,
           deadlineAtEpochMs: Math.min(dbDeadlineAtEpochMs,
@@ -124,9 +150,20 @@ export async function runCurrentQualifiedAnalysisFromService(
           draftJson: request.qualification.draftJson,
           screenedJson: request.qualification.screenedJson,
           outputReceiptId: request.attestation.receiptId }, signal) === true;
+        if (stored && (signal?.aborted || Date.now() >= dbDeadlineAtEpochMs
+          || Date.now() >= request.deadlineAtEpochMs)) {
+          try { await service.quarantineLatePrivateProposal({ ...identity,
+            reviewerReceiptId: current.reviewerReceiptId,
+            bindingDigest: request.bindingDigest,
+            outputReceiptId: request.attestation.receiptId }); }
+          catch { /* Gate 2 must quarantine durably under its own lock. */ }
+          return false;
+        }
+        return stored;
       },
     };
-    return await runCurrentQualifiedAnalysis(port, provider,
+    const result = await runCurrentQualifiedAnalysis(port, ledger.provider,
       { ...input, timeoutMs: remainingMs });
+    return await ledger.flush() ? result : "withheld";
   } catch { return "withheld"; }
 }

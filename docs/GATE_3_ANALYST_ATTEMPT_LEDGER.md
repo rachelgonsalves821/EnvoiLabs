@@ -11,7 +11,11 @@ fixed purpose/outcome, approved tuple and bounded numeric/null usage.
 
 Gate 2's restricted durable writer must key `writeAttempt` by `attemptId`,
 compare exact bytes on replay and reject an attempt ID reused for different
-work. `operationId` equals the stable database-issued analysis `requestId`;
+work. It must first `reserveAttempt` with only the stable request UUID, fresh
+attempt UUID, `ai_analysis` purpose and approved provider/model/prompt tuple;
+reservation failure denies model dispatch. A reservation abandoned by a run
+abort before transport starts needs a bounded no-dispatch expiry/terminal
+marker, not a billable call. `operationId` equals the stable database-issued analysis `requestId`;
 all 40 map attempts and one reduce attempt share it, while retries get fresh
 attempt IDs. Persist one terminal receipt per dispatch (`success`,
 `invalid_metadata`, `error`, `timeout`). A timed-out provider can bill late:
