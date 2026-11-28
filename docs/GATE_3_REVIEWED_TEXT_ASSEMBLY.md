@@ -16,7 +16,9 @@ score and interpretation. `accept` requires reviewed text to equal the brief
 hypothesis; `edit` requires an independently persisted human text and a fresh
 qualification receipt. For themes the existing reviewed claim, claim digest,
 claim qualification receipt, count, total, quote membership and item
-authorization receipt remain required. Item authorization digests commit to
+authorization receipt remain required. Counts above ten also need the
+restricted complete `supportingSources` manifest; ten representative public
+quotes cannot establish a larger count. Item authorization digests commit to
 the full exact decision JSON. Preserve exact bytes or use a tested common
 canonical serializer; `jsonb::text` is not assumed equivalent to JavaScript
 `JSON.stringify`.

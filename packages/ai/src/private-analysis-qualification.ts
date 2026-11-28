@@ -72,7 +72,12 @@ export async function qualifyPrivateAnalysisOutput(
       if (theme.position !== index + 1) return null;
       const supporters = new Set(theme.supportingQuotes.map((quote: VerifiedEvidence) =>
         owners.get(`${quote.transcriptId}:${quote.sourceVersion}`)));
-      if (supporters.has(undefined) || supporters.size !== output.themes[index]?.count
+      // The public evidence cap is ten representative quotes. Larger counts
+      // stay private until an independent reviewer supplies full membership.
+      const count = output.themes[index]?.count;
+      if (supporters.has(undefined) || !Number.isSafeInteger(count)
+        || (count! <= 10 ? supporters.size !== count
+          : supporters.size !== 10 || count! > snapshot.approvedSessions.length)
         || output.themes[index]?.total !== snapshot.approvedSessions.length) return null;
     }
     const draftJson = JSON.stringify(draft);

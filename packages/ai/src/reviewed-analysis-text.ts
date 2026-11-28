@@ -27,6 +27,8 @@ export interface RestrictedReviewedTextProposal {
     readonly claim: string; readonly claimQualificationReceiptId: string;
     readonly confidence: "high" | "medium" | "low";
     readonly count: number; readonly total: number;
+    readonly supportingSources: readonly { readonly transcriptId: string;
+      readonly sourceVersion: string }[];
     readonly supportingQuotes: readonly VerifiedEvidence[];
     readonly contradictingQuotes: readonly VerifiedEvidence[];
     readonly authorizationReceiptId: string }[];
@@ -82,6 +84,7 @@ export async function assembleReviewedAnalysisText(
       position: decision.position, claim: decision.claim,
       claimQualificationReceiptId: decision.claimQualificationReceiptId,
       confidence: decision.confidence, count: decision.count, total: decision.total,
+      supportingSources: decision.supportingSources.map((source) => ({ ...source })),
       supportingQuotes: decision.supportingQuotes.map((quote) => ({ ...quote })),
       contradictingQuotes: decision.contradictingQuotes.map((quote) => ({ ...quote })),
       authorizationReceiptId: receipts[index]!.authorizationReceiptId,

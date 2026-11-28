@@ -299,6 +299,8 @@ it("stores only a complete current-qualified private proposal and withholds stal
     themes: [{ position: 1, action: "accept", claim: privateOutput.themes[0]!.claim,
       confidence: "high", claimDigest: await analystTextDigest(privateOutput.themes[0]!.claim),
       claimQualificationReceiptId: id(709), count: 7, total: 10,
+      supportingSources: sources.slice(0, 7).map((source) => ({
+        transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
       supportingQuotes: stored.screened.themes[0]!.supportingQuotes,
       contradictingQuotes: stored.screened.themes[0]!.contradictingQuotes }],
     hypotheses: [{ hypothesis, action: "accept", reviewedText: hypothesis,

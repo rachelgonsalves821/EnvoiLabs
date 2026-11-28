@@ -1,0 +1,159 @@
+import { expect, it, vi } from "vitest";
+import { analystTextDigest } from "../src/analyst-draft.js";
+import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence } from
+  "../src/analyst-map-reduce.js";
+import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
+import { assembleReviewedAnalysisText } from "../src/reviewed-analysis-text.js";
+import type { FrozenQualifiedAnalysisSnapshot } from "../src/current-analysis-run.js";
+import type { TrustedReviewedAnalysisDecision } from
+  "../src/reviewed-analysis-decision.js";
+import type { LLMResponse } from "../src/index.js";
+
+const id = (n: number) => `b9720000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const studyId = id(1);
+const hypothesis = "A receipt helps a fictional buyer decide.";
+const guideQuestions = [2, 3, 4, 5].map((n) => ({ id: id(n), text: `Question ${n}?` }));
+const phrase = (respondent: number) => respondent < 12
+  ? "clear receipt helped" : "receipt was confusing";
+const span = (text: string, exactText: string) => {
+  const startChar = Array.from(text.slice(0, text.indexOf(exactText))).length;
+  return { startChar, endChar: startChar + Array.from(exactText).length, exactText };
+};
+
+it("requires full reviewed 12-person support behind ten exact representative quotes", async () => {
+  const approvedSessions = Array.from({ length: 14 }, (_, n) => ({
+    respondentId: id(100 + n), sessionId: id(200 + n) }));
+  const sources = await Promise.all(approvedSessions.flatMap((session, respondent) =>
+    guideQuestions.map(async (question, position) => {
+      const redactedText = `Fictional 🍲 buyer ${respondent + 1}: ${phrase(respondent)}.`;
+      const sourceVersion = id(500 + respondent * 4 + position);
+      return { studyId, transcriptId: id(300 + respondent * 4 + position),
+        sourceVersion, questionId: question.id, redactedText,
+        policyDigest: "a".repeat(64), qualificationDigest: "b".repeat(64),
+        respondentId: session.respondentId, sessionId: session.sessionId,
+        receipt: { sourceVersion, redactedTextDigest: await analystTextDigest(redactedText),
+          policyDigest: "a".repeat(64), qualificationDigest: "b".repeat(64) } };
+    })));
+  const frozen: FrozenQualifiedAnalysisSnapshot = { studyId,
+    decisionQuestion: "Does a receipt help a fictional purchase?",
+    hypotheses: [hypothesis], guideQuestions, sources, approvedSessions,
+    guideDigest: "c".repeat(64), sourceSetVersion: id(800), quoteId: id(801),
+    consentRevision: id(802), reviewerReceiptId: id(803), briefVersion: 1,
+    pricingConfigVersion: 101 };
+  const quote = (source: typeof sources[number]) => {
+    const respondent = approvedSessions.findIndex((session) =>
+      session.respondentId === source.respondentId);
+    return { studyId, transcriptId: source.transcriptId,
+      sourceVersion: source.sourceVersion, ...span(source.redactedText, phrase(respondent)),
+      rationale: "Private invented rationale", confidence: 0.9 };
+  };
+  const lead = approvedSessions.map((session) => sources.find((source) =>
+    source.respondentId === session.respondentId && source.questionId === guideQuestions[0]!.id)!);
+  const candidateClaim = "Model candidate: twelve fictional buyers favored clarity";
+  const reduced = { version: 2, executiveAnswer: "Private invented summary.",
+    themes: [{ claim: candidateClaim, count: 12, total: 14, confidence: "high",
+      supportingQuotes: lead.slice(0, 10).map(quote),
+      contradictingQuotes: lead.slice(12).map(quote) }],
+    hypotheses: [{ hypothesis, result: "untested" }],
+    followUpBrief: { title: "Fictional receipt follow-up", decision: "Which format helps?",
+      hypotheses: [hypothesis], criteria: [], targetCompletes: 14,
+      stimulus: null, deadlineAt: "2026-12-15T00:00:00.000Z" } };
+  const input = { studyId, providerModel: "offline-fixture-v1", timeoutMs: 60_000,
+    mapPromptVersion: "map-v1", mapSystemPrompt: "Map fictional spans.",
+    reducePromptVersion: "reduce-v1", reduceSystemPrompt: "Reduce fictional codes." };
+  const current = frozen;
+  const port = { readCurrent: vi.fn(async () => current), authorize: vi.fn(async () => true) };
+  const generate = vi.fn(async (request: { promptVersion: string;
+    messages: readonly { content: string }[] }): Promise<LLMResponse> => {
+    if (request.promptVersion === input.reducePromptVersion) return { output: reduced,
+      model: input.providerModel, inputTokens: 1, outputTokens: 1,
+      latencyMs: 1, costMicros: 0 };
+    const payload = JSON.parse(request.messages[0]!.content) as {
+      transcriptId: string; sourceVersion: string; guideQuestion: { id: string };
+      redactedText: string };
+    const source = sources.find((item) => item.transcriptId === payload.transcriptId)!;
+    const respondent = approvedSessions.findIndex((session) =>
+      session.respondentId === source.respondentId);
+    return { output: { version: 1, transcriptId: payload.transcriptId,
+      sourceVersion: payload.sourceVersion, questionId: payload.guideQuestion.id,
+      codes: [{ label: "invented label", hypothesis,
+        ...span(payload.redactedText, phrase(respondent)) }] },
+    model: input.providerModel, inputTokens: 1, outputTokens: 1,
+    latencyMs: 1, costMicros: 0 };
+  });
+  const draft = await runAnalystMapReduceDraft(port, { generate }, input);
+  expect(draft).not.toBeNull();
+  expect(generate).toHaveBeenCalledTimes(57);
+  const screened = await screenAnalystMapReduceV2Evidence(port, draft!);
+  expect(screened?.themes[0]).toMatchObject({ supportingQuotes: expect.any(Array),
+    contradictingQuotes: expect.any(Array) });
+  expect(screened?.themes[0]?.supportingQuotes).toHaveLength(10);
+  expect(screened?.themes[0]?.contradictingQuotes).toHaveLength(2);
+  const qualification = await qualifyPrivateAnalysisOutput(frozen, draft!, screened!);
+  expect(qualification?.scope).toBe("private_evidence_only");
+  const reviewedClaim = "Reviewer edit: twelve of fourteen fictional buyers favored clarity";
+  const review: TrustedReviewedAnalysisDecision = { decisionReceiptId: id(900),
+    proposalId: id(901), reviewerAuthUserId: id(902), action: "approve", studyId,
+    quoteId: frozen.quoteId, sourceSetVersion: frozen.sourceSetVersion,
+    consentRevision: frozen.consentRevision, reviewerReceiptId: frozen.reviewerReceiptId,
+    briefVersion: frozen.briefVersion, guideDigest: frozen.guideDigest,
+    pricingConfigVersion: frozen.pricingConfigVersion,
+    bindingDigest: qualification!.bindingDigest,
+    draftDigest: qualification!.draftDigest,
+    screenedDigest: qualification!.screenedDigest,
+    themes: [{ position: 1, action: "edit", claim: reviewedClaim,
+      confidence: "high", claimDigest: await analystTextDigest(reviewedClaim),
+      claimQualificationReceiptId: id(903), count: 12, total: 14,
+      supportingSources: lead.slice(0, 12).map((source) => ({
+        transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
+      supportingQuotes: screened!.themes[0]!.supportingQuotes,
+      contradictingQuotes: screened!.themes[0]!.contradictingQuotes }],
+    hypotheses: [{ hypothesis, action: "accept", reviewedText: hypothesis,
+      reviewedTextDigest: await analystTextDigest(hypothesis),
+      textQualificationReceiptId: id(904), themePositions: [1],
+      score: { numerator: 10, denominator: 14 },
+      interpretation: "more_supporting_evidence" }],
+  };
+  let reviewedCurrent = { snapshot: frozen, review };
+  const trusted = { loadCurrent: vi.fn(async () => reviewedCurrent),
+    authorizeDecision: vi.fn(async (request: { kind: "theme" | "hypothesis";
+      position: number; studyId: string; proposalId: string;
+      decisionReceiptId: string; itemDigest: string; bindingDigest: string }) => ({
+      ...request, authorizationReceiptId: request.kind === "theme" ? id(905) : id(906),
+      reviewerAuthUserId: review.reviewerAuthUserId,
+      action: request.kind === "theme" ? "edit" as const : "accept" as const,
+      quoteId: frozen.quoteId, sourceSetVersion: frozen.sourceSetVersion,
+      consentRevision: frozen.consentRevision,
+      reviewerReceiptId: frozen.reviewerReceiptId,
+      briefVersion: frozen.briefVersion, guideDigest: frozen.guideDigest,
+      pricingConfigVersion: frozen.pricingConfigVersion })) };
+  const assemble = () => assembleReviewedAnalysisText(trusted, studyId,
+    draft!, screened!, qualification!);
+  const assembled = await assemble();
+  expect(assembled).toMatchObject({ scope: "restricted_reviewed_text_proposal",
+    themes: [{ claim: reviewedClaim, count: 12, total: 14,
+      supportingQuotes: expect.any(Array), supportingSources: expect.any(Array),
+      contradictingQuotes: expect.any(Array) }],
+    hypotheses: [{ score: { numerator: 10, denominator: 14 } }] });
+  expect(assembled?.themes[0]?.supportingQuotes).toHaveLength(10);
+  expect(assembled?.themes[0]?.supportingSources).toHaveLength(12);
+  expect(assembled?.themes[0]?.claim).not.toBe(candidateClaim);
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, supportingSources: lead.slice(0, 11).map((source) => ({
+      transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })) }] } };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, supportingSources: [
+      ...review.themes[0]!.supportingSources.slice(0, 11),
+      review.themes[0]!.supportingSources[0]!] }] } };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, supportingQuotes: review.themes[0]!.supportingQuotes.map(
+      (item, index) => index === 0 ? { ...item, exactText: "invented wrong span" } : item) }] } };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: { ...frozen, sources: frozen.sources.map((source, index) =>
+    index === 0 ? { ...source, sourceVersion: id(907) } : source) }, review };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: { ...frozen, consentRevision: id(908) }, review };
+  expect(await assemble()).toBeNull();
+}, 60_000);

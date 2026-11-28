@@ -18,6 +18,7 @@ The immutable authorization receipt adds `authorizationReceiptId`,
 `sourceSetVersion`, `consentRevision`, `reviewerReceiptId`, `briefVersion`,
 `guideDigest`, and `pricingConfigVersion`. The item digest commits to the
 reviewed claim text and qualification receipt, confidence, count and total,
+complete supporter source UUID/version membership, and representative
 supporting and contradicting quote UUID/version/Unicode span/text for a theme;
 for a hypothesis it commits to the original brief hypothesis, separately
 reviewed accept/edit text, its exact digest and independent text qualification
