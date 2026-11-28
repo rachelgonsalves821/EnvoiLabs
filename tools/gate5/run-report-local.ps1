@@ -1,6 +1,6 @@
 param(
   [ValidateSet('gate5-report.spec.ts', 'gate2-marketplace.spec.ts',
-    'gate2-screening-storage.spec.ts',
+    'gate2-screening-storage.spec.ts', 'gate5-earnings-states.spec.ts',
     'researcher/gate3-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
@@ -19,9 +19,10 @@ if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
     -not (Test-Path -LiteralPath $gate2StorageSpec -PathType Leaf)) {
   throw 'Gate 2 owner Storage fixture is absent from this combined source'
 }
-if ($RequireIntegrated112 -and (-not $FullWalkthrough -or
-    $Spec -ne 'gate2-marketplace.spec.ts')) {
-  throw 'Integrated 112-migration receipt requires the full fictional marketplace browser case'
+if ($RequireIntegrated112 -and
+    -not (($FullWalkthrough -and $Spec -eq 'gate2-marketplace.spec.ts') -or
+      ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
+  throw 'Integrated 112-migration receipt requires the full marketplace or focused Earnings browser case'
 }
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112) {
   foreach ($required in @(
@@ -165,6 +166,11 @@ try {
     Get-Content -LiteralPath (Join-Path $repo 'packages\db\scripts\gate2-visa-e2e-fixture.sql') -Raw |
       docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 *> (Join-Path $target 'marketplace.log')
     if ($LASTEXITCODE -ne 0) { throw 'Fictional marketplace helper failed' }
+  }
+  if ($Spec -eq 'gate5-earnings-states.spec.ts') {
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
+    $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
   }
   if ($Spec -eq 'gate2-screening-storage.spec.ts') {
     $env:ENVOI_GATE1_TEST_LAUNCH = '1'
