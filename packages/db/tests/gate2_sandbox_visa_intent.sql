@@ -141,6 +141,24 @@ select ok(public.finish_gate2_test_payout_retry(
     (select (value ->> 'id')::uuid from intent),
     (select (value ->> 'leaseId')::uuid from retry_lease), 'unavailable'),
     'provider outage releases lease without a payout observation');
+reset role;
+create temporary table finished_retry as
+select retry_after, last_outcome from internal.gate2_payout_retry_leases
+where payout_id = (select (value ->> 'id')::uuid from intent);
+set local role service_role;
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'blocked'),
+    'a finished lease cannot be finished twice with a changed outcome');
+reset role;
+select ok((select retry_after is not distinct from
+    (select retry_after from finished_retry)
+    and last_outcome is not distinct from
+    (select last_outcome from finished_retry)
+    from internal.gate2_payout_retry_leases
+    where payout_id = (select (value ->> 'id')::uuid from intent)),
+    'duplicate finish leaves retry time and outcome unchanged');
+set local role service_role;
 select is((select state from public.payouts where id =
     (select (value ->> 'id')::uuid from intent)), 'pending',
     'retry outcome alone cannot falsely deliver a payout');
