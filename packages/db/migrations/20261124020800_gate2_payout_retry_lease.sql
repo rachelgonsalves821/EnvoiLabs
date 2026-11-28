@@ -82,6 +82,7 @@ begin
     select * into retry from internal.gate2_payout_retry_leases
     where payout_id = supplied_payout_id for update;
     if not found or retry.lease_id is distinct from supplied_lease_id
+        or retry.lease_expires_at is null
         or retry.lease_expires_at <= clock_timestamp()
     then return false; end if;
     update internal.gate2_payout_retry_leases set
