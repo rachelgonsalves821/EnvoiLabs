@@ -357,6 +357,9 @@ where id = 'a9700000-0000-4000-8000-000000000007';
 select is(internal.gate3_reviewed_support_current(
     'a9700000-0000-4000-8000-000000000006', repeat('a', 64), repeat('b', 64)),
     true, 'exact one-supporter claim is current before publication');
+select ok(internal.gate3_lock_reviewed_publication_sources(
+    'a9700000-0000-4000-8000-000000000006'),
+    'publisher locks the study population and displayed source before its checks');
 set local role service_role;
 select is(jsonb_array_length(public.read_gate3_reviewed_support_snapshot(
     'a9700000-0000-4000-8000-000000000006') -> 'approvedRespondentIds'),
