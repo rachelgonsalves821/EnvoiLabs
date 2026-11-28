@@ -37,8 +37,9 @@ if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
     -not $RequireIntegrated118 -or $PortBase -ne 54321)) {
   throw 'Dual-quote mounted report requires one selected scenario on exact 118 loopback migrations'
 }
-if ($RequireIntegrated118 -and -not $DualQuote) {
-  throw 'Exact 118 dual-quote receipt requires the opt-in mounted report fixture'
+if ($RequireIntegrated118 -and -not $DualQuote -and
+    ($Spec -ne 'gate2-marketplace.spec.ts' -or -not $FullWalkthrough)) {
+  throw 'Exact 118 receipt requires the opt-in dual-quote report or full fictional marketplace case'
 }
 if ($IssuerRecovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or
     $FullWalkthrough -or -not ($RequireIntegrated114 -or $RequireIntegrated115 -or
@@ -51,15 +52,17 @@ if (($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) 
   throw 'Distinct fictional issuer proof requires the marketplace fixture'
 }
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -or
-    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
+    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+    $RequireIntegrated118) -and
     -not ((($FullWalkthrough -or $IssuerRecovery) -and
       $Spec -eq 'gate2-marketplace.spec.ts') -or
+      ($DualQuote -and $Spec -eq 'researcher/mounted-report.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
   throw 'Integrated money receipt requires the full marketplace or focused Earnings browser case'
 }
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
     $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
-    $RequireIntegrated116 -or $RequireIntegrated117) {
+    $RequireIntegrated116 -or $RequireIntegrated117 -or $RequireIntegrated118) {
   foreach ($required in @(
       'packages\db\migrations\20261124019500_gate3_private_output_structure.sql',
       'packages\db\migrations\20261124019600_gate3_probe_same_slot_current.sql',
@@ -77,7 +80,7 @@ if ($RequireIntegrated113 -and
   throw 'Integrated fictional money migration 197 is absent from this combined source'
 }
 if ($RequireIntegrated114 -or $RequireIntegrated115 -or $RequireIntegrated116 -or
-    $RequireIntegrated117) {
+    $RequireIntegrated117 -or $RequireIntegrated118) {
   foreach ($required in @(
       'packages\db\migrations\20261124019700_gate2_fictional_money_provenance.sql',
       'packages\db\migrations\20261124019800_gate2_payout_issuer_origin.sql')) {
@@ -86,23 +89,25 @@ if ($RequireIntegrated114 -or $RequireIntegrated115 -or $RequireIntegrated116 -o
     }
   }
 }
-if (($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
+if (($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+    $RequireIntegrated118) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124020000_gate2_fictional_issuer_authority.sql') -PathType Leaf)) {
   throw 'Distinct fictional issuer migration 200 is absent from this source'
 }
-if (($RequireIntegrated116 -or $RequireIntegrated117) -and
+if (($RequireIntegrated116 -or $RequireIntegrated117 -or $RequireIntegrated118) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124019900_gate3_analysis_request_deadline.sql') -PathType Leaf)) {
   throw 'Combined analyst migration 199 is absent from this source'
 }
-if ($RequireIntegrated117 -and
+if (($RequireIntegrated117 -or $RequireIntegrated118) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124020100_gate3_analyst_attempt_ledger.sql') -PathType Leaf)) {
   throw 'Combined analyst attempt migration 201 is absent from this source'
 }
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -or
-    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
+    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+    $RequireIntegrated118) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'apps\web\e2e\fixtures\gate5-same-study-report.sql') -PathType Leaf)) {
   throw 'Same-study fictional report fixture is absent from this combined source'
@@ -138,13 +143,20 @@ if ($Scenario -eq 'source-unqualified' -and $Spec -notin @(
 if ($PortBase -ne 54321 -and $Spec -eq 'gate2-marketplace.spec.ts') {
   throw 'Marketplace fictional guard requires the fixed loopback port'
 }
-if ($DualQuote) {
+if ($RequireIntegrated118) {
   foreach ($required in @(
-      'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql',
-      'apps\web\e2e\researcher\mounted-report.spec.ts',
       'packages\db\migrations\20261124019100_gate1_transcript_receipt_required.sql',
       'packages\db\migrations\20261124020100_gate3_analyst_attempt_ledger.sql',
       'packages\db\migrations\20261124020200_gate1_confirmed_audio_cleanup.sql')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
+      throw "Integrated 118 migration is absent: $required"
+    }
+  }
+}
+if ($DualQuote) {
+  foreach ($required in @(
+      'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql',
+      'apps\web\e2e\researcher\mounted-report.spec.ts')) {
     if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
       throw "Dual-quote integrated fixture is absent: $required"
     }
@@ -204,20 +216,21 @@ try {
     throw 'Required report publisher, quality and reviewed-support migrations are absent'
   }
   Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
-  if ($DualQuote) {
+  if ($RequireIntegrated118) {
     $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-      "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124020100'),bool_or(version='20261124020200') from supabase_migrations.schema_migrations"
-    if ($LASTEXITCODE -ne 0 -or $dualReceipt -ne '118|t|t|t') {
-      throw "Dual-quote run requires exact 118 and migrations 191/201/202; observed $dualReceipt"
+      "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100'),bool_or(version='20261124020200') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $dualReceipt -ne '118|t|t|t|t|t|t|t|t|t') {
+      throw "Integrated 118 run requires migrations 191/195-202; observed $dualReceipt"
     }
-    Write-Output "Dual-quote required migrations: $dualReceipt"
+    Write-Output "Integrated 118 named migrations: $dualReceipt"
   }
   if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
       $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
-      $RequireIntegrated116 -or $RequireIntegrated117) {
+      $RequireIntegrated116 -or $RequireIntegrated117 -or $RequireIntegrated118) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated117) { '117|t|t|t|t|t|t|t' }
+    $expected = if ($RequireIntegrated118) { '118|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated117) { '117|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated116) { '116|t|t|t|t|t|t|f' }
       elseif ($RequireIntegrated115) { '115|t|t|t|t|f|t|f' }
       elseif ($RequireIntegrated114) { '114|t|t|t|t|f|f|f' }
@@ -227,7 +240,8 @@ try {
       throw "Integrated browser run requires exact migration receipt $expected; observed $storageReceipt"
     }
     Write-Output "Integrated required migrations: $storageReceipt"
-    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+        $RequireIntegrated118) {
       # Grants exist only in this named disposable database, matching Gate 2's
       # rolled-back pgTAP fixture. No hosted credential or login role is made.
       $roleReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
@@ -238,7 +252,7 @@ try {
       }
       Write-Output 'Disposable issuer role: NOLOGIN; postgres membership and extensions grants scoped locally'
     }
-    if ($RequireIntegrated117) {
+    if ($RequireIntegrated117 -or $RequireIntegrated118) {
       $analystReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
         -v ON_ERROR_STOP=1 -c `
         "select to_regclass('internal.gate3_analysis_attempts') is not null, has_table_privilege('service_role'::regrole, 'internal.gate3_analysis_attempts'::regclass, 'SELECT'), has_function_privilege('authenticated'::regrole, 'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)'::regprocedure, 'EXECUTE'), has_function_privilege('service_role'::regrole, 'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)'::regprocedure, 'EXECUTE')"
@@ -280,7 +294,8 @@ try {
   }
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
-    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+        $RequireIntegrated118) {
       $env:ENVOI_GATE5_DISTINCT_ISSUER = '1'
     }
     Get-Content -LiteralPath (Join-Path $repo 'packages\db\scripts\gate2-visa-e2e-fixture.sql') -Raw |
@@ -316,7 +331,8 @@ try {
     $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
     $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
     $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
-    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or $IssuerRecovery) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
+        $RequireIntegrated118 -or $IssuerRecovery) {
       $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
     }
     if ($Gate4Recovery) { $env:ENVOI_GATE5_PREPARE_GATE4 = '1' }
