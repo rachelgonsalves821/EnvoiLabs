@@ -305,11 +305,52 @@ it("stores only a complete current-qualified private proposal and withholds stal
       interpretation: "more_supporting_evidence" }],
   };
   let reviewedCurrent = { snapshot: frozen, review };
-  const trusted = { loadCurrent: vi.fn(async () => reviewedCurrent) };
+  const authorizeDecision = vi.fn(async (request: {
+    kind: "theme" | "hypothesis"; position: number; itemDigest: string;
+    studyId: string; proposalId: string; decisionReceiptId: string;
+    bindingDigest: string }) => ({ ...request,
+    authorizationReceiptId: request.kind === "theme" ? id(730) : id(731),
+    reviewerAuthUserId: reviewedCurrent.review.reviewerAuthUserId,
+    action: (request.kind === "theme"
+      ? reviewedCurrent.review.themes[request.position - 1]!.action
+      : reviewedCurrent.review.hypotheses[request.position - 1]!.action) as "accept" | "edit",
+    quoteId: reviewedCurrent.review.quoteId,
+    sourceSetVersion: reviewedCurrent.review.sourceSetVersion,
+    consentRevision: reviewedCurrent.review.consentRevision,
+    reviewerReceiptId: reviewedCurrent.review.reviewerReceiptId,
+    briefVersion: reviewedCurrent.review.briefVersion,
+    guideDigest: reviewedCurrent.review.guideDigest,
+    pricingConfigVersion: reviewedCurrent.review.pricingConfigVersion }));
+  const trusted = { loadCurrent: vi.fn(async () => reviewedCurrent), authorizeDecision };
   const preflight = () => preflightReviewedAnalysisDecision(trusted, studyId,
     stored.draft, stored.screened, stored.qualification);
   expect(await preflight()).toMatchObject({ scope: "restricted_review_preflight",
     studyId, proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
+  expect(authorizeDecision.mock.calls.map(([request]) => request.kind))
+    .toEqual(["theme", "hypothesis", "theme", "hypothesis"]);
+  authorizeDecision.mockResolvedValueOnce(null as never);
+  expect(await preflight()).toBeNull();
+  const currentAuthorization = authorizeDecision.getMockImplementation()!;
+  authorizeDecision.mockImplementationOnce(currentAuthorization)
+    .mockResolvedValueOnce(null as never);
+  expect(await preflight()).toBeNull();
+  authorizeDecision.mockImplementationOnce(currentAuthorization)
+    .mockImplementationOnce(currentAuthorization)
+    .mockResolvedValueOnce(null as never);
+  expect(await preflight()).toBeNull();
+  const editedClaim = "Reviewed fictional interpretation";
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, action: "edit", claim: editedClaim,
+    claimDigest: await analystTextDigest(editedClaim) }] } };
+  expect(await preflight()).toMatchObject({ scope: "restricted_review_preflight" });
+  reviewedCurrent = { snapshot: frozen, review };
+  authorizeDecision.mockResolvedValueOnce({ ...authorizeDecision.mock.calls[0]![0],
+    authorizationReceiptId: id(730), reviewerAuthUserId: review.reviewerAuthUserId,
+    action: "accept", quoteId: review.quoteId,
+    sourceSetVersion: id(732), consentRevision: review.consentRevision,
+    reviewerReceiptId: review.reviewerReceiptId, briefVersion: review.briefVersion,
+    guideDigest: review.guideDigest, pricingConfigVersion: review.pricingConfigVersion });
+  expect(await preflight()).toBeNull();
   for (const changed of [
     { ...review, themes: [{ ...review.themes[0]!, count: 8 }] },
     { ...review, themes: [{ ...review.themes[0]!, action: "drop" as const }] },

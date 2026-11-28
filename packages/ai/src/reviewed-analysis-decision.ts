@@ -42,6 +42,31 @@ export interface ReviewedAnalysisDecisionPort {
   /** Restricted DB read; model and caller must not supply the review receipt. */
   loadCurrent(studyId: string): Promise<{ readonly snapshot: FrozenQualifiedAnalysisSnapshot;
     readonly review: TrustedReviewedAnalysisDecision } | null>;
+  /** Separate restricted authority, backed by persisted human review, never the model. */
+  authorizeDecision(input: ReviewerItemRequest): Promise<ReviewerItemAuthorization | null>;
+}
+
+export interface ReviewerItemRequest {
+  readonly studyId: string;
+  readonly proposalId: string;
+  readonly decisionReceiptId: string;
+  readonly kind: "theme" | "hypothesis";
+  readonly position: number;
+  readonly itemDigest: string;
+  readonly bindingDigest: string;
+}
+
+export interface ReviewerItemAuthorization extends ReviewerItemRequest {
+  readonly authorizationReceiptId: string;
+  readonly reviewerAuthUserId: string;
+  readonly action: "accept" | "edit";
+  readonly quoteId: string;
+  readonly sourceSetVersion: string;
+  readonly consentRevision: string;
+  readonly reviewerReceiptId: string;
+  readonly briefVersion: number;
+  readonly guideDigest: string;
+  readonly pricingConfigVersion: number;
 }
 
 export interface ReviewedAnalysisPreflight {
@@ -104,6 +129,32 @@ export async function preflightReviewedAnalysisDecision(
       || review.hypotheses.length !== snapshot.hypotheses.length) return null;
     const owners = new Map(snapshot.sources.map((source) => [
       `${source.transcriptId}:${source.sourceVersion}`, source.respondentId ]));
+    const authorizations: ReviewerItemAuthorization[] = [];
+    const authorize = async (kind: ReviewerItemRequest["kind"], position: number,
+      action: "accept" | "edit", item: unknown): Promise<boolean> => {
+      const request: ReviewerItemRequest = { studyId, proposalId: review.proposalId,
+        decisionReceiptId: review.decisionReceiptId, kind, position,
+        itemDigest: await analystTextDigest(JSON.stringify(item)),
+        bindingDigest: qualification.bindingDigest };
+      const receipt = await port.authorizeDecision(request);
+      if (!receipt || !exact(receipt, [...Object.keys(request),
+        "authorizationReceiptId", "reviewerAuthUserId", "action", "quoteId",
+        "sourceSetVersion", "consentRevision", "reviewerReceiptId",
+        "briefVersion", "guideDigest", "pricingConfigVersion"])
+        || !uuid.test(receipt.authorizationReceiptId)
+        || !Object.entries(request).every(([key, value]) =>
+          receipt[key as keyof ReviewerItemAuthorization] === value)
+        || receipt.reviewerAuthUserId !== review.reviewerAuthUserId
+        || receipt.action !== action || receipt.quoteId !== snapshot.quoteId
+        || receipt.sourceSetVersion !== snapshot.sourceSetVersion
+        || receipt.consentRevision !== snapshot.consentRevision
+        || receipt.reviewerReceiptId !== snapshot.reviewerReceiptId
+        || receipt.briefVersion !== snapshot.briefVersion
+        || receipt.guideDigest !== snapshot.guideDigest
+        || receipt.pricingConfigVersion !== snapshot.pricingConfigVersion) return false;
+      authorizations.push(receipt);
+      return true;
+    };
     for (const [index, decision] of review.themes.entries()) {
       const evidence = screened.themes[index];
       const proposed = output.themes[index];
@@ -130,11 +181,12 @@ export async function preflightReviewedAnalysisDecision(
         return null;
       const supporting = new Set(decision.supportingQuotes.map((quote: VerifiedEvidence) =>
         owners.get(`${quote.transcriptId}:${quote.sourceVersion}`)));
-      if (supporting.has(undefined) || supporting.size !== decision.count) return null;
+      if (supporting.has(undefined) || supporting.size !== decision.count
+        || !await authorize("theme", index + 1, decision.action, decision)) return null;
     }
     const positions = new Set(review.themes.map((item) => item.position));
     const reviewedHypotheses = new Set<string>();
-    for (const decision of review.hypotheses) {
+    for (const [index, decision] of review.hypotheses.entries()) {
       if (!exact(decision, ["hypothesis", "action", "themePositions", "score",
         "interpretation"]) || !exact(decision.score, ["numerator", "denominator"])
         || !snapshot.hypotheses.includes(decision.hypothesis)
@@ -166,13 +218,21 @@ export async function preflightReviewedAnalysisDecision(
         : numerator < 0 ? "more_contradicting_evidence" : "balanced_or_mixed";
       if (decision.score.numerator !== numerator
         || decision.score.denominator !== snapshot.approvedSessions.length
-        || decision.interpretation !== interpretation) return null;
+        || decision.interpretation !== interpretation
+        || !await authorize("hypothesis", index + 1, decision.action, decision)) return null;
     }
     const second = await port.loadCurrent(studyId);
     if (!second || !same(second, first)) return null;
+    for (const receipt of authorizations) {
+      const request: ReviewerItemRequest = { studyId: receipt.studyId,
+        proposalId: receipt.proposalId, decisionReceiptId: receipt.decisionReceiptId,
+        kind: receipt.kind, position: receipt.position,
+        itemDigest: receipt.itemDigest, bindingDigest: receipt.bindingDigest };
+      if (!same(await port.authorizeDecision(request), receipt)) return null;
+    }
     return { scope: "restricted_review_preflight", studyId,
       proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
       bindingDigest: qualification.bindingDigest,
-      reviewDigest: await analystTextDigest(JSON.stringify(review)) };
+      reviewDigest: await analystTextDigest(JSON.stringify({ review, authorizations })) };
   } catch { return null; }
 }
