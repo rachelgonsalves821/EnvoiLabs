@@ -102,11 +102,12 @@ export function createGate3AnalystAttemptDb(client: SupabaseClient<Database>) {
       if (error) throw error;
       return data === true;
     },
-    async closeWithoutDispatch(requestId: string, attemptId: string) {
-      if (!uuid.test(requestId) || !uuid.test(attemptId)) return false;
+    async closeWithoutDispatch(input: { requestId: string; attemptId: string }) {
+      if (!uuid.test(input.requestId) || !uuid.test(input.attemptId)) return false;
       const { data, error } = await client.rpc(
         "close_gate3_analysis_attempt_without_dispatch", {
-          supplied_request_id: requestId, supplied_attempt_id: attemptId });
+          supplied_request_id: input.requestId,
+          supplied_attempt_id: input.attemptId });
       if (error) throw error;
       return data === true;
     },

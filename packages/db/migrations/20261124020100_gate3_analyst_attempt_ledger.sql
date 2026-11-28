@@ -17,8 +17,10 @@ create table internal.gate3_analysis_attempts (
     prompt_version text not null check (length(prompt_version) between 1 and 120),
     prompt_digest text not null check (prompt_digest ~ '^[a-f0-9]{64}$'),
     reserved_at timestamptz not null default clock_timestamp(),
+    unknown_after timestamptz not null,
     outcome text check (outcome in ('success', 'invalid_metadata', 'error',
         'timeout', 'no_dispatch')),
+    terminal_receipt jsonb,
     elapsed_ms bigint check (elapsed_ms between 0 and 1000000000000),
     provider_latency_ms bigint check (provider_latency_ms between 0 and 1000000000000),
     input_tokens bigint check (input_tokens between 0 and 1000000000000),
@@ -26,18 +28,34 @@ create table internal.gate3_analysis_attempts (
     cost_micros bigint check (cost_micros between 0 and 1000000000000),
     terminal_at timestamptz,
     late_reconciled_at timestamptz,
-    check ((outcome is null and terminal_at is null and elapsed_ms is null
+    check ((outcome is null and terminal_at is null and terminal_receipt is null
+        and elapsed_ms is null
         and provider_latency_ms is null and input_tokens is null
         and output_tokens is null and cost_micros is null)
         or (outcome is not null and terminal_at is not null)),
     check (outcome is distinct from 'no_dispatch' or
-        (elapsed_ms is null and provider_latency_ms is null and
+        (terminal_receipt is null and elapsed_ms is null and
+         provider_latency_ms is null and
          input_tokens is null and output_tokens is null and cost_micros is null))
 );
 create index gate3_analysis_attempts_request_idx
     on internal.gate3_analysis_attempts(request_id);
 alter table internal.gate3_analysis_attempts enable row level security;
 revoke all on internal.gate3_analysis_attempts
+    from public, anon, authenticated, service_role;
+
+-- No process has to survive to classify an abandoned reservation. An overdue
+-- pending attempt is dispatch-unknown, never an assumed no-dispatch/free call;
+-- a later numeric terminal observation may still settle the same attempt ID.
+create view internal.gate3_analysis_attempt_outcomes with (security_barrier = true)
+as select attempt_id, request_id, case
+    when outcome is null and clock_timestamp() >= unknown_after
+        then 'unknown_dispatch'
+    when outcome is null then 'reserved'
+    else outcome end as effective_outcome,
+    cost_micros, input_tokens, output_tokens
+from internal.gate3_analysis_attempts;
+revoke all on internal.gate3_analysis_attempt_outcomes
     from public, anon, authenticated, service_role;
 
 -- The current snapshot is authoritative for the approved population, active
@@ -158,10 +176,13 @@ begin
             where request_id = supplied_request_id))
     then return false; end if;
     insert into internal.gate3_analysis_attempts (attempt_id, request_id,
-        purpose, provider, model, prompt_version, prompt_digest)
+        purpose, provider, model, prompt_version, prompt_digest, unknown_after)
     values (supplied_attempt_id, supplied_request_id, supplied_purpose,
         supplied_provider, supplied_model, supplied_prompt_version,
-        supplied_prompt_digest);
+        supplied_prompt_digest,
+        (select deadline_at + interval '1 minute'
+            from internal.gate3_analysis_requests
+            where request_id = supplied_request_id));
     return true;
 exception when unique_violation or lock_not_available then return false;
 end;
@@ -182,6 +203,7 @@ create function public.write_gate3_analysis_attempt(
 ) returns boolean language plpgsql security definer set search_path = ''
     set lock_timeout = '3s' as $$
 declare prior internal.gate3_analysis_attempts%rowtype;
+    receipt jsonb;
 begin
     if supplied_purpose is distinct from 'ai_analysis'
         or supplied_outcome is null
@@ -196,6 +218,12 @@ begin
         or (supplied_cost_micros is not null and
             supplied_cost_micros not between 0 and 1000000000000)
     then return false; end if;
+    receipt := jsonb_build_object('outcome', supplied_outcome,
+        'elapsedMs', supplied_elapsed_ms,
+        'providerLatencyMs', supplied_provider_latency_ms,
+        'inputTokens', supplied_input_tokens,
+        'outputTokens', supplied_output_tokens,
+        'costMicros', supplied_cost_micros);
     select * into prior from internal.gate3_analysis_attempts
         where attempt_id = supplied_attempt_id for update;
     if not found or prior.request_id is distinct from supplied_request_id
@@ -206,16 +234,7 @@ begin
         or prior.prompt_digest is distinct from supplied_prompt_digest
         or prior.outcome = 'no_dispatch' then return false; end if;
     if prior.outcome is not null then
-        return prior.outcome = supplied_outcome
-            and prior.elapsed_ms = supplied_elapsed_ms
-            and (supplied_provider_latency_ms is null or
-                prior.provider_latency_ms is not distinct from supplied_provider_latency_ms)
-            and (supplied_input_tokens is null or
-                prior.input_tokens is not distinct from supplied_input_tokens)
-            and (supplied_output_tokens is null or
-                prior.output_tokens is not distinct from supplied_output_tokens)
-            and (supplied_cost_micros is null or
-                prior.cost_micros is not distinct from supplied_cost_micros);
+        return prior.terminal_receipt is not distinct from receipt;
     end if;
     update internal.gate3_analysis_attempts set outcome = supplied_outcome,
         elapsed_ms = supplied_elapsed_ms,
@@ -223,6 +242,7 @@ begin
         input_tokens = supplied_input_tokens,
         output_tokens = supplied_output_tokens,
         cost_micros = supplied_cost_micros,
+        terminal_receipt = receipt,
         terminal_at = clock_timestamp()
     where attempt_id = supplied_attempt_id;
     return true;
