@@ -250,8 +250,9 @@ if ($DualQuote) {
     }
   }
 }
-foreach ($port in @($PortBase, ($PortBase + 1), ($PortBase + 2),
-    ($PortBase + 3), ($PortBase + 4))) {
+$shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
+foreach ($port in @(3100, $shadowPort, $PortBase, ($PortBase + 1),
+    ($PortBase + 2), ($PortBase + 3), ($PortBase + 4)) | Select-Object -Unique) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
   try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
   finally { $listener.Stop() }
@@ -516,27 +517,47 @@ try {
     }
   } finally { Pop-Location }
 } finally {
+  $cleanupIssues = @()
   $ErrorActionPreference = 'Continue'
-  & $supabaseCli stop --workdir $target --no-backup *> $null
+  try {
+    & $supabaseCli stop --workdir $target --no-backup *> $null
+    if ($LASTEXITCODE -ne 0) {
+      $cleanupIssues += "Disposable Supabase stop failed (exit $LASTEXITCODE)"
+    }
+  } catch {
+    $cleanupIssues += "Disposable Supabase stop failed: $($_.Exception.Message)"
+  }
   $ErrorActionPreference = 'Stop'
-  $leftovers = @(& docker ps -a --filter "name=$projectId" --format '{{.Names}}')
-  foreach ($name in $leftovers) {
-    if ($name -notmatch "^supabase_[a-z0-9_]+_$([regex]::Escape($projectId))$") {
-      throw "Refusing unexpected local container $name"
+  try {
+    $leftovers = @(& docker ps -a --filter "name=$projectId" --format '{{.Names}}')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not list disposable containers' }
+    foreach ($name in $leftovers) {
+      if ($name -notmatch "^supabase_[a-z0-9_]+_$([regex]::Escape($projectId))$") {
+        throw "Refusing unexpected local container $name"
+      }
+      if ((& docker inspect --format '{{.State.Running}}' $name) -ne 'false' -or
+          $LASTEXITCODE -ne 0) {
+        throw "Disposable container still running or unavailable: $name"
+      }
+      & docker rm $name | Out-Null
+      if ($LASTEXITCODE -ne 0) { throw "Could not remove disposable container $name" }
     }
-    if ((& docker inspect --format '{{.State.Running}}' $name) -ne 'false') {
-      throw "Disposable container still running: $name"
+    if (@(& docker ps -a --filter "name=$projectId" --format '{{.Names}}').Count -ne 0 -or
+        $LASTEXITCODE -ne 0) {
+      throw 'Disposable containers remain or cannot be verified after cleanup'
     }
-    & docker rm $name | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not remove disposable container $name" }
+  } catch {
+    $cleanupIssues += $_.Exception.Message
   }
-  if (@(& docker ps -a --filter "name=$projectId" --format '{{.Names}}').Count -ne 0) {
-    throw 'Disposable containers remain after cleanup'
-  }
-  if ((Test-Path -LiteralPath $target) -and
-    $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -and
-    (Split-Path $target -Leaf) -eq '.gate5-auth') {
-    Remove-Item -LiteralPath $target -Recurse -Force
+  try {
+    if ((Test-Path -LiteralPath $target) -and
+      $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -and
+      (Split-Path $target -Leaf) -eq '.gate5-auth') {
+      Remove-Item -LiteralPath $target -Recurse -Force
+    }
+  } catch {
+    $cleanupIssues += "Disposable Auth directory removal failed: $($_.Exception.Message)"
   }
   Write-Output "Disposable Auth directory remains: $(Test-Path -LiteralPath $target)"
+  if ($cleanupIssues.Count -gt 0) { throw ($cleanupIssues -join '; ') }
 }
