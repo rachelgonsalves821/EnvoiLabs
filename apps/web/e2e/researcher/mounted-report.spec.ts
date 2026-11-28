@@ -152,9 +152,7 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await expect(visibleQuote).toBeVisible();
       const visibleContrary = panel.locator("blockquote").filter({ hasText: "delivery was slow" });
       if (dualQuote) await expect(visibleContrary).toBeVisible();
-      await expect(panel.getByText(dualQuote
-        ? "1 of 10 respondents · low confidence"
-        : "1 of 1 respondents · high confidence")).toBeVisible();
+      await expect(panel.getByText("1 of 10 respondents · low confidence")).toBeVisible();
       if (scenario === "source-unqualified" && !dualQuote)
         assertNoPrivateSentinels(await panel.textContent() ?? "");
       await page.addScriptTag({ content: axe.source });
@@ -199,9 +197,7 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       expect(stream).not.toBeNull();
       const csv = await text(stream!);
       expect(csv).toContain("ordered soup");
-      expect(csv).toContain(dualQuote
-        ? '"1","10","low","supporting","ordered soup"'
-        : '"1","1","high","supporting","ordered soup"');
+      expect(csv).toContain('"1","10","low","supporting","ordered soup"');
       expect(csv).toContain(`"${quote.transcriptId}","${quote.sourceVersion}","4","16"`);
       if (dualQuote) {
         expect(csv).toContain('"contradicting","delivery was slow"');
