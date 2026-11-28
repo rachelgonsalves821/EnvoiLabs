@@ -67,6 +67,40 @@ describe("researcher report display and export flow", () => {
     expect(port.readCurrent).toHaveBeenCalledTimes(2);
   });
 
+  it.each(["researcher access withdrawal", "retention withdrawal", "account deletion",
+    "redacted source rotation", "policy revocation"])(
+    "keeps qualified redacted evidence after raw-audio expiry, then withholds on %s",
+    async (invalidatedBy) => {
+      const voiceReport = { ...current, summary: { ...current.summary,
+        themes: [{ ...current.summary.themes[0]!, total: 10,
+          confidence: "low", supportingQuotes: [quote] }] } };
+      const authority = { rawAudioPresent: true, researcherAccess: true,
+        retentionGrant: true,
+        accountActive: true, sourceVersion: quote.sourceVersion,
+        policyActive: true };
+      const port = { readCurrent: vi.fn(async () =>
+        authority.researcherAccess && authority.retentionGrant && authority.accountActive
+          && authority.sourceVersion === quote.sourceVersion && authority.policyActive
+          ? voiceReport : null) };
+      const controller = new ReportUiController(port, studyId);
+      expect((await controller.refresh()).kind).toBe("ready");
+      authority.rawAudioPresent = false; // Routine 60-day media cleanup only.
+      expect((await controller.refresh()).kind).toBe("ready");
+      const afterExpiry = await controller.requestExport();
+      expect(afterExpiry).toContain(`"${quote.sourceVersion}"`);
+      expect(afterExpiry).toContain('"1","10","low","supporting","ordered"');
+      if (invalidatedBy === "researcher access withdrawal")
+        authority.researcherAccess = false;
+      if (invalidatedBy === "retention withdrawal") authority.retentionGrant = false;
+      if (invalidatedBy === "account deletion") authority.accountActive = false;
+      if (invalidatedBy === "redacted source rotation") authority.sourceVersion = id(9);
+      if (invalidatedBy === "policy revocation") authority.policyActive = false;
+      expect(await controller.requestExport()).toBeNull();
+      expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+      expect(JSON.stringify(controller.getState())).not.toContain("ordered");
+      expect(port.readCurrent).toHaveBeenCalledTimes(4);
+    });
+
   it("removes old claims while a delayed export authorization read is pending", async () => {
     let resolveExport: (value: unknown) => void = () => undefined;
     const port = { readCurrent: vi.fn()
