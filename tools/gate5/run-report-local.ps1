@@ -7,6 +7,7 @@ param(
     'source-unqualified', 'reviewer-membership')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
+  [switch]$IssuerRecovery,
   [switch]$Gate4Recovery,
   [switch]$MobileTrace,
   [switch]$RequireIntegrated112,
@@ -25,8 +26,13 @@ if (($RequireIntegrated112 -and ($RequireIntegrated113 -or $RequireIntegrated114
     ($RequireIntegrated113 -and $RequireIntegrated114)) {
   throw 'Choose one exact integrated migration receipt'
 }
+if ($IssuerRecovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or
+    $FullWalkthrough -or -not $RequireIntegrated114)) {
+  throw 'Issuer recovery requires the short fictional marketplace case on exact 114 migrations'
+}
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114) -and
-    -not (($FullWalkthrough -and $Spec -eq 'gate2-marketplace.spec.ts') -or
+    -not ((($FullWalkthrough -or $IssuerRecovery) -and
+      $Spec -eq 'gate2-marketplace.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
   throw 'Integrated money receipt requires the full marketplace or focused Earnings browser case'
 }

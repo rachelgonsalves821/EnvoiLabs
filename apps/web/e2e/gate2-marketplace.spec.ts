@@ -748,6 +748,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         const orderId = `ORDER-BROWSER-${randomUUID()}`;
         let payoutKey = "";
         let created = false;
+        let outageAfterCreate = true;
         let orderPosts = 0;
         const request: typeof fetch = async (input, init) => {
           const url = String(input);
@@ -767,6 +768,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           }
           if (url.includes("/orders")) {
             if (!created) return json({}, 404);
+            if (init?.method === "GET" && outageAfterCreate) {
+              outageAfterCreate = false;
+              throw new Error("Invented provider lookup outage after one order create");
+            }
             const order = { id: orderId, external_id: payoutKey,
               created_at: new Date().toISOString(), status: "EXECUTED",
               rewards: [{ products: ["sandbox_visa"],
@@ -781,9 +786,31 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         const batchInput = { client: typedDb, apiKey: "TEST_browser_fixture",
           respondentId: first.respondent_id, requestId: batchRequestId,
           annualCapCents: 200_000, fictionalProvider: true, request };
+        expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
+        expect(orderPosts).toBe(1);
+        const pendingPayout = await db.from("payouts")
+          .select("id,state,tremendous_order_id")
+          .eq("respondent_id", first.respondent_id).eq("state", "pending").single();
+        expect(pendingPayout.error).toBeNull();
+        if (!pendingPayout.data) throw new Error("Pending fictional payout missing");
+        expect(pendingPayout.data.tremendous_order_id).toBeNull();
+        const beforeObservation = await db.from("gate2_payout_events")
+          .select("id").eq("payout_id", pendingPayout.data.id);
+        expect(beforeObservation.error).toBeNull();
+        expect(beforeObservation.data).toHaveLength(0);
+        await respondent.goto("/r/earnings");
+        await expect(respondent.getByRole("heading", { name: "Delivered" })
+          .locator("..")).toContainText("$0.00");
+        await expect(respondent.getByText("Payout pending").first()).toBeVisible();
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(orderPosts).toBe(1);
+        const afterObservation = await db.from("gate2_payout_events")
+          .select("id,observation_origin")
+          .eq("payout_id", pendingPayout.data.id);
+        expect(afterObservation.error).toBeNull();
+        expect(afterObservation.data).toHaveLength(1);
+        expect(afterObservation.data?.[0]?.observation_origin).toBe("fictional");
         await respondent.goto("/r/earnings");
         await respondent.setViewportSize({ width: 320, height: 740 });
         await respondent.reload();
