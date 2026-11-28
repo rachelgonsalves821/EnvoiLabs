@@ -72,17 +72,20 @@ foreach ($directory in @('migrations', 'templates')) {
     $inputFiles += @{ Path = $file.FullName; Key = "browser-source/packages/db/$relative" }
   }
 }
-$manifest = foreach ($entry in ($inputFiles | Sort-Object Key -CaseSensitive)) {
-  if (-not (Test-Path -LiteralPath $entry.Path -PathType Leaf)) {
-    throw "Gate 1 source input is missing: $($entry.Key)"
+function Get-Gate1SourceInputHash($files) {
+  $manifest = foreach ($entry in ($files | Sort-Object Key -CaseSensitive)) {
+    if (-not (Test-Path -LiteralPath $entry.Path -PathType Leaf)) {
+      throw "Gate 1 source input is missing: $($entry.Key)"
+    }
+    if (((Get-Item -LiteralPath $entry.Path).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+      throw "Gate 1 source input is linked: $($entry.Key)"
+    }
+    "$($entry.Key)`t$((Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash.ToLowerInvariant())"
   }
-  if (((Get-Item -LiteralPath $entry.Path).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-    throw "Gate 1 source input is linked: $($entry.Key)"
-  }
-  "$($entry.Key)`t$((Get-FileHash -LiteralPath $entry.Path -Algorithm SHA256).Hash.ToLowerInvariant())"
+  $manifestBytes = [Text.Encoding]::UTF8.GetBytes(($manifest -join "`n") + "`n")
+  return [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes))
 }
-$manifestBytes = [Text.Encoding]::UTF8.GetBytes(($manifest -join "`n") + "`n")
-$actualInputs = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($manifestBytes))
+$actualInputs = Get-Gate1SourceInputHash $inputFiles
 Write-Output "Gate 1 source inputs: $($inputFiles.Count) files; SHA-256: $actualInputs"
 if ($actualInputs -ne $Gate1InputsSha256) {
   throw 'Gate 1 source migrations, templates, seed, config or package inputs changed'
@@ -106,6 +109,9 @@ Write-Output "combined_source=$head"
 # the combined checkout above.
 & $gate1Runner
 if ($LASTEXITCODE -ne 0) { throw 'Gate 1 standalone private Storage check failed' }
+if ((Get-Gate1SourceInputHash $inputFiles) -ne $Gate1InputsSha256) {
+  throw 'Gate 1 source inputs changed during the standalone Storage run'
+}
 Write-Output 'gate1_standalone_storage=passed'
 
 # Gate 2 runs against the coordinator-supplied combined source in a second,
