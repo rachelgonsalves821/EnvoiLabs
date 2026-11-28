@@ -2,29 +2,36 @@
 -- a reviewed report publication, including the global researcher-access grant.
 create or replace function internal.gate2_lock_screening_consent_write()
 returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+    study_ids uuid[] := array[]::uuid[];
+    respondent_ids uuid[] := array[]::uuid[];
+    locked_id uuid;
 begin
-    if tg_op = 'DELETE' then
+    if tg_op in ('UPDATE', 'DELETE') then
         if old.purpose in ('ai_screening', 'retention',
             'transcription_vendor', 'researcher_access') then
-            perform 1 from public.respondents
-                where id = old.respondent_id for update;
+            study_ids := array_append(study_ids, old.study_id);
+            respondent_ids := array_append(respondent_ids, old.respondent_id);
         end if;
-        return old;
     end if;
-    if tg_op = 'UPDATE' and old.purpose in
-        ('ai_screening', 'retention', 'transcription_vendor',
-            'researcher_access') then
-        perform 1 from public.respondents
-            where id = old.respondent_id for update;
-    end if;
-    if new.purpose in ('ai_screening', 'retention',
-        'transcription_vendor', 'researcher_access') then
-        if new.study_id is not null then
-            perform 1 from public.studies where id = new.study_id for update;
+    if tg_op in ('INSERT', 'UPDATE') then
+        if new.purpose in ('ai_screening', 'retention',
+            'transcription_vendor', 'researcher_access') then
+            study_ids := array_append(study_ids, new.study_id);
+            respondent_ids := array_append(respondent_ids, new.respondent_id);
         end if;
-        perform 1 from public.respondents
-            where id = new.respondent_id for update;
     end if;
+    -- Match the publisher's study-then-respondent lock order even when an
+    -- UPDATE moves a study-specific grant or respondent identity.
+    for locked_id in select distinct id from unnest(study_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.studies where id = locked_id for update;
+    end loop;
+    for locked_id in select distinct id from unnest(respondent_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.respondents where id = locked_id for update;
+    end if;
+    if tg_op = 'DELETE' then return old; end if;
     return new;
 end;
 $$;

@@ -1,6 +1,26 @@
 #!/usr/bin/env bash
 set -euo pipefail
 test_dir=${1:?Provide the disposable Supabase workdir}
+mutation=${2:-consent}
+case "$mutation" in
+  consent)
+    mutation_sql="insert into public.consents(respondent_id,purpose,granted,text_version)
+      values ('90500000-0000-4000-8000-000000000001',
+        'researcher_access', false, 'fixture-v1')" ;;
+  study_consent)
+    mutation_sql="update public.consents set granted = false,
+      study_id = '90600000-0000-4000-8000-000000000001'
+      where respondent_id = '90500000-0000-4000-8000-000000000001'
+        and purpose = 'researcher_access' and study_id is null" ;;
+  policy)
+    mutation_sql="update internal.gate1_redaction_policies
+      set revoked_at = clock_timestamp() where policy_digest = repeat('a',64)" ;;
+  source)
+    mutation_sql="update public.transcripts set redacted_text =
+      'A different qualified fictional source.'
+      where id = 'a9700000-0000-4000-8000-000000000005'" ;;
+  *) printf 'Unknown report race mutation: %s\n' "$mutation" >&2; exit 2 ;;
+esac
 command -v psql >/dev/null || { printf 'psql is required for report races.\n' >&2; exit 1; }
 status="$(supabase status --workdir "$test_dir" --output env 2>/dev/null)"
 db_url=''
@@ -93,22 +113,20 @@ if [[ $sleeping != 1 ]]; then
   printf 'Publisher did not reach the post-check publication insert.\n' >&2
   cat "$work/publisher.err" >&2; exit 1
 fi
-PGAPPNAME=envoi_gate3_withdraw_b psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
-  "insert into public.consents(respondent_id,purpose,granted,text_version)
-    values ('90500000-0000-4000-8000-000000000001',
-      'researcher_access', false, 'fixture-v1')" \
+PGAPPNAME=envoi_gate3_mutate_b psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "$mutation_sql" \
   >"$work/withdraw.out" 2>"$work/withdraw.err" & withdraw_pid=$!
 blocked=0
 for _ in $(seq 1 100); do
   observed="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
     "select count(*) from pg_stat_activity where application_name =
-      'envoi_gate3_withdraw_b' and wait_event_type = 'Lock'")"
+      'envoi_gate3_mutate_b' and wait_event_type = 'Lock'")"
   if [[ $observed == 1 ]]; then blocked=1; break; fi
   if ! kill -0 "$withdraw_pid" 2>/dev/null; then break; fi
   sleep 0.05
 done
 if [[ $blocked != 1 ]]; then
-  printf 'Consent withdrawal did not wait behind publication locks.\n' >&2
+  printf '%s mutation did not wait behind publication locks.\n' "$mutation" >&2
   cat "$work/withdraw.err" >&2; exit 1
 fi
 if ! wait "$publisher_pid"; then cat "$work/publisher.err" >&2; exit 1; fi
@@ -121,7 +139,7 @@ fresh="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
     select public.read_gate3_current_qualified_report(
       '90600000-0000-4000-8000-000000000001') is null" | tail -n 1)"
 if [[ $(tail -n 1 "$work/publisher.out") != t || $fresh != t ]]; then
-  printf 'Publication/withdrawal order or fresh report withholding failed.\n' >&2
+  printf 'Publication/%s order or fresh report withholding failed.\n' "$mutation" >&2
   exit 1
 fi
-printf 'Observed publication before blocked displayed-source consent withdrawal; fresh report withheld.\n'
+printf 'Observed publication before blocked %s mutation; fresh report withheld.\n' "$mutation"
