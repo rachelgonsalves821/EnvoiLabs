@@ -106,3 +106,81 @@ $$;
 create trigger gate1_confirm_requires_committed_write
     before update of confirmed_answer_id on internal.gate1_audio_uploads
     for each row execute function internal.gate1_confirm_requires_committed_write();
+
+-- Same-answer replay must recheck the current committed receipt too.
+create or replace function public.confirm_gate1_voice_answer(
+    supplied_owner_id uuid, supplied_session_id uuid, supplied_question_id uuid, supplied_audio_id uuid,
+    supplied_answer_id uuid, supplied_duration_ms integer, supplied_sha256 bytea, supplied_replace_answer_id uuid default null
+)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+declare
+    interview public.sessions%rowtype;
+    reservation internal.gate1_audio_uploads%rowtype;
+    answer public.answers%rowtype;
+    question_position integer;
+    replaced_audio uuid;
+    file_path text;
+begin
+    perform 1 from public.respondents where id = supplied_owner_id and status = 'active' for update;
+    if not found then raise insufficient_privilege; end if;
+    interview := internal.gate1_writable_session(supplied_session_id, supplied_owner_id);
+    if not internal.gate1_voice_allowed(supplied_owner_id, interview.study_id) then raise check_violation; end if;
+    if supplied_answer_id is null or supplied_duration_ms is null or supplied_duration_ms not between 1 and 180000
+        or octet_length(supplied_sha256) is distinct from 32 then raise invalid_parameter_value; end if;
+
+    select * into reservation from internal.gate1_audio_uploads
+    where id = supplied_audio_id and session_id = interview.id and question_id = supplied_question_id for update;
+    if not found then raise insufficient_privilege; end if;
+    file_path := interview.id::text || '/' || reservation.id::text;
+
+    if reservation.confirmed_answer_id is not null then
+        select * into answer from public.answers
+        where id = supplied_answer_id and id = reservation.confirmed_answer_id and kind = 'voice'
+            and duration_ms = supplied_duration_ms and audio_object_id = reservation.id;
+        if not found or not exists (
+            select 1 from pii.audio_objects where id = reservation.id and sha256 = supplied_sha256
+        ) then raise unique_violation; end if;
+        if exists (select 1 from internal.gate1_audio_write_cutover
+                where enabled)
+            and not internal.gate1_current_committed_audio_write(
+                supplied_owner_id, interview.id, supplied_question_id,
+                reservation.id, supplied_sha256)
+        then raise check_violation; end if;
+    else
+        if interview.state <> 'in_progress' or reservation.expires_at <= clock_timestamp() then raise check_violation; end if;
+        select position into question_position from public.guide_questions
+        where id = supplied_question_id and study_id = interview.study_id and position between 1 and 10;
+        if not found then raise check_violation; end if;
+        if supplied_replace_answer_id is not null then
+            if exists (select 1 from public.answers where session_id = interview.id and sequence > question_position)
+            then raise check_violation; end if;
+            delete from public.answers
+            where id = supplied_replace_answer_id and session_id = interview.id and guide_question_id = supplied_question_id
+                and probe_id is null and kind = 'voice'
+            returning audio_object_id into replaced_audio;
+            if not found then raise check_violation; end if;
+            update pii.audio_objects set delete_after = clock_timestamp() where id = replaced_audio;
+        elsif question_position <> coalesce((
+            select max(sequence) + 1 from public.answers where session_id = interview.id and probe_id is null
+        ), 1) then raise check_violation;
+        end if;
+
+        insert into pii.audio_objects (id, storage_path, sha256, bytes, mime)
+        values (reservation.id, file_path, supplied_sha256, reservation.bytes, reservation.mime);
+        insert into public.answers (id, session_id, study_id, guide_question_id, kind, audio_object_id, duration_ms, sequence)
+        values (supplied_answer_id, interview.id, interview.study_id, supplied_question_id,
+            'voice', reservation.id, supplied_duration_ms, question_position)
+        returning * into answer;
+        insert into internal.gate1_answer_jobs (answer_id) values (answer.id);
+        update internal.gate1_audio_uploads set confirmed_answer_id = answer.id where id = reservation.id;
+    end if;
+
+    return jsonb_build_object('answer', jsonb_build_object(
+        'id', answer.id, 'sessionId', answer.session_id, 'guideQuestionId', answer.guide_question_id,
+        'kind', answer.kind, 'probeId', answer.probe_id, 'durationMs', answer.duration_ms, 'sequence', answer.sequence,
+        'createdAt', to_char(answer.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+        'updatedAt', to_char(answer.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+    ));
+end;
+$$;
