@@ -15,7 +15,7 @@ export interface LLMResponse {
 }
 
 export interface LLMProvider {
-  generate(request: LLMRequest): Promise<LLMResponse>;
+  generate(request: LLMRequest, signal?: AbortSignal): Promise<LLMResponse>;
 }
 
 export interface TranscriptionRequest {

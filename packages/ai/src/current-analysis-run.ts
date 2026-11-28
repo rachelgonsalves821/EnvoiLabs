@@ -46,10 +46,13 @@ export interface CurrentAnalysisPort {
   /** Atomic compare-and-store of a restricted proposal, never a public report. */
   writePrivateProposal(input: { readonly studyId: string; readonly bindingDigest: string;
     readonly bindingKey: string; readonly snapshot: FrozenQualifiedAnalysisSnapshot;
+    /** Gate 2 must reject expiry under its final transaction lock. */
+    readonly deadlineAtEpochMs: number;
     readonly draft: AnalystMapReduceDraft;
     readonly screened: ScreenedAnalystEvidence;
     readonly qualification: PrivateAnalysisQualification;
-    readonly attestation: PrivateAnalysisAttestation }): Promise<boolean>;
+    readonly attestation: PrivateAnalysisAttestation },
+    signal?: AbortSignal): Promise<boolean>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -156,7 +159,8 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
             promptVersion: request.promptVersion, promptDigest: request.promptDigest,
             bindingDigest })) === true,
     };
-    const draft = await deadline.run(() => runAnalystMapReduceDraft(adapter, provider, input));
+    const draft = await deadline.run(() => runAnalystMapReduceDraft(adapter, provider,
+      input, deadline));
     if (!draft || !await stillCurrent()) return "withheld";
     const screened = await deadline.run(() => screenAnalystMapReduceV2Evidence(adapter, draft));
     if (!screened || screened.themes.length === 0 || screened.decisions.length === 0
@@ -176,9 +180,11 @@ export async function runCurrentQualifiedAnalysis(port: CurrentAnalysisPort,
       || attestation.draftDigest !== qualification.draftDigest
       || attestation.screenedDigest !== qualification.screenedDigest
       || !await stillCurrent() || deadline.expired()) return "withheld";
-    const stored = await deadline.run(() => port.writePrivateProposal({
+    const stored = await deadline.run((signal) => port.writePrivateProposal({
       studyId: input.studyId, bindingDigest, bindingKey: key, snapshot: first,
-      draft, screened, qualification, attestation }));
+      deadlineAtEpochMs: deadline.expiresAtEpochMs,
+      draft, screened, qualification, attestation }, signal));
     return stored === true && !deadline.expired() ? "stored" : "withheld";
   } catch { return "withheld"; }
+  finally { deadline.cancel(); }
 }

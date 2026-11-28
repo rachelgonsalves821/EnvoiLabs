@@ -104,7 +104,7 @@ export function createAnthropicProvider(options: AnthropicOptions): LLMProvider 
     throw new ProviderError("anthropic", "configuration");
   }
   return {
-    async generate(request) {
+    async generate(request, signal) {
       const { data, latencyMs } = await transport.post("https://api.anthropic.com/v1/messages", {
         "x-api-key": options.apiKey,
         "anthropic-version": "2023-06-01",
@@ -114,7 +114,7 @@ export function createAnthropicProvider(options: AnthropicOptions): LLMProvider 
         max_tokens: options.maxTokens,
         system: request.system,
         messages: request.messages.map(({ role, content }) => ({ role, content })),
-      }));
+      }), signal);
 
       if (!isRecord(data) || typeof data.model !== "string" || !data.model
         || data.stop_reason !== "end_turn" || !Array.isArray(data.content) || !isRecord(data.usage)) {

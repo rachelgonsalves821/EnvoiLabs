@@ -1,5 +1,5 @@
 import type { LLMProvider, LLMRequest, LLMResponse } from "./index.js";
-import { analystDeadline } from "./analyst-deadline.js";
+import { analystDeadline, type AnalystDeadline } from "./analyst-deadline.js";
 import { analystTextDigest, type AnalystDraftPort, type AnalystDraftResult,
   type AnalystSourceSnapshot } from "./analyst-draft.js";
 import { screenAnalystV2Evidence, type ScreenedAnalystEvidence } from
@@ -132,8 +132,9 @@ function validResponse(response: LLMResponse, model: string): boolean {
  * Platform must independently enforce the purpose, approved-complete threshold, source receipts
  * and report publication transaction. This function never publishes model text. */
 export async function runAnalystMapReduceDraft(port: AnalystMapReducePort, provider: LLMProvider,
-  input: AnalystMapReduceInput): Promise<AnalystMapReduceDraft | null> {
-  const deadline = analystDeadline(input.timeoutMs);
+  input: AnalystMapReduceInput,
+  execution?: AnalystDeadline): Promise<AnalystMapReduceDraft | null> {
+  const deadline = execution ?? analystDeadline(input.timeoutMs);
   if (!uuid.test(input.studyId) || !nonblank(input.providerModel) || !deadline
     || !nonblank(input.mapPromptVersion) || !nonblank(input.mapSystemPrompt)
     || !nonblank(input.reducePromptVersion) || !nonblank(input.reduceSystemPrompt)) return null;
@@ -168,7 +169,7 @@ export async function runAnalystMapReduceDraft(port: AnalystMapReducePort, provi
           transcriptId: source.transcriptId, sourceVersion: source.sourceVersion,
           redactedText: source.redactedText,
         }) }] };
-      const result = await bounded(() => provider.generate(request));
+      const result = await bounded((signal) => provider.generate(request, signal));
       if (!validResponse(result, input.providerModel)
         || !validMap(result.output, source.transcriptId, source.sourceVersion, source.questionId,
           source.redactedText, snapshot.hypotheses)
@@ -184,11 +185,11 @@ export async function runAnalystMapReduceDraft(port: AnalystMapReducePort, provi
     }
     if (!await current(input.reducePromptVersion, promptDigest)
       || !await current(input.reducePromptVersion, promptDigest)) return null;
-    const reduced = await bounded(() => provider.generate({ purpose: "ai_analysis",
+    const reduced = await bounded((signal) => provider.generate({ purpose: "ai_analysis",
       promptVersion: input.reducePromptVersion, system: input.reduceSystemPrompt,
       messages: [{ role: "user", content: JSON.stringify({ studyId: snapshot.studyId,
         decisionQuestion: snapshot.decisionQuestion, hypotheses: snapshot.hypotheses,
-        guideQuestions: snapshot.guideQuestions, maps }) }] }));
+        guideQuestions: snapshot.guideQuestions, maps }) }] }, signal));
     if (!validResponse(reduced, input.providerModel)
       || !await current(input.reducePromptVersion, promptDigest)) return null;
     recordUsage(reduced);
@@ -220,6 +221,7 @@ export async function runAnalystMapReduceDraft(port: AnalystMapReducePort, provi
       inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"),
       latencyMs: sum("latencyMs"), costMicros: sum("costMicros") };
   } catch { return null; }
+  finally { if (!execution) deadline.cancel(); }
 }
 
 /** Screen a map/reduce draft only while the frozen brief and question bindings

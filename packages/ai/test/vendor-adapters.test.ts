@@ -68,6 +68,27 @@ describe("Anthropic adapter", () => {
       provider: "anthropic", kind: "http", status: 429, message: "anthropic: http (HTTP 429).",
     });
   });
+
+  it("honors the shared analyst abort before and during a fictional transport", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>((_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(Error("cancelled")),
+          { once: true });
+      }));
+    const provider = createAnthropicProvider({ ...anthropicOptions, fetch });
+    const already = new AbortController();
+    already.abort();
+    await expect(provider.generate(request, already.signal)).rejects.toMatchObject({
+      kind: "timeout" });
+    expect(fetch).not.toHaveBeenCalled();
+    const current = new AbortController();
+    const pending = provider.generate(request, current.signal);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const supplied = fetch.mock.calls[0]?.[1]?.signal;
+    current.abort();
+    await expect(pending).rejects.toMatchObject({ kind: "timeout" });
+    expect(supplied?.aborted).toBe(true);
+  });
 });
 
 describe("transcription adapters", () => {

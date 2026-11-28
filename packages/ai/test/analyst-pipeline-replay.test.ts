@@ -121,7 +121,9 @@ it("stores only a complete current-qualified private proposal and withholds stal
   const port = { readFrozenCurrent: vi.fn(async () => current),
     authorizeCurrent, attestPrivateOutput, writePrivateProposal };
   const generate = vi.fn(async (request: { promptVersion: string;
-    messages: readonly { content: string }[] }): Promise<LLMResponse> => {
+    messages: readonly { content: string }[] },
+    signal?: AbortSignal): Promise<LLMResponse> => {
+    if (signal?.aborted) throw new Error("cancelled fictional analysis");
     if (request.promptVersion === prompt.mapPromptVersion) {
       const payload = JSON.parse(request.messages[0]!.content) as { transcriptId: string };
       const source = qualifiedSources.find((item) => item.transcriptId === payload.transcriptId)!;
@@ -157,7 +159,8 @@ it("stores only a complete current-qualified private proposal and withholds stal
       promptDigest: await analystTextDigest(prompt.mapSystemPrompt) },
     reduce: { providerModel: prompt.providerModel,
       promptVersion: prompt.reducePromptVersion,
-      promptDigest: await analystTextDigest(prompt.reduceSystemPrompt) } }));
+      promptDigest: await analystTextDigest(prompt.reduceSystemPrompt) },
+    deadlineAtEpochMs: expect.any(Number) }), expect.any(AbortSignal));
   generate.mockClear();
   serviceWrite.mockClear();
   for (const bad of [
@@ -196,6 +199,8 @@ it("stores only a complete current-qualified private proposal and withholds stal
     .toBe(await qualifiedAnalysisBindingKey(frozen, studyId));
   expect(writePrivateProposal.mock.calls[0]![0].bindingDigest)
     .toBe(await analystTextDigest(writePrivateProposal.mock.calls[0]![0].bindingKey));
+  expect(writePrivateProposal.mock.calls[0]![0].deadlineAtEpochMs)
+    .toBeGreaterThan(Date.now() - 10_000);
   const stored = writePrivateProposal.mock.calls[0]![0];
   expect(stored.qualification).toMatchObject({ scope: "private_evidence_only",
     studyId, quoteId: frozen.quoteId, reviewerReceiptId: frozen.reviewerReceiptId,
@@ -369,7 +374,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   reviewedCurrent = { snapshot: frozen, review };
   const staleAuthorization = { ...authorizeDecision.mock.calls[0]![0],
     authorizationReceiptId: id(730), reviewerAuthUserId: review.reviewerAuthUserId,
-    action: "accept", quoteId: review.quoteId,
+    action: "accept" as const, quoteId: review.quoteId,
     sourceSetVersion: id(732), consentRevision: review.consentRevision,
     reviewerReceiptId: review.reviewerReceiptId, briefVersion: review.briefVersion,
     guideDigest: review.guideDigest, pricingConfigVersion: review.pricingConfigVersion };
@@ -511,10 +516,92 @@ it("stores only a complete current-qualified private proposal and withholds stal
     output: { version: 1, codes: [] } }));
   expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("withheld");
   expect(writePrivateProposal).not.toHaveBeenCalled();
-  generate.mockReset().mockImplementation(() => new Promise(() => undefined));
+  let enteredProvider: () => void = () => undefined;
+  let releaseProvider: (value: LLMResponse) => void = () => undefined;
+  const providerEntered = new Promise<void>((resolve) => { enteredProvider = resolve; });
+  let providerSignal: AbortSignal | undefined;
+  generate.mockReset().mockImplementationOnce((request, signal) => {
+    if (request.promptVersion !== prompt.mapPromptVersion)
+      throw new Error("unexpected fictional reduce call");
+    providerSignal = signal;
+    enteredProvider();
+    return new Promise<LLMResponse>((resolve) => { releaseProvider = resolve; });
+  });
+  writePrivateProposal.mockClear();
+  vi.useFakeTimers();
+  try {
+    const pending = runCurrentQualifiedAnalysis(port, { generate },
+      { ...prompt, timeoutMs: 1000 });
+    await providerEntered;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await pending).toBe("withheld");
+    expect(providerSignal?.aborted).toBe(true);
+    releaseProvider({ output: { version: 1 }, model: prompt.providerModel,
+      inputTokens: 1, outputTokens: 1, latencyMs: 1, costMicros: 0 });
+    await Promise.resolve();
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(writePrivateProposal).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+  generate.mockReset().mockImplementation(async (request, signal) => {
+    if (generate.mock.calls.length === 20) await vi.advanceTimersByTimeAsync(1000);
+    if (signal?.aborted) throw new Error("cancelled cumulative fictional map");
+    return normalGenerate(request);
+  });
+  writePrivateProposal.mockClear();
+  vi.useFakeTimers();
+  try {
+    expect(await runCurrentQualifiedAnalysis(port, { generate },
+      { ...prompt, timeoutMs: 1000 })).toBe("withheld");
+    expect(generate).toHaveBeenCalledTimes(20);
+    expect(generate.mock.calls.every(([request]) =>
+      request.promptVersion === prompt.mapPromptVersion)).toBe(true);
+    expect(writePrivateProposal).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+  generate.mockReset().mockImplementation(normalGenerate);
   expect(await runCurrentQualifiedAnalysis(port, { generate },
-    { ...prompt, timeoutMs: 30 })).toBe("withheld");
+    { ...prompt, timeoutMs: 300_001 })).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
+  const providerEnteredAgain = new Promise<void>((resolve) => { enteredProvider = resolve; });
+  generate.mockReset().mockImplementationOnce(() => {
+    enteredProvider();
+    return new Promise<LLMResponse>((resolve) => {
+      releaseProvider = (value) => resolve(value);
+    });
+  });
+  writePrivateProposal.mockClear();
+  const pendingChanged = runCurrentQualifiedAnalysis(port, { generate }, prompt);
+  await providerEnteredAgain;
+  current = { ...frozen, consentRevision: id(995) };
+  releaseProvider({ output: { version: 1 }, model: prompt.providerModel,
+    inputTokens: 1, outputTokens: 1, latencyMs: 1, costMicros: 0 });
+  expect(await pendingChanged).toBe("withheld");
+  expect(generate).toHaveBeenCalledTimes(1);
   expect(writePrivateProposal).not.toHaveBeenCalled();
+  current = frozen;
+  let enteredWrite: () => void = () => undefined;
+  let releaseWrite: (saved: boolean) => void = () => undefined;
+  const writeEntered = new Promise<void>((resolve) => { enteredWrite = resolve; });
+  let writeSignal: AbortSignal | undefined;
+  const delayedWrite = vi.fn((input: Parameters<
+    CurrentAnalysisPort["writePrivateProposal"]>[0], signal?: AbortSignal) => {
+    expect(input.deadlineAtEpochMs).toBeGreaterThan(Date.now());
+    writeSignal = signal;
+    enteredWrite();
+    return new Promise<boolean>((resolve) => { releaseWrite = resolve; });
+  });
+  vi.useFakeTimers();
+  try {
+    const pendingWrite = runCurrentQualifiedAnalysis({ ...port,
+      writePrivateProposal: delayedWrite }, { generate: normalGenerate },
+    { ...prompt, timeoutMs: 1000 });
+    await writeEntered;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await pendingWrite).toBe("withheld");
+    expect(writeSignal?.aborted).toBe(true);
+    releaseWrite(true);
+    await Promise.resolve();
+    expect(delayedWrite).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
 }, 60_000);
 
 it("replays ten distinct fictional answers through private evidence and score, then rejects stale input", async () => {

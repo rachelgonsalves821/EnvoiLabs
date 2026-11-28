@@ -30,10 +30,11 @@ export interface RestrictedAnalysisService extends RestrictedQualifiedAnalysisRe
     readonly map: PromptTuple; readonly reduce: PromptTuple;
     readonly snapshot: FrozenQualifiedAnalysisSnapshot;
     readonly bindingKey: string; readonly bindingDigest: string;
+    readonly deadlineAtEpochMs: number;
     readonly draft: AnalystMapReduceDraft;
     readonly screened: ScreenedAnalystEvidence;
     readonly draftJson: string; readonly screenedJson: string;
-    readonly outputReceiptId: string }): Promise<boolean>;
+    readonly outputReceiptId: string }, signal?: AbortSignal): Promise<boolean>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -77,7 +78,7 @@ export async function runCurrentQualifiedAnalysisFromService(
         qualifyText: (input) => service.qualifyText(input),
         attestExact: (input) => service.attestExact(input),
       }, request),
-      writePrivateProposal: async (request) => {
+      writePrivateProposal: async (request, signal) => {
         const current = await readFrozenCurrent(identity.studyId);
         const key = await qualifiedAnalysisBindingKey(current, identity.studyId);
         if (!current || !key || key !== request.bindingKey
@@ -90,13 +91,16 @@ export async function runCurrentQualifiedAnalysisFromService(
           || request.attestation.draftDigest !== request.qualification.draftDigest
           || request.attestation.screenedDigest !== request.qualification.screenedDigest)
           return false;
+        if (signal?.aborted || Date.now() >= request.deadlineAtEpochMs)
+          return false;
         return await service.writePrivateProposal({ ...identity, map, reduce,
           snapshot: current, bindingKey: key,
           bindingDigest: request.bindingDigest,
+          deadlineAtEpochMs: request.deadlineAtEpochMs,
           draft: request.draft, screened: request.screened,
           draftJson: request.qualification.draftJson,
           screenedJson: request.qualification.screenedJson,
-          outputReceiptId: request.attestation.receiptId }) === true;
+          outputReceiptId: request.attestation.receiptId }, signal) === true;
       },
     };
     return await runCurrentQualifiedAnalysis(port, provider, input);
