@@ -78,6 +78,11 @@ if (($RequireIntegrated115 -or $RequireIntegrated116) -and
       'packages\db\migrations\20261124020000_gate2_fictional_issuer_authority.sql') -PathType Leaf)) {
   throw 'Distinct fictional issuer migration 200 is absent from this source'
 }
+if ($RequireIntegrated116 -and
+    -not (Test-Path -LiteralPath (Join-Path $repo `
+      'packages\db\migrations\20261124019900_gate3_analysis_request_deadline.sql') -PathType Leaf)) {
+  throw 'Combined analyst migration 199 is absent from this source'
+}
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -or
     $RequireIntegrated115 -or $RequireIntegrated116) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
@@ -172,12 +177,12 @@ try {
       $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
       $RequireIntegrated116) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-      "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124020000') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated116) { '116|t|t|t|t|t' }
-      elseif ($RequireIntegrated115) { '115|t|t|t|t|t' }
-      elseif ($RequireIntegrated114) { '114|t|t|t|t|f' }
-      elseif ($RequireIntegrated113) { '113|t|t|t|f|f' }
-      else { '112|t|t|f|f|f' }
+      "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000') from supabase_migrations.schema_migrations"
+    $expected = if ($RequireIntegrated116) { '116|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated115) { '115|t|t|t|t|f|t' }
+      elseif ($RequireIntegrated114) { '114|t|t|t|t|f|f' }
+      elseif ($RequireIntegrated113) { '113|t|t|t|f|f|f' }
+      else { '112|t|t|f|f|f|f' }
     if ($LASTEXITCODE -ne 0 -or $storageReceipt -ne $expected) {
       throw "Integrated browser run requires exact migration receipt $expected; observed $storageReceipt"
     }
