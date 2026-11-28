@@ -808,3 +808,101 @@ Needs from others. None for the current redaction work.
 Contract or schema changes. None. The manifest registers test inputs. Publication still requires a passing report and a matching active database policy.
 
 Risks. The current candidate leaves portions of private information visible in synthetic inputs. Researcher transcript publication remains disabled.
+
+### 2026-11-23 — Gate 1 spoken contact and address development
+
+Done. Improved dictated email parsing for mixed spoken and written separators, explicit email labels and an adjacent validated phone number. Added bounded street and unit recognition. On a development replay of the completed second benchmark, the email count improved from 58 to 93 of 125 and the recognized address count improved from 42 to 43 of 58. The replay still altered 17 of 60 clean answers and 30 of 258 evidence spans. All 133 spoken-redaction unit tests passed against the combined changes. [Contact fixes](https://github.com/rachelgonsalves821/EnvoiLabs/pull/116)
+
+Next. Improve recall and evidence preservation on development data, then evaluate a new frozen candidate on a separate independent benchmark.
+
+Needs from others. None for the current development checks.
+
+Contract or schema changes. None.
+
+Risks. The development scores fall below the PRD recall floors. Researcher transcript publication remains disabled.
+
+### 2026-11-23 — Gate 1 redaction development and qualification readiness
+
+Done. Receipt seller and full postal address handling passed 144 pinned tests and the required GitHub checks. The isolated database test port fix passed its database, CI and disposable sign-in checks. On the 242-recording development replay, full masks on authored denominators were 124/124 phones, 94/125 emails, 45/61 names, 42/58 employers and 43/58 addresses. The paired floors require 123, 124, 58, 56 and 58 full masks respectively. The recognized spans leave a margin of one visible miss for phone, email, person and employer, and require every visible address span. [Receipt and postal change](https://github.com/rachelgonsalves821/EnvoiLabs/pull/135) · [Database check isolation](https://github.com/rachelgonsalves821/EnvoiLabs/pull/136)
+
+Next. Improve masking on development cases, evaluate a frozen candidate against the sealed independent benchmark, then rehearse hosted researcher publication with the matching policy and qualification report. The alternate speech model added no offset-safe redactions on primary text. A role-specific detector improved address masking on one development set and masked additional protected evidence on a separate stress set. Both remain experimental. [Development evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7120271896)
+
+Needs from others. None for the current development checks.
+
+Contract or schema changes. None.
+
+Risks. The candidate still falls below the paired recall floors. Researcher transcript publication remains disabled.
+
+### 2026-11-24 Gate 1 combined redaction replay
+
+Done. Replayed the guarded address, email and identity additions on the 242-recording development set. Speech full masks on the paired denominators were 124/124 phones, 97/125 emails, 47/61 names, 42/58 employers and 53/58 addresses. The additions left the measured evidence and clean-answer masking at the baseline levels of 29/258 and 17/60. The quote model was evaluated on annotation-selected gaps, so its performance across all answer types remains unverified. Two complementary local token classifiers added no complete name or employer masks. [Combined replay](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7134036614) · [Complementary detectors](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7134223322)
+
+Next. Close the remaining speech redaction and evidence-preservation gaps, then run the sealed independent benchmark against a frozen candidate. Rehearse hosted researcher publication only after a passing report.
+
+Needs from others. None for the current development checks.
+
+Contract or schema changes. None.
+
+Risks. The replay falls below the paired recall floors. Researcher transcript publication remains disabled.
+
+### 2026-11-24 Gate 1 qualification report validation
+
+Done. The private worker verifies the authored and speech totals against the existing recall floors before loading a model or reading answer text. It rejects missing controls, withheld answers and mismatched paired totals even when the pass flag is set. All 148 spoken-redaction tests passed, including a synthetic contradictory report that stopped before model loading or private input.
+
+Next. Freeze the improved redaction candidate with the updated validation code, run independent qualification, then verify hosted researcher publication.
+
+Needs from others. None for redaction development and testing.
+
+Contract or schema changes. None. The next qualification must use the updated worker source fingerprint.
+
+Risks. Researcher transcript publication remains disabled pending a passing independent result and the hosted rehearsal.
+
+### 2026-11-24 Gate 1 concurrent browser requests
+
+Done. The production-build Chromium test sent concurrent duplicate requests for study launch, invite acceptance and the second voice answer confirmation. Both calls returned the same successful response for each action. The database recorded one launch transition, one invite acceptance, one interview and exactly four distinct answers. After a fresh email sign-in the respondent resumed at question three, submitted, and entered quality hold. The researcher saw four redacted test transcripts only after the disposable fixture worker processed them. [IT-1.1, IT-1.3 and IT-1.5](../apps/web/e2e/gate1-slice.spec.ts)
+
+Next. Repeat the qualified publication journey on the dedicated hosted preview once the redactor passes independently.
+
+Needs from others. None for this browser check.
+
+Contract or schema changes. None.
+
+Risks. This trace uses a fixture redactor. The live publication check still requires the independently qualified policy.
+
+### 2026-11-24 Gate 1 abandoned upload cleanup
+
+Done. Draft PR #148 adds an opt-in cleanup step after interview expiry. The application handler and proposed service-only query removed a synthetic abandoned upload through disposable Storage. A valid confirmation that stayed open past expiry and an unexpired upload remained available. Cleanup removed a late upload on the next sweep, and a repeat found zero objects. Workspace typecheck, lint and 83 web tests passed. [Cleanup draft](https://github.com/rachelgonsalves821/EnvoiLabs/pull/148)
+
+Next. Integrate the shared migration and database types with Platform, then repeat the lifecycle tests on the integrated revision. [Gate 1 evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7141104642)
+
+Needs from others. The Platform migration owner has the tested query and generated signature for integration.
+
+Contract or schema changes. Proposed service-only `list_gate1_expired_audio` RPC. The app uses an explicit cleanup flag scoped to local development and Vercel Preview.
+
+Risks. Cleanup is off by default. The disposable result leaves hosted cleanup and researcher transcript qualification open.
+
+### 2026-11-28 Gate 1 private audio write and redaction
+
+Done. The exact shared Storage migration passed both orders of the write and withdrawal test on a disposable stack. Withdrawal before commit left no readable or staged file. An upload committed first kept the tested bytes and later application access was denied. The browser now waits for success after a same-origin upload conflict. [Storage evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7241003668)
+
+Done. The latest synthetic development replay restored one omitted employer while preserving the other private masks and annotated evidence. With that recovery the open-development employer count is 56 of 58. [Redaction evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7241067386)
+
+Next. Verify a lost-acknowledgement retry and answer confirmation against an exact committed upload receipt. Freeze a joint redaction candidate and score transfer and independent qualification before hosted researcher publication.
+
+Needs from others. Platform owns the shared receipt and confirmation checks. The route and researcher publication remain disabled pending integrated acceptance.
+
+Contract or schema changes. The verified disposable run used exact shared migrations through the Storage preflight fence. This checkout adds no shared database migration.
+
+Risks. The browser and contract tests use local fixtures and do not prove hosted behavior. The employer development result does not establish independent redaction qualification.
+
+### 2026-11-28 Gate 1 upload acknowledgement and confirmation
+
+Done. The same-origin upload validates the exact request bytes and issues its approval on the server. A missing acknowledgement can recover only after the committed receipt and private byte readback match. The real route handlers passed a disposable Auth, Storage and database check for a discarded acknowledgement, changed-byte denial, one durable answer and denial after consent withdrawal and regrant. [Route and database evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7241429319)
+
+Next. Integrate the isolated app files into the coordinated Gate 1 revision. Verify the receipt behavior through the hosted request path with a synthetic browser session. Independent redaction qualification still gates researcher publication.
+
+Needs from others. The integration owner has the exact receipt and route evidence. Hosted approval and issuer provisioning remain pending.
+
+Contract or schema changes. Uses the shared authenticated receipt and service-only confirmation guard from migration 207. No shared database files are changed in this checkout.
+
+Risks. The disposable test exercises the app handlers directly without a hosted proxy. The new path stays off by default.

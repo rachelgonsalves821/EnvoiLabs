@@ -21,15 +21,22 @@ async function putAudio(url: string, blob: Blob, signal: AbortSignal) {
   if (signal.aborted) cancel();
   else signal.addEventListener("abort", cancel);
   try {
-    const response = await fetch(url, {
+    const target = new URL(url);
+    const appTransfer = target.origin === window.location.origin &&
+      target.pathname === "/api/respondent/answers/upload";
+    const response = await fetch(target, {
       method: "PUT", headers: { "Content-Type": blob.type }, body: blob,
-      credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
+      credentials: appTransfer ? "same-origin" : "omit",
+      referrerPolicy: "no-referrer", redirect: "error", signal: controller.signal,
     });
     if (response.ok) return 200;
-    if (response.status === 400) {
+    // The app endpoint succeeds only after a write or an exact committed receipt.
+    // Older provider URLs still report a retry of an existing object as a conflict.
+    if (!appTransfer && response.status === 409) return 200;
+    if (!appTransfer && response.status === 400) {
       const error: unknown = await response.json().catch(() => null);
       if (error && typeof error === "object" && "message" in error
-        && error.message === "The resource already exists") return 409;
+        && error.message === "The resource already exists") return 200;
     }
     return response.status;
   } catch {
@@ -61,9 +68,7 @@ async function stage({ take, transfer, scope, signal }: VoiceTransferInput) {
   const reservation = transfer.reservation;
   if (!reservation.uploaded) {
     const status = await putAudio(reservation.uploadUrl, take.blob, signal);
-    // An earlier PUT can succeed even if its acknowledgement was lost. In that case
-    // storage may reject the retry. The confirm endpoint checks the reserved object's metadata.
-    if (status !== 200 && status !== 409) return status;
+    if (status !== 200) return status;
     if (status === 200 && process.env.NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED === "true")
       reservation.uploadClock = browserProbeClockStamp();
     reservation.uploaded = true;
