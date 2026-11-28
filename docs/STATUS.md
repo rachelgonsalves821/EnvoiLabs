@@ -906,3 +906,17 @@ Needs from others. The integration owner has the exact receipt and route evidenc
 Contract or schema changes. Uses the shared authenticated receipt and service-only confirmation guard from migration 207. No shared database files are changed in this checkout.
 
 Risks. The disposable test exercises the app handlers directly without a hosted proxy. The new path stays off by default.
+
+### 2026-11-28 Gate 1 combined upload and expiry checks
+
+Done. The app-handler upload and receipt test passed at exact combined commit `e41940e` with 123 migrations. The shared expiry correction at `4fbd976` passed separately with app handlers and private Storage. A current confirmed answer replayed after its upload window closed. An expired unconfirmed upload and old receipts after consent withdrawal or regrant stayed denied. Both disposable projects stopped with no remaining named containers. [Combined check](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7241616906) [Exact expiry check](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7246960831)
+
+Done. The experimental address policy fully masked 16 of 16 planted addresses on 24 previously reviewed synthetic recordings without masking additional annotated research text. A separate 242-recording open replay found zero changes. [Address evidence](https://github.com/rachelgonsalves821/EnvoiLabs/issues/4#issuecomment-7241637596)
+
+Next. Verify the selected shared expiry correction with the combined app and complete joint redaction transfer and independent qualification.
+
+Needs from others. The shared integration owner has the exact migration and fixture receipts.
+
+Contract or schema changes. This checkout adds an opt-in regression check. The shared read policy allows replay of a previously confirmed answer after upload expiry only with its exact current receipt.
+
+Risks. The tests use disposable app handlers without a hosted proxy. The address examples informed the rule, so independent qualification is still pending.

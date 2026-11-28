@@ -102,9 +102,37 @@ it.runIf(!!signingKey)("recovers the exact stored take through the real route ha
   expect((await confirm(first.id, guideQuestionId, answer)).status).toBe(200);
   expect(sql("select count(*) from public.answers where id = '" + answer + "'")).toBe("1");
   console.log("same_origin_prior_commit_retry_and_confirm_once=passed");
+  if (process.env.ENVOI_STORAGE_TEST_CONFIRMED_EXPIRY === "1") {
+    sql("update internal.gate1_audio_uploads set expires_at = clock_timestamp() - interval '1 second' where id = '"
+      + first.id + "'");
+    const legacyScope = await respondent.rpc("read_gate1_audio_reservation", {
+      supplied_session_id: sessionId, supplied_question_id: guideQuestionId, supplied_audio_id: first.id,
+    });
+    expect(legacyScope.error).toBeNull();
+    const afterExpiry = await confirm(first.id, guideQuestionId, answer);
+    expect(sql("select count(*) from public.answers where id = '" + answer + "'")).toBe("1");
+    expect(afterExpiry.status, "a confirmed answer remains replayable after upload expiry with unchanged consent").toBe(200);
+    expect((await afterExpiry.json()).answer.id).toBe(answer);
+    console.log("confirmed_current_answer_replayed_after_upload_expiry=passed");
+  }
 
   const second = await begin(secondQuestion);
   expect((await put(second.url)).status).toBe(200);
+  if (process.env.ENVOI_STORAGE_TEST_CONFIRMED_EXPIRY === "1") {
+    sql("update internal.gate1_audio_uploads set expires_at = clock_timestamp() - interval '1 second' where id = '"
+      + second.id + "'");
+    const expiredReceipt = await respondent.rpc("read_gate1_audio_write_receipt", {
+      supplied_session_id: sessionId, supplied_question_id: secondQuestion, supplied_audio_id: second.id,
+      supplied_sha256: expected,
+    });
+    expect(expiredReceipt.error).toBeNull();
+    expect(expiredReceipt.data).toBe(false);
+    expect((await confirm(second.id, secondQuestion, randomUUID())).status).toBe(409);
+    expect(sql("select count(*) from public.answers where session_id = '" + sessionId + "'")).toBe("1");
+    console.log("expired_unconfirmed_write_remains_denied=passed");
+    sql("update internal.gate1_audio_uploads set expires_at = clock_timestamp() + interval '1 hour' where id = '"
+      + second.id + "'");
+  }
   for (const allowRecording of [false, true]) {
     expect((await respondent.rpc("save_gate1_consent", {
       decisions: ["recording", "transcription_vendor", "retention", "researcher_access"]
