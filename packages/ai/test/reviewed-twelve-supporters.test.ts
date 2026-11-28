@@ -7,7 +7,8 @@ import { assembleReviewedAnalysisText } from "../src/reviewed-analysis-text.js";
 import { assembleReviewedReportFromService,
   type RestrictedReviewedReportService } from
   "../src/reviewed-report-service-adapter.js";
-import type { FrozenQualifiedAnalysisSnapshot } from "../src/current-analysis-run.js";
+import { qualifiedAnalysisBindingKey, type FrozenQualifiedAnalysisSnapshot } from
+  "../src/current-analysis-run.js";
 import type { TrustedReviewedAnalysisDecision } from
   "../src/reviewed-analysis-decision.js";
 import type { LLMResponse } from "../src/index.js";
@@ -218,4 +219,13 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   reviewedCurrent = { snapshot: { ...frozen, consentRevision: id(908) }, review };
   expect(await assemble()).toBeNull();
   expect(await serviceAssemble()).toBeNull();
+  const policyRotated = { ...frozen, sources: frozen.sources.map((source) => ({
+    ...source, policyDigest: "d".repeat(64), receipt: { ...source.receipt,
+      policyDigest: "d".repeat(64) } })) };
+  expect(await qualifiedAnalysisBindingKey(policyRotated, studyId)).not.toBeNull();
+  let reads = 0;
+  trusted.loadCurrent.mockImplementation(async () => ({
+    snapshot: ++reads === 4 ? policyRotated : frozen, review }));
+  expect(await assemble()).toBeNull();
+  expect(reads).toBe(4);
 }, 60_000);
