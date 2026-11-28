@@ -114,6 +114,14 @@ select jsonb_build_object('version', 2, 'executiveAnswer', 'One soup order',
 from expected_report_quotes;
 grant select on expected_report_summary to service_role;
 grant select on expected_report_summary to gate3_report_qualifier;
+select ok(internal.gate3_summary_evidence_sides_disjoint(
+    (select payload from expected_report_summary)),
+    'one supporting source with no contradiction is side-consistent');
+select ok(not internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        payload #> '{themes,0,supportingQuotes}')
+        from expected_report_summary)),
+    'the same exact versioned source cannot support and contradict a theme');
 create temp table expected_reviews as
 select jsonb_build_array(jsonb_build_object(
     'proposalId', 'a9700000-0000-4000-8000-000000000021',
