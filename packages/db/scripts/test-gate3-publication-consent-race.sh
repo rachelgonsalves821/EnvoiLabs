@@ -30,7 +30,7 @@ if ! grep -q 'reviewer separately attests the current exact supporting source' \
 fi
 cat >>"$work/setup.sql" <<'SQL'
 reset role;
-create table public.gate3_race_payload as
+create table internal.gate3_race_payload as
 select 'a9700000-0000-4000-8000-000000000006'::uuid as report_id,
   summary.payload as summary, quotes.payload as quotes,
   reviews.payload as reviews,
@@ -39,13 +39,14 @@ select 'a9700000-0000-4000-8000-000000000006'::uuid as report_id,
 from expected_report_summary as summary
 cross join expected_report_quotes as quotes
 cross join expected_reviews as reviews;
-grant select on public.gate3_race_payload to service_role, gate3_report_qualifier;
+grant usage on schema internal to gate3_report_qualifier;
+grant select on internal.gate3_race_payload to service_role, gate3_report_qualifier;
 grant gate3_report_qualifier to postgres;
 set local role gate3_report_qualifier;
 select public.record_gate3_public_text_qualification(
   'a9700000-0000-4000-8000-000000000006',
-  (select summary from public.gate3_race_payload),
-  (select claims from public.gate3_race_payload),
+  (select summary from internal.gate3_race_payload),
+  (select claims from internal.gate3_race_payload),
   repeat('a',64), repeat('b',64),
   'a9700000-0000-4000-8000-000000000052');
 reset role;
@@ -77,7 +78,7 @@ psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/pause.sql" \
 PGAPPNAME=envoi_gate3_publish_a psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "set role service_role; select public.publish_gate3_reviewed_report(
     report_id, summary, claims, quotes, repeat('a',64), repeat('b',64),
-    reviews, positions) from public.gate3_race_payload" \
+    reviews, positions) from internal.gate3_race_payload" \
   >"$work/publisher.out" 2>"$work/publisher.err" & publisher_pid=$!
 sleeping=0
 for _ in $(seq 1 100); do
