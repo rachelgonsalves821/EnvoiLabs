@@ -1833,6 +1833,14 @@ export type Database = {
         Args: { supplied_answer_id?: string }
         Returns: Json
       }
+      claim_gate1_confirmed_audio_cleanup: {
+        Args: { supplied_limit: number }
+        Returns: {
+          audio_object_id: string
+          lease_id: string
+          storage_path: string
+        }[]
+      }
       claim_gate2_checkout_intent: {
         Args: { supplied_quote_id: string; supplied_study_id: string }
         Returns: Json
@@ -2012,6 +2020,14 @@ export type Database = {
           supplied_study_id: string
         }
         Returns: Json
+      }
+      finish_gate1_confirmed_audio_cleanup: {
+        Args: {
+          supplied_audio_object_id: string
+          supplied_lease_id: string
+          supplied_storage_path: string
+        }
+        Returns: boolean
       }
       freeze_gate2_marketplace_quote: {
         Args: {
