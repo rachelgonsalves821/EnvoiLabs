@@ -61,6 +61,14 @@ function quote(value: unknown, studyId: string): value is PublicReportQuote {
     && Number.isFinite(value.confidence) && value.confidence >= 0 && value.confidence <= 1;
 }
 
+function distinctEvidence(supporting: readonly PublicReportQuote[],
+  contradicting: readonly PublicReportQuote[]): boolean {
+  const keys = [...supporting, ...contradicting].map((item) =>
+    JSON.stringify([item.transcriptId.toLowerCase(), item.sourceVersion.toLowerCase(),
+      item.startChar, item.endChar, item.exactText]));
+  return new Set(keys).size === keys.length;
+}
+
 function theme(value: unknown, studyId: string): value is PublicReportTheme {
   if (!record(value) || !fields(value, ["claim", "count", "total", "confidence",
     "supportingQuotes", "contradictingQuotes"])) return false;
@@ -73,7 +81,9 @@ function theme(value: unknown, studyId: string): value is PublicReportTheme {
     && Array.isArray(value.supportingQuotes) && value.supportingQuotes.length >= 1
     && value.supportingQuotes.length <= 10 && value.supportingQuotes.every((item) => quote(item, studyId))
     && Array.isArray(value.contradictingQuotes)
-    && value.contradictingQuotes.every((item) => quote(item, studyId));
+    && value.contradictingQuotes.every((item) => quote(item, studyId))
+    && distinctEvidence(value.supportingQuotes as PublicReportQuote[],
+      value.contradictingQuotes as PublicReportQuote[]);
 }
 
 function snapshot(value: unknown, studyId: string): value is PublicReportSnapshot {

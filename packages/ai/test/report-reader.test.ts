@@ -93,4 +93,18 @@ describe("qualified report view and export boundary", () => {
         .toBe(accepted ? "ready" : "withheld");
     }
   });
+
+  it("withholds a quote repeated or assigned to both evidence sides", async () => {
+    for (const changed of [
+      { supportingQuotes: [quote, quote], contradictingQuotes: [] },
+      { supportingQuotes: [quote], contradictingQuotes: [quote] },
+    ]) {
+      const malformed = { ...current, summary: { ...current.summary,
+        themes: [{ ...current.summary.themes[0]!, ...changed }] } };
+      const port = { readCurrent: vi.fn().mockResolvedValue(malformed) };
+      expect(await readReportDisplay(port, studyId)).toEqual({ kind: "withheld",
+        exportAvailable: false });
+      expect(await exportCurrentReport(port, studyId)).toBeNull();
+    }
+  });
 });
