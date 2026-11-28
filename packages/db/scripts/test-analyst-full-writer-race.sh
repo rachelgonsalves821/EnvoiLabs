@@ -42,7 +42,7 @@ select 'a9900000-0000-4000-8000-000000000001'::uuid as study_id,
 grant select on public.gate3_analyst_race_fixture to service_role;
 commit;
 truncate table pii.gate3_private_analysis_proposals,
-  internal.gate3_analysis_requests;
+  internal.gate3_analysis_attempts, internal.gate3_analysis_requests;
 SQL
 psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/setup.sql" \
   >"$work/setup.out" 2>"$work/setup.err" || {
