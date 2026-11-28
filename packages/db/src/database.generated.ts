@@ -2108,6 +2108,18 @@ export type Database = {
         }
         Returns: Json
       }
+      issue_gate1_audio_write_ticket: {
+        Args: {
+          supplied_audio_id: string
+          supplied_bytes: number
+          supplied_mime: string
+          supplied_question_id: string
+          supplied_respondent_id: string
+          supplied_session_id: string
+          supplied_sha256: string
+        }
+        Returns: string
+      }
       launch_gate1_study: {
         Args: {
           supplied_organization_id: string
