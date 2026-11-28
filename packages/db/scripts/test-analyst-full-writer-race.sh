@@ -178,4 +178,6 @@ if [[ $after != 0 ]]; then
   printf 'Lock-delayed full writer stored a stale private proposal.\n' >&2
   exit 1
 fi
+psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  'drop table public.gate3_analyst_race_fixture;' >"$work/drop.out"
 printf 'Observed both full analyst writer deadline orders; late rows absent.\n'
