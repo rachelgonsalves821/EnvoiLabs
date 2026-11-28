@@ -77,7 +77,9 @@ async function fixture() {
     writeAttempt: vi.fn(async (row: Parameters<
       RestrictedAnalysisComposition["attempts"]["writeAttempt"]>[0]) =>
       row.requestId === identity.requestId),
-    reconcileLate: vi.fn(async () => true) };
+    reconcileLate: vi.fn(async (value: Parameters<
+      RestrictedAnalysisComposition["attempts"]["reconcileLate"]>[0]) =>
+      value.operationId === identity.requestId) };
   const validator = { qualifyText: vi.fn(async () => true),
     attestExact: vi.fn(async () => id(8)) };
   const privateWriter = { writePrivateProposal: vi.fn(async (proposal: Parameters<
