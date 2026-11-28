@@ -1,0 +1,106 @@
+import { analystTextDigest } from "./analyst-draft.js";
+import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
+import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
+import type { PrivateAnalysisQualification } from "./private-analysis-qualification.js";
+import { qualifyPrivateAnalysisOutput } from "./private-analysis-qualification.js";
+import type { VerifiedEvidence } from "./report-evidence.js";
+import { preflightReviewedAnalysisDecision, type ReviewedAnalysisDecisionPort,
+  type ReviewerItemAuthorization, type ReviewerItemRequest } from
+  "./reviewed-analysis-decision.js";
+
+/** Private publisher input only. A Gate 2 transaction must repeat the checks. */
+export interface RestrictedReviewedTextProposal {
+  readonly scope: "restricted_reviewed_text_proposal";
+  readonly studyId: string;
+  readonly proposalId: string;
+  readonly decisionReceiptId: string;
+  readonly bindingDigest: string;
+  readonly reviewDigest: string;
+  readonly quoteId: string;
+  readonly sourceSetVersion: string;
+  readonly consentRevision: string;
+  readonly reviewerReceiptId: string;
+  readonly briefVersion: number;
+  readonly guideDigest: string;
+  readonly pricingConfigVersion: number;
+  readonly themes: readonly { readonly position: number;
+    readonly claim: string; readonly claimQualificationReceiptId: string;
+    readonly confidence: "high" | "medium" | "low";
+    readonly count: number; readonly total: number;
+    readonly supportingQuotes: readonly VerifiedEvidence[];
+    readonly contradictingQuotes: readonly VerifiedEvidence[];
+    readonly authorizationReceiptId: string }[];
+  /** Restricted only; public hypotheses remain guarded by Gate 2. */
+  readonly hypotheses: readonly { readonly hypothesis: string;
+    readonly reviewedText: string;
+    readonly textQualificationReceiptId: string;
+    readonly themePositions: readonly number[];
+    readonly score: { readonly numerator: number; readonly denominator: number };
+    readonly interpretation: "more_supporting_evidence" |
+      "more_contradicting_evidence" | "balanced_or_mixed";
+    readonly authorizationReceiptId: string }[];
+}
+
+/** Assemble only persisted, independently authorized human decisions. */
+export async function assembleReviewedAnalysisText(
+  port: ReviewedAnalysisDecisionPort, studyId: string,
+  draft: AnalystMapReduceDraft, screened: ScreenedAnalystEvidence,
+  qualification: PrivateAnalysisQualification,
+): Promise<RestrictedReviewedTextProposal | null> {
+  try {
+    const preflight = await preflightReviewedAnalysisDecision(port, studyId,
+      draft, screened, qualification);
+    if (!preflight) return null;
+    const first = await port.loadCurrent(studyId);
+    if (!first || first.snapshot.studyId !== studyId
+      || JSON.stringify(await qualifyPrivateAnalysisOutput(first.snapshot, draft, screened))
+        !== JSON.stringify(qualification)) return null;
+    const { snapshot, review } = first;
+    if (review.proposalId !== preflight.proposalId
+      || review.decisionReceiptId !== preflight.decisionReceiptId
+      || review.bindingDigest !== preflight.bindingDigest) return null;
+    const receipts: ReviewerItemAuthorization[] = [];
+    for (const [kind, decisions] of [
+      ["theme", review.themes], ["hypothesis", review.hypotheses],
+    ] as const) {
+      for (const [index, decision] of decisions.entries()) {
+        const request: ReviewerItemRequest = { studyId,
+          proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
+          kind, position: index + 1,
+          itemDigest: await analystTextDigest(JSON.stringify(decision)),
+          bindingDigest: qualification.bindingDigest };
+        const receipt = await port.authorizeDecision(request);
+        if (!receipt) return null;
+        receipts.push(receipt);
+      }
+    }
+    if (await analystTextDigest(JSON.stringify({ review, authorizations: receipts }))
+      !== preflight.reviewDigest) return null;
+    const second = await port.loadCurrent(studyId);
+    if (!second || JSON.stringify(second) !== JSON.stringify(first)) return null;
+    const themes = review.themes.map((decision, index) => ({
+      position: decision.position, claim: decision.claim,
+      claimQualificationReceiptId: decision.claimQualificationReceiptId,
+      confidence: decision.confidence, count: decision.count, total: decision.total,
+      supportingQuotes: decision.supportingQuotes.map((quote) => ({ ...quote })),
+      contradictingQuotes: decision.contradictingQuotes.map((quote) => ({ ...quote })),
+      authorizationReceiptId: receipts[index]!.authorizationReceiptId,
+    }));
+    const hypotheses = review.hypotheses.map((decision, index) => ({
+      hypothesis: decision.hypothesis,
+      reviewedText: decision.reviewedText,
+      textQualificationReceiptId: decision.textQualificationReceiptId,
+      themePositions: [...decision.themePositions], score: { ...decision.score },
+      interpretation: decision.interpretation,
+      authorizationReceiptId: receipts[review.themes.length + index]!.authorizationReceiptId,
+    }));
+    return { scope: "restricted_reviewed_text_proposal", studyId,
+      proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
+      bindingDigest: preflight.bindingDigest, reviewDigest: preflight.reviewDigest,
+      quoteId: snapshot.quoteId, sourceSetVersion: snapshot.sourceSetVersion,
+      consentRevision: snapshot.consentRevision,
+      reviewerReceiptId: snapshot.reviewerReceiptId,
+      briefVersion: snapshot.briefVersion, guideDigest: snapshot.guideDigest,
+      pricingConfigVersion: snapshot.pricingConfigVersion, themes, hypotheses };
+  } catch { return null; }
+}

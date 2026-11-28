@@ -19,8 +19,10 @@ The immutable authorization receipt adds `authorizationReceiptId`,
 `guideDigest`, and `pricingConfigVersion`. The item digest commits to the
 reviewed claim text and qualification receipt, confidence, count and total,
 supporting and contradicting quote UUID/version/Unicode span/text for a theme;
-for a hypothesis it commits to its text, associated theme positions,
-numerator/denominator and interpretation. The preflight compares every field,
+for a hypothesis it commits to the original brief hypothesis, separately
+reviewed accept/edit text, its exact digest and independent text qualification
+receipt, associated theme positions, numerator/denominator and interpretation.
+The preflight compares every field,
 requalifies the exact frozen evidence, rereads the current source/review and
 reauthorizes every item. Its `reviewDigest` includes the review and all item
 receipts. It yields an opaque restricted preflight receipt, never publishable

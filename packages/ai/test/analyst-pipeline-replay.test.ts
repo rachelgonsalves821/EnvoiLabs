@@ -9,6 +9,7 @@ import { analystTextDigest } from "../src/analyst-draft.js";
 import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
 import { preflightReviewedAnalysisDecision,
   type TrustedReviewedAnalysisDecision } from "../src/reviewed-analysis-decision.js";
+import { assembleReviewedAnalysisText } from "../src/reviewed-analysis-text.js";
 import { createFrozenQualifiedAnalysisReader,
   parseFrozenQualifiedAnalysisSnapshot } from "../src/qualified-analysis-reader.js";
 import { attestQualifiedPrivateAnalysisOutput } from
@@ -300,7 +301,9 @@ it("stores only a complete current-qualified private proposal and withholds stal
       claimQualificationReceiptId: id(709), count: 7, total: 10,
       supportingQuotes: stored.screened.themes[0]!.supportingQuotes,
       contradictingQuotes: stored.screened.themes[0]!.contradictingQuotes }],
-    hypotheses: [{ hypothesis, action: "accept", themePositions: [1],
+    hypotheses: [{ hypothesis, action: "accept", reviewedText: hypothesis,
+      reviewedTextDigest: await analystTextDigest(hypothesis),
+      textQualificationReceiptId: id(712), themePositions: [1],
       score: { numerator: 4, denominator: 10 },
       interpretation: "more_supporting_evidence" }],
   };
@@ -328,6 +331,16 @@ it("stores only a complete current-qualified private proposal and withholds stal
     studyId, proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
   expect(authorizeDecision.mock.calls.map(([request]) => request.kind))
     .toEqual(["theme", "hypothesis", "theme", "hypothesis"]);
+  const assemble = () => assembleReviewedAnalysisText(trusted, studyId,
+    stored.draft, stored.screened, stored.qualification);
+  expect(await assemble()).toMatchObject({ scope: "restricted_reviewed_text_proposal",
+    studyId, sourceSetVersion: frozen.sourceSetVersion,
+    themes: [{ claim: review.themes[0]!.claim, count: 7, total: 10,
+      supportingQuotes: review.themes[0]!.supportingQuotes,
+      authorizationReceiptId: id(730) }],
+    hypotheses: [{ hypothesis, reviewedText: hypothesis,
+      score: { numerator: 4, denominator: 10 },
+      authorizationReceiptId: id(731) }] });
   authorizeDecision.mockResolvedValueOnce(null as never);
   expect(await preflight()).toBeNull();
   const currentAuthorization = authorizeDecision.getMockImplementation()!;
@@ -343,14 +356,29 @@ it("stores only a complete current-qualified private proposal and withholds stal
     ...review.themes[0]!, action: "edit", claim: editedClaim,
     claimDigest: await analystTextDigest(editedClaim) }] } };
   expect(await preflight()).toMatchObject({ scope: "restricted_review_preflight" });
+  expect((await assemble())?.themes[0]?.claim).toBe(editedClaim);
+  expect((await assemble())?.themes[0]?.claim).not.toBe(privateOutput.themes[0]!.claim);
+  const editedHypothesis = "Reviewed fictional receipt hypothesis";
+  reviewedCurrent = { snapshot: frozen, review: { ...review,
+    hypotheses: [{ ...review.hypotheses[0]!, action: "edit",
+      reviewedText: editedHypothesis,
+      reviewedTextDigest: await analystTextDigest(editedHypothesis) }] } };
+  expect((await assemble())?.hypotheses[0]?.reviewedText).toBe(editedHypothesis);
   reviewedCurrent = { snapshot: frozen, review };
-  authorizeDecision.mockResolvedValueOnce({ ...authorizeDecision.mock.calls[0]![0],
+  const staleAuthorization = { ...authorizeDecision.mock.calls[0]![0],
     authorizationReceiptId: id(730), reviewerAuthUserId: review.reviewerAuthUserId,
     action: "accept", quoteId: review.quoteId,
     sourceSetVersion: id(732), consentRevision: review.consentRevision,
     reviewerReceiptId: review.reviewerReceiptId, briefVersion: review.briefVersion,
-    guideDigest: review.guideDigest, pricingConfigVersion: review.pricingConfigVersion });
+    guideDigest: review.guideDigest, pricingConfigVersion: review.pricingConfigVersion };
+  authorizeDecision.mockResolvedValueOnce(staleAuthorization);
   expect(await preflight()).toBeNull();
+  authorizeDecision.mockResolvedValueOnce(staleAuthorization);
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, action: "edit", claim: "Changed fictional bytes" }] } };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review };
   for (const changed of [
     { ...review, themes: [{ ...review.themes[0]!, count: 8 }] },
     { ...review, themes: [{ ...review.themes[0]!, action: "drop" as const }] },
@@ -361,12 +389,17 @@ it("stores only a complete current-qualified private proposal and withholds stal
     { ...review, hypotheses: [] },
     { ...review, hypotheses: [{ ...review.hypotheses[0]!,
       score: { numerator: 7, denominator: 10 } }] },
+    { ...review, hypotheses: [{ ...review.hypotheses[0]!,
+      reviewedText: "Unqualified changed bytes" }] },
+    { ...review, hypotheses: [{ ...review.hypotheses[0]!,
+      textQualificationReceiptId: "missing" }] },
     { ...review, consentRevision: id(704) },
     { ...review, reviewerReceiptId: id(705) },
     { ...review, quoteId: id(706) },
   ]) {
     reviewedCurrent = { snapshot: frozen, review: changed };
     expect(await preflight()).toBeNull();
+    expect(await assemble()).toBeNull();
   }
   reviewedCurrent = { snapshot: { ...frozen, sources: frozen.sources.map((source, index) =>
     index === 0 ? { ...source, sourceVersion: id(707) } : source) }, review };

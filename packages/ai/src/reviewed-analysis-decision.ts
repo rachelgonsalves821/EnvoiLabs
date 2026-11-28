@@ -32,6 +32,9 @@ export interface TrustedReviewedAnalysisDecision {
     readonly contradictingQuotes: readonly VerifiedEvidence[] }[];
   readonly hypotheses: readonly { readonly hypothesis: string;
     readonly action: "accept" | "edit" | "drop";
+    readonly reviewedText: string;
+    readonly reviewedTextDigest: string;
+    readonly textQualificationReceiptId: string;
     readonly themePositions: readonly number[];
     readonly score: { readonly numerator: number; readonly denominator: number };
     readonly interpretation: "more_supporting_evidence" |
@@ -187,11 +190,19 @@ export async function preflightReviewedAnalysisDecision(
     const positions = new Set(review.themes.map((item) => item.position));
     const reviewedHypotheses = new Set<string>();
     for (const [index, decision] of review.hypotheses.entries()) {
-      if (!exact(decision, ["hypothesis", "action", "themePositions", "score",
-        "interpretation"]) || !exact(decision.score, ["numerator", "denominator"])
+      if (!exact(decision, ["hypothesis", "action", "reviewedText",
+        "reviewedTextDigest", "textQualificationReceiptId", "themePositions",
+        "score", "interpretation"])
+        || !exact(decision.score, ["numerator", "denominator"])
         || !snapshot.hypotheses.includes(decision.hypothesis)
         || reviewedHypotheses.has(decision.hypothesis)
         || !["accept", "edit"].includes(decision.action)
+        || !decision.reviewedText?.trim()
+        || !digest.test(decision.reviewedTextDigest)
+        || decision.reviewedTextDigest !== await analystTextDigest(decision.reviewedText)
+        || !uuid.test(decision.textQualificationReceiptId)
+        || (decision.action === "accept"
+          && decision.reviewedText !== decision.hypothesis)
         || !Array.isArray(decision.themePositions)
         || decision.themePositions.length === 0
         || new Set(decision.themePositions).size !== decision.themePositions.length
