@@ -42,4 +42,12 @@ describe("disposable fictional issuer receipt", () => {
     expect(() => localFictionalIssuerClient()).toThrow(/receipt does not match/u);
     expect(exec).not.toHaveBeenCalled();
   });
+
+  it("refuses extra output around an otherwise valid issuer receipt", async () => {
+    exec.mockReturnValue("NOTICE: unexpected output\nFICTIONAL_ISSUER:true\n");
+    const issuer = localFictionalIssuerClient();
+    expect(await issuer.rpc("claim_gate2_payout_issuer", {
+      supplied_payout_id: payoutId, supplied_origin: "fictional",
+    })).toMatchObject({ data: null, error: { message: /failed/u } });
+  });
 });

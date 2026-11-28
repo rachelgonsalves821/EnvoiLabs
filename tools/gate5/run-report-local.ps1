@@ -15,6 +15,7 @@ param(
   [switch]$RequireIntegrated114,
   [switch]$RequireIntegrated115,
   [switch]$RequireIntegrated116,
+  [switch]$RequireIntegrated117,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
@@ -25,21 +26,21 @@ if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
   throw 'Gate 2 owner Storage fixture is absent from this combined source'
 }
 if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
-    $RequireIntegrated115, $RequireIntegrated116).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated115, $RequireIntegrated116, $RequireIntegrated117).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
 }
 if ($IssuerRecovery -and ($Spec -ne 'gate2-marketplace.spec.ts' -or
     $FullWalkthrough -or -not ($RequireIntegrated114 -or $RequireIntegrated115 -or
-      $RequireIntegrated116))) {
-  throw 'Issuer recovery requires the short fictional marketplace case on exact 114 or 115 migrations'
+      $RequireIntegrated116 -or $RequireIntegrated117))) {
+  throw 'Issuer recovery requires the short fictional marketplace case on an exact 114 through 117 migration receipt'
 }
-if (($RequireIntegrated115 -or $RequireIntegrated116) -and
+if (($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
     ($Spec -ne 'gate2-marketplace.spec.ts' -or
     -not ($FullWalkthrough -or $IssuerRecovery))) {
   throw 'Distinct fictional issuer proof requires the marketplace fixture'
 }
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -or
-    $RequireIntegrated115 -or $RequireIntegrated116) -and
+    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
     -not ((($FullWalkthrough -or $IssuerRecovery) -and
       $Spec -eq 'gate2-marketplace.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
@@ -47,7 +48,7 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
 }
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
     $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
-    $RequireIntegrated116) {
+    $RequireIntegrated116 -or $RequireIntegrated117) {
   foreach ($required in @(
       'packages\db\migrations\20261124019500_gate3_private_output_structure.sql',
       'packages\db\migrations\20261124019600_gate3_probe_same_slot_current.sql',
@@ -64,7 +65,8 @@ if ($RequireIntegrated113 -and
       'packages\db\migrations\20261124019700_gate2_fictional_money_provenance.sql') -PathType Leaf)) {
   throw 'Integrated fictional money migration 197 is absent from this combined source'
 }
-if ($RequireIntegrated114 -or $RequireIntegrated115 -or $RequireIntegrated116) {
+if ($RequireIntegrated114 -or $RequireIntegrated115 -or $RequireIntegrated116 -or
+    $RequireIntegrated117) {
   foreach ($required in @(
       'packages\db\migrations\20261124019700_gate2_fictional_money_provenance.sql',
       'packages\db\migrations\20261124019800_gate2_payout_issuer_origin.sql')) {
@@ -73,18 +75,23 @@ if ($RequireIntegrated114 -or $RequireIntegrated115 -or $RequireIntegrated116) {
     }
   }
 }
-if (($RequireIntegrated115 -or $RequireIntegrated116) -and
+if (($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124020000_gate2_fictional_issuer_authority.sql') -PathType Leaf)) {
   throw 'Distinct fictional issuer migration 200 is absent from this source'
 }
-if ($RequireIntegrated116 -and
+if (($RequireIntegrated116 -or $RequireIntegrated117) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124019900_gate3_analysis_request_deadline.sql') -PathType Leaf)) {
   throw 'Combined analyst migration 199 is absent from this source'
 }
+if ($RequireIntegrated117 -and
+    -not (Test-Path -LiteralPath (Join-Path $repo `
+      'packages\db\migrations\20261124020100_gate3_analyst_attempt_ledger.sql') -PathType Leaf)) {
+  throw 'Combined analyst attempt migration 201 is absent from this source'
+}
 if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -or
-    $RequireIntegrated115 -or $RequireIntegrated116) -and
+    $RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) -and
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'apps\web\e2e\fixtures\gate5-same-study-report.sql') -PathType Leaf)) {
   throw 'Same-study fictional report fixture is absent from this combined source'
@@ -175,19 +182,20 @@ try {
   Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
   if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
       $RequireIntegrated113 -or $RequireIntegrated114 -or $RequireIntegrated115 -or
-      $RequireIntegrated116) {
+      $RequireIntegrated116 -or $RequireIntegrated117) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-      "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated116) { '116|t|t|t|t|t|t' }
-      elseif ($RequireIntegrated115) { '115|t|t|t|t|f|t' }
-      elseif ($RequireIntegrated114) { '114|t|t|t|t|f|f' }
-      elseif ($RequireIntegrated113) { '113|t|t|t|f|f|f' }
-      else { '112|t|t|f|f|f|f' }
+      "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
+    $expected = if ($RequireIntegrated117) { '117|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated116) { '116|t|t|t|t|t|t|f' }
+      elseif ($RequireIntegrated115) { '115|t|t|t|t|f|t|f' }
+      elseif ($RequireIntegrated114) { '114|t|t|t|t|f|f|f' }
+      elseif ($RequireIntegrated113) { '113|t|t|t|f|f|f|f' }
+      else { '112|t|t|f|f|f|f|f' }
     if ($LASTEXITCODE -ne 0 -or $storageReceipt -ne $expected) {
       throw "Integrated browser run requires exact migration receipt $expected; observed $storageReceipt"
     }
     Write-Output "Integrated required migrations: $storageReceipt"
-    if ($RequireIntegrated115 -or $RequireIntegrated116) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) {
       # Grants exist only in this named disposable database, matching Gate 2's
       # rolled-back pgTAP fixture. No hosted credential or login role is made.
       $roleReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
@@ -197,6 +205,15 @@ try {
         throw 'Disposable issuer role preflight failed or gained LOGIN'
       }
       Write-Output 'Disposable issuer role: NOLOGIN; postgres membership and extensions grants scoped locally'
+    }
+    if ($RequireIntegrated117) {
+      $analystReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
+        -v ON_ERROR_STOP=1 -c `
+        "select to_regclass('internal.gate3_analysis_attempts') is not null, has_table_privilege('service_role'::regrole, 'internal.gate3_analysis_attempts'::regclass, 'SELECT'), has_function_privilege('authenticated'::regrole, 'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)'::regprocedure, 'EXECUTE'), has_function_privilege('service_role'::regrole, 'public.reserve_gate3_analysis_attempt(uuid,uuid,text,text,text,text,text)'::regprocedure, 'EXECUTE')"
+      if ($LASTEXITCODE -ne 0 -or $analystReceipt -ne 't|f|f|t') {
+        throw "Private analyst attempt role receipt failed: $analystReceipt"
+      }
+      Write-Output "Private analyst attempts present, direct service SELECT denied, authenticated reserve denied, service reserve granted: $analystReceipt"
     }
   }
   $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
@@ -229,7 +246,7 @@ try {
   }
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
-    if ($RequireIntegrated115 -or $RequireIntegrated116) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117) {
       $env:ENVOI_GATE5_DISTINCT_ISSUER = '1'
     }
     Get-Content -LiteralPath (Join-Path $repo 'packages\db\scripts\gate2-visa-e2e-fixture.sql') -Raw |
@@ -265,7 +282,7 @@ try {
     $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
     $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
     $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
-    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $IssuerRecovery) {
+    if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or $IssuerRecovery) {
       $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
     }
     if ($Gate4Recovery) { $env:ENVOI_GATE5_PREPARE_GATE4 = '1' }
