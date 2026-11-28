@@ -186,12 +186,12 @@ values ('gate1-interview-audio',
 update internal.gate1_audio_write_cutover
 set enabled = true, enabled_at = clock_timestamp();
 set local role authenticated;
-select ok(public.read_gate1_committed_audio_write(
+select ok(public.read_gate1_audio_write_receipt(
     'a9930000-0000-4000-8000-000000000001',
     'a9910000-0000-4000-8000-000000000001',
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
     'current owner sees only the exact committed upload receipt');
-select ok(not public.read_gate1_committed_audio_write(
+select ok(not public.read_gate1_audio_write_receipt(
     'a9930000-0000-4000-8000-000000000001',
     'a9910000-0000-4000-8000-000000000001',
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
@@ -202,7 +202,7 @@ update storage.objects set user_metadata = jsonb_set(user_metadata,
 where bucket_id = 'gate1-interview-audio'
     and name = 'a9930000-0000-4000-8000-000000000001/' ||
         current_setting('envoi.gate1_audio_fresh');
-set local role authenticated;
+set local role service_role;
 select throws_ok($$select public.confirm_gate1_voice_answer(
     '90500000-0000-4000-8000-000000000001',
     'a9930000-0000-4000-8000-000000000001',
@@ -217,7 +217,7 @@ update storage.objects set user_metadata = jsonb_set(user_metadata,
 where bucket_id = 'gate1-interview-audio'
     and name = 'a9930000-0000-4000-8000-000000000001/' ||
         current_setting('envoi.gate1_audio_fresh');
-set local role authenticated;
+set local role service_role;
 select lives_ok($$select public.confirm_gate1_voice_answer(
     '90500000-0000-4000-8000-000000000001',
     'a9930000-0000-4000-8000-000000000001',
@@ -231,7 +231,7 @@ insert into public.consents(respondent_id,purpose,granted,text_version)
 values ('90500000-0000-4000-8000-000000000001',
     'retention', false, 'synthetic-voice-v1');
 set local role authenticated;
-select ok(not public.read_gate1_committed_audio_write(
+select ok(not public.read_gate1_audio_write_receipt(
     'a9930000-0000-4000-8000-000000000001',
     'a9910000-0000-4000-8000-000000000001',
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
@@ -241,7 +241,7 @@ insert into public.consents(respondent_id,purpose,granted,text_version)
 values ('90500000-0000-4000-8000-000000000001',
     'retention', true, 'synthetic-voice-v1');
 set local role authenticated;
-select ok(not public.read_gate1_committed_audio_write(
+select ok(not public.read_gate1_audio_write_receipt(
     'a9930000-0000-4000-8000-000000000001',
     'a9910000-0000-4000-8000-000000000001',
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),

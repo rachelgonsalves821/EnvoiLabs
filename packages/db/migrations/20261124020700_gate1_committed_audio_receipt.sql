@@ -35,7 +35,7 @@ $$;
 revoke all on function internal.gate1_current_committed_audio_write(
     uuid,uuid,uuid,uuid,bytea) from public, anon, authenticated, service_role;
 
-create function public.read_gate1_committed_audio_write(
+create function public.read_gate1_audio_write_receipt(
     supplied_session_id uuid, supplied_question_id uuid,
     supplied_audio_id uuid, supplied_sha256 text
 ) returns boolean language plpgsql security definer set search_path = ''
@@ -65,9 +65,9 @@ exception when insufficient_privilege or check_violation or lock_not_available
     then return false;
 end;
 $$;
-revoke all on function public.read_gate1_committed_audio_write(
+revoke all on function public.read_gate1_audio_write_receipt(
     uuid,uuid,uuid,text) from public, anon, authenticated, service_role;
-grant execute on function public.read_gate1_committed_audio_write(
+grant execute on function public.read_gate1_audio_write_receipt(
     uuid,uuid,uuid,text) to authenticated;
 
 -- Confirmation's existing respondent/session/reservation locks serialize this
