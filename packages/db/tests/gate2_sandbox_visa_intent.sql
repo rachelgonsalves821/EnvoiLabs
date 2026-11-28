@@ -119,6 +119,9 @@ select ok(not public.record_gate2_sandbox_visa_observation(
     (select (value ->> 'id')::uuid from intent), 'wrong_product',
     'evt_wrong', 'ORDER-1', 'ordered', 300, '2026-11-25T02:00:00Z'),
     'wrong Visa SKU cannot be recorded');
+select ok(public.claim_gate2_payout_issuer(
+    (select (value ->> 'id')::uuid from intent), 'test_provider'),
+    'frozen sandbox Visa intent receives TEST issuer claim before observation');
 select ok(public.record_gate2_sandbox_visa_observation(
     (select (value ->> 'id')::uuid from intent),
     (select (value ->> 'id')::uuid from intent), 'sandbox_visa',
