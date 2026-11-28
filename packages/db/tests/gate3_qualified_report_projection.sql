@@ -422,6 +422,82 @@ reset role;
 -- The test connection gets temporary membership only inside this rolled-back fixture.
 grant gate3_report_qualifier to postgres;
 grant usage on schema extensions to gate3_report_qualifier;
+-- A direct service caller gets two separately stored rows for one source span,
+-- two distinct reviewer decisions, and an independently issued text receipt.
+-- The publisher itself must reject the opposite-side use before any write.
+insert into public.evidence_quotes (id, finding_id, transcript_id, study_id,
+    start_char, end_char, text, source_version)
+select 'a9700000-0000-4000-8000-000000000089', finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version
+from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000008';
+create temp table opposed_summary as
+select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+    payload #> '{themes,0,supportingQuotes}') as payload
+from expected_report_summary;
+create temp table opposed_quotes as
+select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+    as payload from expected_report_quotes;
+create temp table opposed_reviews as
+select payload || jsonb_build_array(
+    jsonb_set(jsonb_set(payload -> 0, '{proposalId}',
+        '"a9700000-0000-4000-8000-000000000023"'::jsonb),
+        '{causationId}',
+        '"a9700000-0000-4000-8000-000000000024"'::jsonb)) as payload
+from expected_reviews;
+grant select on opposed_summary to service_role, gate3_report_qualifier;
+grant select on opposed_quotes, opposed_reviews to service_role;
+select ok(internal.gate3_report_quotes_match(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_quotes))
+    and internal.gate3_reviewed_quotes_match(
+        (select payload from opposed_quotes),
+        (select payload from opposed_reviews))
+    and internal.gate3_reviewed_support_current(
+        'a9700000-0000-4000-8000-000000000006',
+        repeat('a',64), repeat('b',64)),
+    'opposed direct-RPC fixture satisfies quote and reviewer support guards');
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64),
+    'a9700000-0000-4000-8000-000000000053'), true,
+    'independent fictional qualifier binds the exact opposed summary');
+reset role;
+select ok(internal.gate3_public_text_current(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64)),
+    'direct-RPC negative has a current exact public-text receipt');
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select payload from opposed_quotes), repeat('a',64), repeat('b',64),
+    (select payload from opposed_reviews),
+    '{"a9700000-0000-4000-8000-000000000007":1}'), false,
+    'direct reviewed publisher denies identical supporting/contradicting span');
+reset role;
+select is((select count(*) from pii.gate3_report_publications where report_id =
+    'a9700000-0000-4000-8000-000000000006'), 0::bigint,
+    'opposing evidence leaves no report publication');
+select is((select count(*) from pii.gate3_evidence_decisions as decision
+    join pii.gate3_evidence_proposals as proposal on proposal.id = decision.proposal_id
+    where proposal.report_id = 'a9700000-0000-4000-8000-000000000006'),
+    0::bigint, 'opposing evidence leaves no private review decision');
+-- Fixture-owner cleanup removes only the synthetic negative's receipt/row.
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
+delete from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000089';
 set local role gate3_report_qualifier;
 select is(public.record_gate3_public_text_qualification(
     'a9700000-0000-4000-8000-000000000006',
