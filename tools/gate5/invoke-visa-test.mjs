@@ -26,7 +26,8 @@ export async function invokeVisaTest({ execute = false, intent, env = process.en
   if (!execute) return { status: "disabled", networkCalls: 0 };
   if (env.ENVOI_GATE5_VISA_TEST_OPERATOR_ENABLED !== "true" ||
       env.ENVOI_GATE5_VISA_TEST_ENABLED !== "true" ||
-      env.ENVOI_GATE5_ISOLATION_APPROVED !== "true")
+      env.ENVOI_GATE5_ISOLATION_APPROVED !== "true" ||
+      env.ENVOI_GATE5_VISA_TEST_ISSUER_ORIGIN !== "test_provider")
     throw new Error("Protected TEST invocation is disabled");
   const origin = exactOrigin(env.ENVOI_GATE5_VISA_TEST_ORIGIN);
   if (!origin || origin !== exactOrigin(env.ENVOI_GATE5_APPROVED_PREVIEW_ORIGIN) ||
@@ -53,9 +54,14 @@ export async function invokeVisaTest({ execute = false, intent, env = process.en
   if (response.headers.get("cache-control") !== "private, no-store")
     throw new Error("Private TEST route response is unverified");
   const result = await response.json();
-  if (response.status === 503 && result.status === "unavailable")
+  const source = intent.kind === "referral" ? "referral_vesting" :
+    "approved_answer_batch";
+  if (response.status === 503 && result.status === "unavailable" &&
+      result.mode === "tremendous_test_sandbox" && result.source === source &&
+      result.notice === "TEST sandbox outcome unconfirmed. No delivery claimed. Retry only this pinned intent.")
     return { status: "pending", retrySameIntent: true };
   if (response.status !== 200 || result.mode !== "tremendous_test_sandbox" ||
+      result.source !== source ||
       result.notice !== "TEST sandbox only. No real Visa issued." ||
       !["below_minimum", "ordered", "delivered", "failed", "blocked"].includes(result.status))
     throw new Error("Protected TEST route response is unverified");

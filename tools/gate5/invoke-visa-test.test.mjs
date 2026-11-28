@@ -8,6 +8,7 @@ const vestingId = "33333333-3333-4333-8333-333333333333";
 const secret = "synthetic-gate5-visa-test-secret-32-chars";
 const env = { ENVOI_GATE5_VISA_TEST_OPERATOR_ENABLED: "true",
   ENVOI_GATE5_VISA_TEST_ENABLED: "true",
+  ENVOI_GATE5_VISA_TEST_ISSUER_ORIGIN: "test_provider",
   ENVOI_GATE5_ISOLATION_APPROVED: "true",
   ENVOI_GATE5_VISA_TEST_ORIGIN: "https://fictional-preview.vercel.app",
   ENVOI_GATE5_APPROVED_PREVIEW_ORIGIN: "https://fictional-preview.vercel.app",
@@ -26,6 +27,10 @@ test("defaults off and refuses changed preview or intent before network", async 
     { status: "disabled", networkCalls: 0 });
   await assert.rejects(invokeVisaTest({ execute: true, intent,
     env: { ...env, ENVOI_GATE5_VISA_TEST_OPERATOR_ENABLED: "false" }, request }));
+  await assert.rejects(invokeVisaTest({ execute: true, intent,
+    env: { ...env, ENVOI_GATE5_VISA_TEST_ISSUER_ORIGIN: "fictional" }, request }));
+  await assert.rejects(invokeVisaTest({ execute: true, intent,
+    env: { ...env, ENVOI_GATE5_VISA_TEST_ISSUER_ORIGIN: undefined }, request }));
   await assert.rejects(invokeVisaTest({ execute: true, intent,
     env: { ...env, ENVOI_GATE5_APPROVED_PREVIEW_ORIGIN:
       "https://other-preview.vercel.app" }, request }));
@@ -47,12 +52,14 @@ test("one explicit call stays pending, another uses the same pinned intent", asy
     bodies.push(options.body);
     if (bodies.length === 1) {
       creates++;
-      return new Response(JSON.stringify({ status: "unavailable" }), {
+      return new Response(JSON.stringify({ status: "unavailable",
+        mode: "tremendous_test_sandbox", source: "approved_answer_batch",
+        notice: "TEST sandbox outcome unconfirmed. No delivery claimed. Retry only this pinned intent." }), {
         status: 503, headers: { "cache-control": "private, no-store" },
       });
     }
     return new Response(JSON.stringify({ status: "delivered",
-      mode: "tremendous_test_sandbox",
+      mode: "tremendous_test_sandbox", source: "approved_answer_batch",
       notice: "TEST sandbox only. No real Visa issued." }), {
       status: 200, headers: { "cache-control": "private, no-store" },
     });
@@ -63,4 +70,12 @@ test("one explicit call stays pending, another uses the same pinned intent", asy
     { status: "delivered", notice: "TEST sandbox only. No real Visa issued." });
   assert.deepEqual(bodies, [JSON.stringify(intent), JSON.stringify(intent)]);
   assert.equal(creates, 1); // The fictional transport has no second create.
+});
+
+test("rejects an unlabelled retryable response from the caller boundary", async () => {
+  const request = async () => new Response(JSON.stringify({ status: "unavailable" }), {
+    status: 503, headers: { "cache-control": "private, no-store" },
+  });
+  await assert.rejects(invokeVisaTest({ execute: true, intent, env, request }),
+    /unverified/);
 });
