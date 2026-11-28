@@ -30,7 +30,7 @@ begin
     for locked_id in select distinct id from unnest(respondent_ids) as id
         where id is not null order by id loop
         perform 1 from public.respondents where id = locked_id for update;
-    end if;
+    end loop;
     if tg_op = 'DELETE' then return old; end if;
     return new;
 end;

@@ -31,6 +31,8 @@ supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" policy
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source mutator_first
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
