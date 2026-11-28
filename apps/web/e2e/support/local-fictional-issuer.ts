@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../../../../packages/db/src/database.generated";
 
@@ -21,8 +23,18 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
   const container = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
   if (process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1" ||
       process.env.ENVOI_GATE5_DISTINCT_ISSUER !== "1" ||
+      process.env.SUPABASE_URL !== "http://127.0.0.1:54321" ||
       !container || !/^supabase_db_gate5-auth-[a-f0-9]{8}$/u.test(container))
     throw new Error("Distinct fictional issuer requires a disposable pinned migration database");
+  const projectId = container.slice("supabase_db_".length);
+  let config: string;
+  try {
+    config = readFileSync(resolve(process.cwd(), ".gate5-auth", "supabase", "config.toml"), "utf8");
+  } catch {
+    throw new Error("Disposable issuer project receipt is absent");
+  }
+  if (!config.split(/\r?\n/u).some((line) => line === `project_id = "${projectId}"`))
+    throw new Error("Disposable issuer project receipt does not match its named database");
 
   const rpc = async (name: string, args: Record<string, unknown>) => {
     let call: string;
