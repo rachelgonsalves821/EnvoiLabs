@@ -167,3 +167,48 @@ it("withholds failed terminal receipts or locked private writes", async () => {
   expect(sink.generate).toHaveBeenCalledTimes(41);
   expect(sink.ports.privateWriter.writePrivateProposal).toHaveBeenCalledTimes(1);
 });
+
+it("closes an attempt cancelled during reservation without dispatch", async () => {
+  const { ports, run, generate } = await fixture();
+  ports.current.beginPrivateAnalysisRequest.mockImplementation(async () =>
+    new Date(Date.now() + 3_000).toISOString());
+  ports.attempts.reserveAttempt.mockImplementation(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 3_100));
+    return true;
+  });
+  const runner = createGate3AnalystRunner(ports, { generate });
+  expect(await runner.runSaved(run)).toBe("withheld");
+  await vi.waitFor(() => expect(ports.attempts.closeWithoutDispatch)
+    .toHaveBeenCalledTimes(1), { timeout: 5_000 });
+  expect(ports.attempts.reserveAttempt).toHaveBeenCalledTimes(1);
+  expect(generate).not.toHaveBeenCalled();
+  expect(ports.attempts.writeAttempt).not.toHaveBeenCalled();
+  expect(ports.privateWriter.writePrivateProposal).not.toHaveBeenCalled();
+});
+
+it("reconciles one late billed fake response after a timed-out dispatch", async () => {
+  const { ports, run } = await fixture();
+  ports.attempts.readApprovedLedgerPolicy.mockResolvedValue({
+    provider: "offline-provider", model, perCallTimeoutMs: 20 });
+  let settle!: (value: LLMResponse) => void;
+  const pending = new Promise<LLMResponse>((resolve) => { settle = resolve; });
+  const generate = vi.fn(async () => pending);
+  const runner = createGate3AnalystRunner(ports, { generate });
+  expect(await runner.runSaved(run)).toBe("withheld");
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(ports.attempts.writeAttempt).toHaveBeenCalledTimes(1);
+  const terminal = ports.attempts.writeAttempt.mock.calls[0]![0];
+  expect(terminal).toMatchObject({ requestId: identity.requestId,
+    outcome: "timeout", inputTokens: null, outputTokens: null,
+    costMicros: null });
+  settle({ output: {}, model, inputTokens: 3, outputTokens: 2,
+    latencyMs: 50, costMicros: 7 });
+  await vi.waitFor(() => expect(ports.attempts.reconcileLate)
+    .toHaveBeenCalledTimes(1));
+  expect(ports.attempts.reconcileLate.mock.calls[0]![0]).toMatchObject({
+    operationId: identity.requestId, attemptId: terminal.attemptId,
+    inputTokens: 3, outputTokens: 2, costMicros: 7 });
+  expect(ports.attempts.reserveAttempt).toHaveBeenCalledTimes(1);
+  expect(ports.attempts.writeAttempt).toHaveBeenCalledTimes(1);
+  expect(ports.privateWriter.writePrivateProposal).not.toHaveBeenCalled();
+});
