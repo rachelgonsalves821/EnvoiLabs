@@ -13,12 +13,24 @@ begin
         if jsonb_typeof(theme -> 'supportingQuotes') is distinct from 'array'
             or jsonb_typeof(theme -> 'contradictingQuotes') is distinct from 'array'
         then return false; end if;
-        for quote_identity in select value - 'confidence'
+        for quote_identity in select jsonb_build_object(
+            'studyId', value -> 'studyId',
+            'transcriptId', value -> 'transcriptId',
+            'sourceVersion', value -> 'sourceVersion',
+            'startChar', value -> 'startChar',
+            'endChar', value -> 'endChar',
+            'exactText', value -> 'exactText')
             from jsonb_array_elements(theme -> 'supportingQuotes')
         loop
             if exists (select 1 from jsonb_array_elements(
                 theme -> 'contradictingQuotes') as opposing(value)
-                where opposing.value - 'confidence' = quote_identity)
+                where jsonb_build_object(
+                    'studyId', opposing.value -> 'studyId',
+                    'transcriptId', opposing.value -> 'transcriptId',
+                    'sourceVersion', opposing.value -> 'sourceVersion',
+                    'startChar', opposing.value -> 'startChar',
+                    'endChar', opposing.value -> 'endChar',
+                    'exactText', opposing.value -> 'exactText') = quote_identity)
             then return false; end if;
         end loop;
     end loop;

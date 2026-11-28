@@ -122,6 +122,12 @@ select ok(not internal.gate3_summary_evidence_sides_disjoint(
         payload #> '{themes,0,supportingQuotes}')
         from expected_report_summary)),
     'the same exact versioned source cannot support and contradict a theme');
+select ok(not internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        jsonb_build_array((payload #> '{themes,0,supportingQuotes,0}') ||
+            '{"extraDirectCallerField":"different"}'::jsonb))
+        from expected_report_summary)),
+    'an extra caller field cannot disguise the same exact source');
 create temp table expected_reviews as
 select jsonb_build_array(jsonb_build_object(
     'proposalId', 'a9700000-0000-4000-8000-000000000021',
