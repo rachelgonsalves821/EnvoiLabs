@@ -93,6 +93,30 @@ select is((select count(*) from internal.gate1_audio_write_tickets
 
 insert into public.consents(respondent_id,purpose,granted,text_version)
 values ('90500000-0000-4000-8000-000000000001',
+    'retention', false, 'synthetic-voice-v1');
+set local role authenticated;
+select throws_ok($$select public.reserve_gate1_audio(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001', 100, 'audio/webm')$$,
+    '23514', null, 'fresh reservation denied while retention is withdrawn');
+reset role;
+set local role gate1_audio_write_issuer;
+insert into issued select 'retention_denied',
+    public.issue_gate1_audio_write_ticket(
+        '90500000-0000-4000-8000-000000000001',
+        'a9930000-0000-4000-8000-000000000001',
+        'a9910000-0000-4000-8000-000000000001',
+        current_setting('envoi.gate1_audio_old')::uuid, 100,
+        'audio/webm', repeat('c', 64));
+reset role;
+select is((select ticket_id from issued where label = 'retention_denied'),
+    null::uuid, 'issuer refuses the old reservation with retention denied');
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    'retention', true, 'synthetic-voice-v1');
+
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
     'recording', false, 'synthetic-voice-v1'),
     ('90500000-0000-4000-8000-000000000001',
     'recording', true, 'synthetic-voice-v1');
