@@ -203,8 +203,16 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     ...review.themes[0]!, supportingQuotes: review.themes[0]!.supportingQuotes.map(
       (item, index) => index === 0 ? { ...item, exactText: "invented wrong span" } : item) }] } };
   expect(await assemble()).toBeNull();
-  reviewedCurrent = { snapshot: { ...frozen, sources: frozen.sources.map((source, index) =>
-    index === 0 ? { ...source, sourceVersion: id(907) } : source) }, review };
+  const rotated = (index: number) => ({ ...frozen, sources: frozen.sources.map(
+    (source, position) => position === index ? { ...source,
+      sourceVersion: id(907), receipt: { ...source.receipt, sourceVersion: id(907) } }
+      : source) });
+  reviewedCurrent = { snapshot: rotated(0), review };
+  expect(await assemble()).toBeNull();
+  expect(await serviceAssemble()).toBeNull();
+  // Respondent eleven supports the claim but is not among the ten public quotes.
+  // A coherent current version change must still invalidate the reviewed text.
+  reviewedCurrent = { snapshot: rotated(40), review };
   expect(await assemble()).toBeNull();
   expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: { ...frozen, consentRevision: id(908) }, review };
