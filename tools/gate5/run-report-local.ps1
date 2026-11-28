@@ -130,7 +130,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or $storageReceipt -ne '112|t|t') {
       throw "Integrated browser run requires exact 112 migrations including 195/196; observed $storageReceipt"
     }
-    Write-Output "Gate 2 Storage integrated migrations: $storageReceipt"
+    Write-Output "Integrated required migrations: $storageReceipt"
   }
   $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
   if (-not (Test-Path -LiteralPath $receiptHelper -PathType Leaf)) {
