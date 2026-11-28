@@ -9,6 +9,7 @@ param(
   [switch]$FullWalkthrough,
   [switch]$Gate4Recovery,
   [switch]$MobileTrace,
+  [switch]$RequireIntegrated111,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,26 @@ $gate2StorageSpec = Join-Path $repo 'apps\web\e2e\gate2-screening-storage.spec.t
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
     -not (Test-Path -LiteralPath $gate2StorageSpec -PathType Leaf)) {
   throw 'Gate 2 owner Storage fixture is absent from this combined source'
+}
+if ($RequireIntegrated111 -and (-not $FullWalkthrough -or
+    $Spec -ne 'gate2-marketplace.spec.ts')) {
+  throw 'Integrated 111-migration receipt requires the full fictional marketplace browser case'
+}
+if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated111) {
+  foreach ($required in @(
+      'packages\db\migrations\20261124019500_gate3_private_output_structure.sql',
+      'packages\db\fixtures\gate3_fictional_report_receipts.sql',
+      'packages\db\tests\gate3_analyst_authority.sql'
+    )) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
+      throw "Integrated migration 195 or reviewer/validator fixture is absent: $required"
+    }
+  }
+}
+if ($RequireIntegrated111 -and
+    -not (Test-Path -LiteralPath (Join-Path $repo `
+      'apps\web\e2e\fixtures\gate5-same-study-report.sql') -PathType Leaf)) {
+  throw 'Same-study fictional report fixture is absent from this combined source'
 }
 $target = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $projectId = 'gate5-auth-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -102,6 +123,14 @@ try {
     throw 'Required report publisher, quality and reviewed-support migrations are absent'
   }
   Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
+  if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated111) {
+    $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+      "select count(*),bool_or(version='20261124019500') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $storageReceipt -ne '111|t') {
+      throw "Integrated browser run requires exact 111 migrations including 195; observed $storageReceipt"
+    }
+    Write-Output "Gate 2 Storage integrated migrations: $storageReceipt"
+  }
   $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
   if (-not (Test-Path -LiteralPath $receiptHelper -PathType Leaf)) {
     throw 'Gate 2 trusted fictional receipt helper is absent from this source'
