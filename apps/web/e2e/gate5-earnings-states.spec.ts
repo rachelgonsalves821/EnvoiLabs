@@ -130,14 +130,33 @@ begin
       insert into public.payouts (id, session_id, respondent_id,
         amount_cents, state, idempotency_key)
       values (payout_id, session_id, '${owner.id}', 100,
-        case n when 2 then 'pending' when 3 then 'ordered' when 4 then 'delivered'
+        case n when 2 then 'pending' when 3 then 'ordered' when 4 then 'pending'
           else 'pending' end,
         'fictional:gate5-earnings:' || n);
       if n = 4 then
-        insert into public.gate2_payout_events (payout_id, provider_event_id,
-          provider_order_id, event_kind, amount_cents, provider_observed_at)
-        values (payout_id, 'fictional:delivered:gate5-earnings',
-          'fictional:no-provider-order', 'delivered', 100, clock_timestamp());
+        insert into internal.gate2_sandbox_visa_intents (payout_id, session_id,
+          respondent_id, amount_cents, recipient_name, recipient_email,
+          country, product_id, verification_receipt, catalog_receipt)
+        values (payout_id, session_id, '${owner.id}', 100,
+          'Invented Earnings Recipient', 'invented@example.test', 'US',
+          'sandbox_visa', 'synthetic:gate5earningsverified',
+          'synthetic:gate5earningscatalog');
+        if not public.claim_gate2_payout_issuer(payout_id, 'fictional') then
+          raise exception 'Fictional issuer claim refused';
+        end if;
+        if not public.record_gate2_fictional_sandbox_visa_observation(
+          payout_id, payout_id, 'sandbox_visa',
+          'fictional:delivered:gate5-earnings', 'fictional:no-provider-order',
+          'delivered', 100, clock_timestamp()) then
+          raise exception 'Fictional payout observation refused';
+        end if;
+        if not exists (select 1 from internal.gate2_payout_issuer_claims as claim
+          where claim.payout_id = payout_id and claim.origin = 'fictional') or
+          not exists (select 1 from public.gate2_payout_events
+            where gate2_payout_events.payout_id = payout_id and
+              observation_origin = 'fictional') then
+          raise exception 'Fictional claim/observation receipt missing';
+        end if;
       end if;
     end if;
   end loop;
@@ -151,8 +170,8 @@ $fixture$;`;
         expect(payouts.error).toBeNull();
         expect(payouts.data?.map(({ state }) => state).sort())
           .toEqual(["delivered", "ordered", "pending", "pending"]);
-        expect(payouts.data?.every(({ tremendous_order_id }) =>
-          tremendous_order_id === null)).toBe(true);
+        expect(payouts.data?.map(({ tremendous_order_id }) =>
+          tremendous_order_id).filter(Boolean)).toEqual(["fictional:no-provider-order"]);
 
         await owner.page.setViewportSize({ width: 320, height: 740 });
         await owner.page.goto("/r/earnings");

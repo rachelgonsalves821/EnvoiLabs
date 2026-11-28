@@ -123,6 +123,22 @@ describe("default-off TEST Visa invocation", () => {
       apiKey: "TEST_fixture", vestingId, annualCapCents: 200000 });
     expect(issue).not.toHaveBeenCalled();
   });
+  it("returns a retryable private failure for an unconfirmed issuer result", async () => {
+    enabled();
+    issue.mockResolvedValueOnce("unavailable").mockResolvedValueOnce("delivered");
+    const first = await POST(request());
+    expect(first.status).toBe(503);
+    expect(first.headers.get("cache-control")).toBe("private, no-store");
+    expect(await first.json()).toMatchObject({ status: "unavailable",
+      notice: "TEST sandbox outcome unconfirmed. No delivery claimed. Retry only this pinned intent." });
+    const retry = await POST(request());
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toMatchObject({ status: "delivered",
+      notice: "TEST sandbox only. No real Visa issued." });
+    expect(issue).toHaveBeenCalledTimes(2);
+    expect(issue.mock.calls[0]?.[0]).toMatchObject({ respondentId, requestId });
+    expect(issue.mock.calls[1]?.[0]).toMatchObject({ respondentId, requestId });
+  });
   it("retries a pinned referral through one frozen TEST provider order", async () => {
     enabled();
     const payoutId = "66666666-6666-4666-8666-666666666666";

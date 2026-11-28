@@ -81,6 +81,11 @@ export async function POST(request: NextRequest) {
         client, apiKey, respondentId: input.respondentId as string,
         requestId: input.requestId as string, annualCapCents: 200000,
       });
+    if (status === "unavailable") return reply(503, {
+      status: "unavailable", mode: "tremendous_test_sandbox",
+      notice: "TEST sandbox outcome unconfirmed. No delivery claimed. Retry only this pinned intent.",
+      source: referral ? "referral_vesting" : "approved_answer_batch",
+    });
     return reply(200, { status, mode: "tremendous_test_sandbox",
       notice: "TEST sandbox only. No real Visa issued.",
       source: referral ? "referral_vesting" : "approved_answer_batch" });
