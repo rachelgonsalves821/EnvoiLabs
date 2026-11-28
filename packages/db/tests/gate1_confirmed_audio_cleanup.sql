@@ -75,6 +75,7 @@ reset role;
 insert into internal.gate1_confirmed_audio_cutover
     (last_legacy_token_issued_at)
 values (clock_timestamp() - interval '3 hours');
+savepoint synthetic_storage_present;
 insert into storage.objects (bucket_id, name)
 select 'gate1-interview-audio', storage_path from cleanup_claims
 where label = 'first';
@@ -84,8 +85,7 @@ select is((select public.finish_gate1_confirmed_audio_cleanup(
     from cleanup_claims where label = 'first'), false,
     'Storage metadata presence blocks completion despite a current lease');
 reset role;
-delete from storage.objects where bucket_id = 'gate1-interview-audio'
-    and name = (select storage_path from cleanup_claims where label = 'first');
+rollback to savepoint synthetic_storage_present;
 update internal.gate1_confirmed_audio_cleanup set
     lease_until = clock_timestamp() - interval '1 second'
 where audio_object_id = 'a9b00000-0000-4000-8000-000000000021';
