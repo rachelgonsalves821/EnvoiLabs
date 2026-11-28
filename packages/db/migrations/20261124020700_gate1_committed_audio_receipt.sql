@@ -56,8 +56,21 @@ begin
     select * into reservation from internal.gate1_audio_uploads
     where id = supplied_audio_id and session_id = interview.id
         and question_id = supplied_question_id for update;
-    if not found or reservation.expires_at <= clock_timestamp()
-    then return false; end if;
+    if not found then return false; end if;
+    if reservation.confirmed_answer_id is null then
+        -- An ambiguous upload is recoverable only inside its upload window.
+        if reservation.expires_at <= clock_timestamp()
+        then return false; end if;
+    elsif not exists (
+        select 1 from public.answers as answer
+        join pii.audio_objects as audio on audio.id = answer.audio_object_id
+        where answer.id = reservation.confirmed_answer_id
+            and answer.session_id = interview.id
+            and answer.guide_question_id = supplied_question_id
+            and answer.kind = 'voice'
+            and audio.id = supplied_audio_id
+            and audio.sha256 = decode(supplied_sha256, 'hex')
+    ) then return false; end if;
     return internal.gate1_current_committed_audio_write(
         owner_id, interview.id, supplied_question_id, supplied_audio_id,
         decode(supplied_sha256, 'hex'));
