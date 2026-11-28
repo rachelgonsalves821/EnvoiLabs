@@ -13,10 +13,10 @@ const sourceVersion = "a9700000-0000-4000-8000-000000000004";
 const policyDigest = "a".repeat(64);
 const qualificationDigest = "b".repeat(64);
 const privateText = "Ada Example at ada@example.test, +1 555 010 0100, 12 Example St, " +
-  "Acme Example Corp said: 😀 ordered soup.";
+  "Acme Example Corp said: 😀 ordered soup, but delivery was slow.";
 const planted = ["Ada Example", "ada@example.test", "+1 555 010 0100",
   "12 Example St", "Acme Example Corp"];
-const expected = "[PERSON] at [EMAIL], [PHONE], [ADDRESS], [EMPLOYER] said: 😀 ordered soup.";
+const expected = "[PERSON] at [EMAIL], [PHONE], [ADDRESS], [EMPLOYER] said: 😀 ordered soup, but delivery was slow.";
 const childSource = `
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
@@ -72,7 +72,14 @@ describe("fictional planted PII through the Gate 1 interface and Gate 3 report g
     const endChar = startChar + Array.from(exactText).length;
     const evidence = { studyId, transcriptId, sourceVersion, startChar, endChar,
       exactText, rationale: "Private fictional review note", confidence: 0.9 };
-    const finding = { claim: "One respondent discussed a meal", supporting: [evidence], contradicting: [] };
+    const contraryText = "delivery was slow";
+    const contraryStart = Array.from(redactedText.slice(0,
+      redactedText.indexOf(contraryText))).length;
+    const contraryEnd = contraryStart + Array.from(contraryText).length;
+    const contrary = { ...evidence, startChar: contraryStart, endChar: contraryEnd,
+      exactText: contraryText };
+    const finding = { claim: "One respondent considered another soup order",
+      supporting: [evidence], contradicting: [contrary] };
     const state = { sourceVersion, withdrawn: false, redactionPassed: true };
     const current = () => {
       const source = { studyId, transcriptId, sourceVersion: state.sourceVersion,
@@ -90,9 +97,16 @@ describe("fictional planted PII through the Gate 1 interface and Gate 3 report g
     expect(ready.kind).toBe("ready");
     expect(ready.report.summary.themes[0].supportingQuotes[0])
       .toMatchObject({ transcriptId, sourceVersion, startChar, endChar, exactText });
+    expect(ready.report.summary.themes[0].contradictingQuotes[0])
+      .toMatchObject({ transcriptId, sourceVersion, startChar: contraryStart,
+        endChar: contraryEnd, exactText: contraryText });
     expect(Array.from(redactedText).slice(startChar, endChar).join("")).toBe(exactText);
+    expect(Array.from(redactedText).slice(contraryStart, contraryEnd).join(""))
+      .toBe(contraryText);
     const csv = await controller.requestExport();
     expect(csv).toContain(`"${transcriptId}","${sourceVersion}","${startChar}","${endChar}"`);
+    expect(csv).toContain(`"contradicting","${contraryText}"`);
+    expect(csv).toContain(`"${transcriptId}","${sourceVersion}","${contraryStart}","${contraryEnd}"`);
     for (const token of [...planted, "Private fictional review note"]) {
       expect(JSON.stringify(ready)).not.toContain(token);
       expect(csv).not.toContain(token);
