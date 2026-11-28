@@ -34,6 +34,15 @@ select ok(not has_function_privilege('authenticated',
     'EXECUTE') and not has_table_privilege('authenticated',
     'internal.gate1_audio_write_tickets', 'SELECT'),
     'browser and generic service cannot mint or read the ticket');
+select ok(not exists (select 1 from pg_policies
+    where schemaname = 'storage' and tablename = 'objects'
+        and policyname = 'gate1_audio_ticket_upload'),
+    'authenticated ticket upload policy is removed; only trusted server Storage may preflight');
+select ok(exists (select 1 from pg_trigger
+    where tgrelid = 'storage.objects'::regclass
+        and tgname = 'gate1_reject_durable_audio_probe'
+        and tgdeferrable and tginitdeferred),
+    'a deferred fence rejects a committed metadata-free provider probe');
 
 set local role authenticated;
 set local request.jwt.claims =
