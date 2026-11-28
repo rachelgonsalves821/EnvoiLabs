@@ -87,9 +87,9 @@ begin
     if new.observation_origin = 'fictional' and
         current_setting('role', true) <> 'gate2_fictional_issuer'
     then raise check_violation using message = 'fictional issuer role required'; end if;
-    if claimed = 'fictional' and new.observation_origin <> 'fictional'
+    if claimed is null
+        or claimed = 'fictional' and new.observation_origin <> 'fictional'
         or claimed = 'test_provider' and new.observation_origin <> 'test_provider'
-        or claimed is null and new.observation_origin = 'fictional'
     then raise check_violation using message = 'payout observation origin mismatch'; end if;
     return new;
 end;
@@ -112,9 +112,9 @@ begin
     if observed_origin = 'fictional' and
         current_setting('role', true) <> 'gate2_fictional_issuer'
     then return false; end if;
-    if claimed = 'fictional' and observed_origin <> 'fictional'
+    if claimed is null
+        or claimed = 'fictional' and observed_origin <> 'fictional'
         or claimed = 'test_provider' and observed_origin <> 'test_provider'
-        or claimed is null and observed_origin = 'fictional'
     then return false; end if;
     return internal.record_gate2_payout_observation(
         requested_payout_id, requested_event_id, requested_order_id,
