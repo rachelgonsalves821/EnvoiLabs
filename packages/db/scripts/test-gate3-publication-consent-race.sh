@@ -39,7 +39,7 @@ select 'a9700000-0000-4000-8000-000000000006'::uuid as report_id,
 from expected_report_summary as summary
 cross join expected_report_quotes as quotes
 cross join expected_reviews as reviews;
-grant usage on schema internal to gate3_report_qualifier;
+grant usage on schema internal to service_role, gate3_report_qualifier;
 grant select on internal.gate3_race_payload to service_role, gate3_report_qualifier;
 grant gate3_report_qualifier to postgres;
 set local role gate3_report_qualifier;
