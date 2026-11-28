@@ -136,6 +136,7 @@ export async function preflightReviewedAnalysisDecision(
     const owners = new Map(snapshot.sources.map((source) => [
       `${source.transcriptId}:${source.sourceVersion}`, source.respondentId ]));
     const authorizations: ReviewerItemAuthorization[] = [];
+    const authorizationIds = new Set<string>();
     const authorize = async (kind: ReviewerItemRequest["kind"], position: number,
       action: "accept" | "edit", item: unknown): Promise<boolean> => {
       const request: ReviewerItemRequest = { studyId, proposalId: review.proposalId,
@@ -148,6 +149,7 @@ export async function preflightReviewedAnalysisDecision(
         "sourceSetVersion", "consentRevision", "reviewerReceiptId",
         "briefVersion", "guideDigest", "pricingConfigVersion"])
         || !uuid.test(receipt.authorizationReceiptId)
+        || authorizationIds.has(receipt.authorizationReceiptId.toLowerCase())
         || !Object.entries(request).every(([key, value]) =>
           receipt[key as keyof ReviewerItemAuthorization] === value)
         || receipt.reviewerAuthUserId !== review.reviewerAuthUserId
@@ -158,6 +160,7 @@ export async function preflightReviewedAnalysisDecision(
         || receipt.briefVersion !== snapshot.briefVersion
         || receipt.guideDigest !== snapshot.guideDigest
         || receipt.pricingConfigVersion !== snapshot.pricingConfigVersion) return false;
+      authorizationIds.add(receipt.authorizationReceiptId.toLowerCase());
       authorizations.push(receipt);
       return true;
     };

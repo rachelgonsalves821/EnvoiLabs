@@ -1,0 +1,125 @@
+import { analystTextDigest } from "./analyst-draft.js";
+import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
+import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
+import type { PrivateAnalysisQualification } from "./private-analysis-qualification.js";
+import { createFrozenQualifiedAnalysisReader,
+  type QualifiedAnalysisReaderIdentity,
+  type RestrictedQualifiedAnalysisReader } from "./qualified-analysis-reader.js";
+import type { ReviewerItemAuthorization, ReviewerItemRequest,
+  ReviewedAnalysisDecisionPort, TrustedReviewedAnalysisDecision } from
+  "./reviewed-analysis-decision.js";
+import { assembleReviewedAnalysisText,
+  type RestrictedReviewedTextProposal } from "./reviewed-analysis-text.js";
+
+export interface ReviewedReportServiceIdentity extends QualifiedAnalysisReaderIdentity {
+  readonly proposalId: string;
+  readonly decisionReceiptId: string;
+  readonly reviewerAuthUserId: string;
+}
+
+export interface RestrictedReviewedReportService extends RestrictedQualifiedAnalysisReader {
+  /** Restricted persisted human review, independent of the model draft. */
+  readHumanReview(input: Pick<ReviewedReportServiceIdentity, "studyId" | "quoteId" |
+    "researcherAuthUserId" | "proposalId" | "decisionReceiptId">): Promise<unknown>;
+  /** Separate trusted source-bound qualification, including human edited text. */
+  qualifyReviewedText(input: {
+    readonly studyId: string; readonly proposalId: string;
+    readonly decisionReceiptId: string; readonly reviewerAuthUserId: string;
+    readonly quoteId: string; readonly sourceSetVersion: string;
+    readonly consentRevision: string; readonly bindingDigest: string;
+    readonly kind: "theme" | "hypothesis"; readonly position: number;
+    readonly itemDigest: string; readonly text: string;
+    readonly textDigest: string; readonly qualificationReceiptId: string;
+  }): Promise<boolean>;
+  /** Separately persisted and authorized human item receipt. */
+  authorizeHumanDecision(input: ReviewerItemRequest & {
+    readonly quoteId: string; readonly researcherAuthUserId: string;
+    readonly reviewerAuthUserId: string }): Promise<unknown>;
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const digest = /^[0-9a-f]{64}$/i;
+const object = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === "object" && !Array.isArray(value);
+const bounded = (value: unknown): value is string =>
+  typeof value === "string" && value.trim().length > 0 && value.length <= 2000;
+
+/** Service-only, fail-closed assembly. The result is not a public report. */
+export async function assembleReviewedReportFromService(
+  service: RestrictedReviewedReportService, identity: ReviewedReportServiceIdentity,
+  draft: AnalystMapReduceDraft, screened: ScreenedAnalystEvidence,
+  qualification: PrivateAnalysisQualification,
+): Promise<RestrictedReviewedTextProposal | null> {
+  if (![identity.studyId, identity.quoteId, identity.researcherAuthUserId,
+    identity.proposalId, identity.decisionReceiptId,
+    identity.reviewerAuthUserId].every((value) => uuid.test(value))) return null;
+  const reader = createFrozenQualifiedAnalysisReader(service, identity);
+  const port: ReviewedAnalysisDecisionPort = {
+    loadCurrent: async (studyId) => {
+      const snapshot = await reader.readFrozenCurrent(studyId);
+      if (!snapshot) return null;
+      const raw = await service.readHumanReview({ studyId,
+        quoteId: identity.quoteId, researcherAuthUserId: identity.researcherAuthUserId,
+        proposalId: identity.proposalId, decisionReceiptId: identity.decisionReceiptId });
+      if (!object(raw) || raw.studyId !== studyId
+        || raw.quoteId !== snapshot.quoteId
+        || raw.proposalId !== identity.proposalId
+        || raw.decisionReceiptId !== identity.decisionReceiptId
+        || raw.reviewerAuthUserId !== identity.reviewerAuthUserId
+        || raw.sourceSetVersion !== snapshot.sourceSetVersion
+        || raw.consentRevision !== snapshot.consentRevision
+        || raw.reviewerReceiptId !== snapshot.reviewerReceiptId
+        || raw.briefVersion !== snapshot.briefVersion
+        || raw.guideDigest !== snapshot.guideDigest
+        || raw.pricingConfigVersion !== snapshot.pricingConfigVersion
+        || !digest.test(String(raw.bindingDigest))
+        || !Array.isArray(raw.themes) || raw.themes.length < 1
+        || raw.themes.length > 20
+        || !Array.isArray(raw.hypotheses)
+        || raw.hypotheses.length !== snapshot.hypotheses.length) return null;
+      const review = structuredClone(raw) as unknown as TrustedReviewedAnalysisDecision;
+      for (const [kind, decisions] of [
+        ["theme", review.themes], ["hypothesis", review.hypotheses],
+      ] as const) {
+        for (const [index, decision] of decisions.entries()) {
+          if ((kind === "theme") !== ("claim" in decision)) return null;
+          const fields = "claim" in decision
+            ? { text: decision.claim, textDigest: decision.claimDigest,
+              qualificationReceiptId: decision.claimQualificationReceiptId }
+            : { text: decision.reviewedText,
+              textDigest: decision.reviewedTextDigest,
+              qualificationReceiptId: decision.textQualificationReceiptId };
+          const { text, textDigest, qualificationReceiptId } = fields;
+          if (!bounded(text) || !digest.test(textDigest)
+            || !uuid.test(qualificationReceiptId)
+            || textDigest !== await analystTextDigest(text)
+            || await service.qualifyReviewedText({ studyId,
+              proposalId: identity.proposalId,
+              decisionReceiptId: identity.decisionReceiptId,
+              reviewerAuthUserId: identity.reviewerAuthUserId,
+              quoteId: snapshot.quoteId,
+              sourceSetVersion: snapshot.sourceSetVersion,
+              consentRevision: snapshot.consentRevision,
+              bindingDigest: review.bindingDigest, kind, position: index + 1,
+              itemDigest: await analystTextDigest(JSON.stringify(decision)),
+              text, textDigest, qualificationReceiptId }) !== true) return null;
+        }
+      }
+      return { snapshot, review };
+    },
+    authorizeDecision: async (request) => {
+      if (request.studyId !== identity.studyId
+        || request.proposalId !== identity.proposalId
+        || request.decisionReceiptId !== identity.decisionReceiptId) return null;
+      const raw = await service.authorizeHumanDecision({ ...request,
+        quoteId: identity.quoteId,
+        researcherAuthUserId: identity.researcherAuthUserId,
+        reviewerAuthUserId: identity.reviewerAuthUserId });
+      return object(raw) ? structuredClone(raw) as unknown as ReviewerItemAuthorization : null;
+    },
+  };
+  try {
+    return await assembleReviewedAnalysisText(port, identity.studyId,
+      draft, screened, qualification);
+  } catch { return null; }
+}

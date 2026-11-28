@@ -4,6 +4,9 @@ import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence } from
   "../src/analyst-map-reduce.js";
 import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
 import { assembleReviewedAnalysisText } from "../src/reviewed-analysis-text.js";
+import { assembleReviewedReportFromService,
+  type RestrictedReviewedReportService } from
+  "../src/reviewed-report-service-adapter.js";
 import type { FrozenQualifiedAnalysisSnapshot } from "../src/current-analysis-run.js";
 import type { TrustedReviewedAnalysisDecision } from
   "../src/reviewed-analysis-decision.js";
@@ -138,6 +141,55 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(assembled?.themes[0]?.supportingQuotes).toHaveLength(10);
   expect(assembled?.themes[0]?.supportingSources).toHaveLength(12);
   expect(assembled?.themes[0]?.claim).not.toBe(candidateClaim);
+  type AuthorizationRequest = Parameters<
+    RestrictedReviewedReportService["authorizeHumanDecision"]>[0];
+  const itemRequest = (request: AuthorizationRequest) => ({
+    studyId: request.studyId, proposalId: request.proposalId,
+    decisionReceiptId: request.decisionReceiptId, kind: request.kind,
+    position: request.position, itemDigest: request.itemDigest,
+    bindingDigest: request.bindingDigest });
+  const authorizeHumanDecision = vi.fn(async (request: AuthorizationRequest) =>
+    trusted.authorizeDecision(itemRequest(request)));
+  const qualifyReviewedText = vi.fn(async (request: Parameters<
+    RestrictedReviewedReportService["qualifyReviewedText"]>[0]) =>
+    !request.text.includes("Unsupported invented claim"));
+  const service: RestrictedReviewedReportService = {
+    readReviewedSnapshot: vi.fn(async () => structuredClone(reviewedCurrent.snapshot)),
+    readHumanReview: vi.fn(async () => structuredClone(reviewedCurrent.review)),
+    qualifyReviewedText, authorizeHumanDecision,
+  };
+  const identity = { studyId, quoteId: frozen.quoteId,
+    researcherAuthUserId: id(920), providerModel: input.providerModel,
+    promptVersion: input.mapPromptVersion,
+    promptDigest: await analystTextDigest(input.mapSystemPrompt),
+    proposalId: review.proposalId,
+    decisionReceiptId: review.decisionReceiptId,
+    reviewerAuthUserId: review.reviewerAuthUserId };
+  const serviceAssemble = () => assembleReviewedReportFromService(service, identity,
+    draft!, screened!, qualification!);
+  expect(await serviceAssemble()).toMatchObject({ scope: "restricted_reviewed_text_proposal",
+    themes: [{ claim: reviewedClaim, count: 12, total: 14 }] });
+  expect(vi.mocked(service.readHumanReview)).toHaveBeenCalledWith({
+    studyId, quoteId: frozen.quoteId, researcherAuthUserId: identity.researcherAuthUserId,
+    proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
+  expect(qualifyReviewedText).toHaveBeenCalledTimes(8);
+  vi.mocked(service.readHumanReview).mockResolvedValueOnce(null);
+  expect(await serviceAssemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, claim: "Unsupported invented claim",
+    claimDigest: await analystTextDigest("Unsupported invented claim") }] } };
+  expect(await serviceAssemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review };
+  authorizeHumanDecision.mockResolvedValueOnce(null as never);
+  expect(await serviceAssemble()).toBeNull();
+  authorizeHumanDecision.mockImplementationOnce(async (request) => {
+    const authorized = await trusted.authorizeDecision(itemRequest(request));
+    return { ...authorized, authorizationReceiptId: id(905) };
+  }).mockImplementationOnce(async (request) => {
+    const authorized = await trusted.authorizeDecision(itemRequest(request));
+    return { ...authorized, authorizationReceiptId: id(905) };
+  });
+  expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
     ...review.themes[0]!, supportingSources: lead.slice(0, 11).map((source) => ({
       transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })) }] } };
@@ -154,6 +206,8 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   reviewedCurrent = { snapshot: { ...frozen, sources: frozen.sources.map((source, index) =>
     index === 0 ? { ...source, sourceVersion: id(907) } : source) }, review };
   expect(await assemble()).toBeNull();
+  expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: { ...frozen, consentRevision: id(908) }, review };
   expect(await assemble()).toBeNull();
+  expect(await serviceAssemble()).toBeNull();
 }, 60_000);
