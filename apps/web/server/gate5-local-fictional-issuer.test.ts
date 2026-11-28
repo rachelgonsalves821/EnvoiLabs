@@ -50,4 +50,19 @@ describe("disposable fictional issuer receipt", () => {
       supplied_payout_id: payoutId, supplied_origin: "fictional",
     })).toMatchObject({ data: null, error: { message: /failed/u } });
   });
+
+  it("uses the separate local role for the one-time provider create claim", async () => {
+    exec.mockReturnValueOnce("FICTIONAL_ISSUER:true\n")
+      .mockReturnValueOnce("FICTIONAL_ISSUER:false\n");
+    const issuer = localFictionalIssuerClient();
+    expect(await issuer.rpc("claim_gate2_sandbox_payout_create", {
+      supplied_payout_id: payoutId,
+    })).toMatchObject({ data: true, error: null });
+    expect(await issuer.rpc("claim_gate2_sandbox_payout_create", {
+      supplied_payout_id: payoutId,
+    })).toMatchObject({ data: false, error: null });
+    expect(exec.mock.calls[0]?.[2]?.input).toContain(
+      `public.claim_gate2_sandbox_payout_create('${payoutId}'::uuid)`);
+    expect(exec.mock.calls[0]?.[2]?.input).toContain("set local role gate2_fictional_issuer");
+  });
 });

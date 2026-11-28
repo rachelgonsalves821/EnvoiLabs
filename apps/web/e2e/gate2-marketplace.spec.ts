@@ -749,7 +749,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         const orderId = `ORDER-BROWSER-${randomUUID()}`;
         let payoutKey = "";
         let created = false;
-        let outageAfterCreate = true;
+        const oneCreate119 = process.env.ENVOI_GATE5_ONE_CREATE_119 === "1";
+        let postCreate404s = oneCreate119 ? 2 : 0;
+        let outageAfterCreate = !oneCreate119;
         let orderPosts = 0;
         const request: typeof fetch = async (input, init) => {
           const url = String(input);
@@ -769,6 +771,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           }
           if (url.includes("/orders")) {
             if (!created) return json({}, 404);
+            if (init?.method === "GET" && postCreate404s > 0) {
+              postCreate404s -= 1;
+              return json({}, 404);
+            }
             if (init?.method === "GET" && outageAfterCreate) {
               outageAfterCreate = false;
               throw new Error("Invented provider lookup outage after one order create");
@@ -813,6 +819,12 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             supplied_payout_id: pendingPayout.data.id, supplied_origin: "fictional",
           });
           expect(ordinaryClaim.data).not.toBe(true);
+          if (oneCreate119) {
+            const ordinaryCreate = await db.rpc("claim_gate2_sandbox_payout_create", {
+              supplied_payout_id: pendingPayout.data.id,
+            });
+            expect(ordinaryCreate.data).not.toBe(true);
+          }
           const ordinaryObservation = await db.rpc(
             "record_gate2_fictional_sandbox_visa_observation", {
               requested_payout_id: pendingPayout.data.id,
@@ -834,6 +846,13 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         await expect(respondent.getByRole("heading", { name: "Delivered" })
           .locator("..")).toContainText("$0.00");
         await expect(respondent.getByText("Payout pending").first()).toBeVisible();
+        if (oneCreate119) {
+          expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
+          expect(orderPosts).toBe(1);
+          expect(await fictionalIssuerClient?.rpc("claim_gate2_sandbox_payout_create", {
+            supplied_payout_id: pendingPayout.data.id,
+          })).toMatchObject({ data: false, error: null });
+        }
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("delivered");
         expect(orderPosts).toBe(1);

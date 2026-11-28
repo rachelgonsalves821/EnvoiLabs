@@ -41,6 +41,8 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
     if (name === "claim_gate2_payout_issuer") {
       if (args.supplied_origin !== "fictional") throw new Error("Only fictional origin is allowed");
       call = `public.claim_gate2_payout_issuer(${id(args.supplied_payout_id)}, 'fictional')`;
+    } else if (name === "claim_gate2_sandbox_payout_create") {
+      call = `public.claim_gate2_sandbox_payout_create(${id(args.supplied_payout_id)})`;
     } else if (name === "record_gate2_fictional_sandbox_visa_observation") {
       const amount = args.requested_amount_cents;
       if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0 || amount > 200000)
