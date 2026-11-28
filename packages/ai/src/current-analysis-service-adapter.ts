@@ -1,0 +1,104 @@
+import type { LLMProvider } from "./index.js";
+import { analystTextDigest } from "./analyst-draft.js";
+import type { AnalystMapReduceInput, AnalystMapReduceDraft } from "./analyst-map-reduce.js";
+import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
+import { qualifiedAnalysisBindingKey, runCurrentQualifiedAnalysis,
+  type FrozenQualifiedAnalysisSnapshot, type CurrentAnalysisPort } from
+  "./current-analysis-run.js";
+import { createFrozenQualifiedAnalysisReader,
+  type RestrictedQualifiedAnalysisReader } from "./qualified-analysis-reader.js";
+import { attestQualifiedPrivateAnalysisOutput,
+  type PrivateAnalysisAttestationPort } from "./private-analysis-attestation.js";
+
+export interface AnalysisServiceIdentity {
+  /** All four values are derived by the trusted server, never model output. */
+  readonly studyId: string;
+  readonly quoteId: string;
+  readonly researcherAuthUserId: string;
+  readonly requestId: string;
+}
+
+type PromptTuple = { readonly providerModel: string;
+  readonly promptVersion: string; readonly promptDigest: string };
+
+export interface RestrictedAnalysisService extends RestrictedQualifiedAnalysisReader,
+  Pick<PrivateAnalysisAttestationPort, "qualifyText" | "attestExact"> {
+  authorizeReviewedSnapshot(input: AnalysisServiceIdentity & PromptTuple & {
+    readonly snapshot: FrozenQualifiedAnalysisSnapshot }): Promise<boolean>;
+  /** Maps to Gate 2's locked write_gate3_private_analysis_proposal RPC. */
+  writePrivateProposal(input: AnalysisServiceIdentity & {
+    readonly map: PromptTuple; readonly reduce: PromptTuple;
+    readonly snapshot: FrozenQualifiedAnalysisSnapshot;
+    readonly bindingKey: string; readonly bindingDigest: string;
+    readonly draft: AnalystMapReduceDraft;
+    readonly screened: ScreenedAnalystEvidence;
+    readonly draftJson: string; readonly screenedJson: string;
+    readonly outputReceiptId: string }): Promise<boolean>;
+}
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/** Injectable service caller. It never publishes model output. Gate 2 must
+ * provide service-role reads and a separately credentialed validator receipt. */
+export async function runCurrentQualifiedAnalysisFromService(
+  service: RestrictedAnalysisService, provider: LLMProvider,
+  input: AnalystMapReduceInput, identity: AnalysisServiceIdentity,
+): Promise<"stored" | "withheld"> {
+  if (identity.studyId !== input.studyId
+    || ![identity.studyId, identity.quoteId, identity.researcherAuthUserId,
+      identity.requestId].every((value) => uuid.test(value))) return "withheld";
+  try {
+    const map: PromptTuple = { providerModel: input.providerModel,
+      promptVersion: input.mapPromptVersion,
+      promptDigest: await analystTextDigest(input.mapSystemPrompt) };
+    const reduce: PromptTuple = { providerModel: input.providerModel,
+      promptVersion: input.reducePromptVersion,
+      promptDigest: await analystTextDigest(input.reduceSystemPrompt) };
+    const reader = createFrozenQualifiedAnalysisReader(service, { ...identity,
+      ...map });
+    const readFrozenCurrent = reader.readFrozenCurrent;
+    const port: CurrentAnalysisPort = {
+      readFrozenCurrent,
+      authorizeCurrent: async (request) => {
+        const tuple = [map, reduce].find((item) => item.providerModel === request.providerModel
+          && item.promptVersion === request.promptVersion
+          && item.promptDigest === request.promptDigest);
+        if (request.purpose !== "ai_analysis" || !tuple
+          || request.studyId !== identity.studyId) return false;
+        const current = await readFrozenCurrent(identity.studyId);
+        const key = await qualifiedAnalysisBindingKey(current, identity.studyId);
+        return !!current && !!key
+          && await analystTextDigest(key) === request.bindingDigest
+          && await service.authorizeReviewedSnapshot({ ...identity, ...tuple,
+            snapshot: current }) === true;
+      },
+      attestPrivateOutput: (request) => attestQualifiedPrivateAnalysisOutput({
+        readCurrent: readFrozenCurrent,
+        qualifyText: (input) => service.qualifyText(input),
+        attestExact: (input) => service.attestExact(input),
+      }, request),
+      writePrivateProposal: async (request) => {
+        const current = await readFrozenCurrent(identity.studyId);
+        const key = await qualifiedAnalysisBindingKey(current, identity.studyId);
+        if (!current || !key || key !== request.bindingKey
+          || request.snapshot.quoteId !== identity.quoteId
+          || request.snapshot.reviewerReceiptId !== current.reviewerReceiptId
+          || request.bindingDigest !== await analystTextDigest(key)
+          || request.attestation.scope !== "restricted_private_output"
+          || !uuid.test(request.attestation.receiptId)
+          || request.attestation.bindingDigest !== request.bindingDigest
+          || request.attestation.draftDigest !== request.qualification.draftDigest
+          || request.attestation.screenedDigest !== request.qualification.screenedDigest)
+          return false;
+        return await service.writePrivateProposal({ ...identity, map, reduce,
+          snapshot: current, bindingKey: key,
+          bindingDigest: request.bindingDigest,
+          draft: request.draft, screened: request.screened,
+          draftJson: request.qualification.draftJson,
+          screenedJson: request.qualification.screenedJson,
+          outputReceiptId: request.attestation.receiptId }) === true;
+      },
+    };
+    return await runCurrentQualifiedAnalysis(port, provider, input);
+  } catch { return "withheld"; }
+}

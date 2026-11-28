@@ -59,5 +59,6 @@ export * from "./private-analysis-qualification.js";
 export * from "./reviewed-analysis-decision.js";
 export * from "./qualified-analysis-reader.js";
 export * from "./private-analysis-attestation.js";
+export * from "./current-analysis-service-adapter.js";
 export * from "./analyst-evidence-screen.js";
 export * from "./analyst-hypothesis-draft.js";

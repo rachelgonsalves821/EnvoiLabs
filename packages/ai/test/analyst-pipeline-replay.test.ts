@@ -13,6 +13,8 @@ import { createFrozenQualifiedAnalysisReader,
   parseFrozenQualifiedAnalysisSnapshot } from "../src/qualified-analysis-reader.js";
 import { attestQualifiedPrivateAnalysisOutput } from
   "../src/private-analysis-attestation.js";
+import { runCurrentQualifiedAnalysisFromService,
+  type RestrictedAnalysisService } from "../src/current-analysis-service-adapter.js";
 import type { CurrentAnalysisPort, LLMResponse } from "../src/index.js";
 
 const id = (n: number) => `b9710000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -133,6 +135,55 @@ it("stores only a complete current-qualified private proposal and withholds stal
       inputTokens: 1, outputTokens: 1, latencyMs: 1, costMicros: 0 };
   });
   const normalGenerate = generate.getMockImplementation()!;
+  let serviceRaw: unknown = JSON.parse(JSON.stringify(frozen));
+  const serviceWrite = vi.fn(async () => true);
+  const service: RestrictedAnalysisService = {
+    readReviewedSnapshot: vi.fn(async () => serviceRaw),
+    authorizeReviewedSnapshot: vi.fn(async () => true),
+    qualifyText: vi.fn(async () => true),
+    attestExact: vi.fn(async () => id(720)),
+    writePrivateProposal: serviceWrite,
+  };
+  const serviceIdentity = { studyId, quoteId: frozen.quoteId,
+    researcherAuthUserId: id(800), requestId: id(805) };
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("stored");
+  expect(serviceWrite).toHaveBeenCalledWith(expect.objectContaining({
+    ...serviceIdentity, snapshot: frozen,
+    outputReceiptId: id(720),
+    map: { providerModel: prompt.providerModel,
+      promptVersion: prompt.mapPromptVersion,
+      promptDigest: await analystTextDigest(prompt.mapSystemPrompt) },
+    reduce: { providerModel: prompt.providerModel,
+      promptVersion: prompt.reducePromptVersion,
+      promptDigest: await analystTextDigest(prompt.reduceSystemPrompt) } }));
+  generate.mockClear();
+  serviceWrite.mockClear();
+  for (const bad of [
+    { ...frozen, quoteId: id(806) },
+    { ...frozen, guideDigest: undefined },
+    { ...frozen, approvedSessions: frozen.approvedSessions.slice(1) },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, redactedText: "Unqualified invented source" } : source) },
+    { ...frozen, sources: frozen.sources.map((source, index) => index === 0
+      ? { ...source, policyDigest: "0".repeat(64) } : source) },
+  ]) {
+    serviceRaw = bad;
+    expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+      prompt, serviceIdentity)).toBe("withheld");
+    expect(generate).not.toHaveBeenCalled();
+    expect(serviceWrite).not.toHaveBeenCalled();
+  }
+  serviceRaw = frozen;
+  vi.mocked(service.attestExact).mockImplementationOnce(async () => {
+    serviceRaw = { ...frozen, consentRevision: id(807) };
+    return id(720);
+  });
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(serviceWrite).not.toHaveBeenCalled();
+  serviceRaw = frozen;
+  generate.mockClear();
   expect(await runCurrentQualifiedAnalysis(port, { generate }, prompt)).toBe("stored");
   expect(generate).toHaveBeenCalledTimes(41);
   expect(writePrivateProposal).toHaveBeenCalledTimes(1);
@@ -388,7 +439,7 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(await runCurrentQualifiedAnalysis(port, { generate },
     { ...prompt, timeoutMs: 30 })).toBe("withheld");
   expect(writePrivateProposal).not.toHaveBeenCalled();
-});
+}, 60_000);
 
 it("replays ten distinct fictional answers through private evidence and score, then rejects stale input", async () => {
   let current = snapshot;
