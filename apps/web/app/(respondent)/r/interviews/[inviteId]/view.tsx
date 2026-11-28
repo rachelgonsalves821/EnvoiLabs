@@ -2,7 +2,7 @@
 
 import { SessionResponseSchema, SubmitSessionResponseSchema, type SessionResponse } from "@envoi-labs/contracts";
 import { Button, Card, EarningsChip, ProgressTrack } from "@envoi-labs/ui/primitives";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { interviewRequest } from "../../interview-request";
 import { formatReward } from "../../reward";
 import { interviewCopy as copy } from "./copy";
@@ -11,6 +11,7 @@ import { browserProbeClockStamp } from "./browser-probe-clock";
 import { ProbeTextAnswer } from "./probe-text-answer";
 import { ProbeRenderBoundary } from "./probe-render-boundary";
 import { currentPrompt } from "./current-prompt";
+import { canApplySessionStart, shouldStartSession } from "./session-start-visibility";
 
 type InterviewState = { kind: "opening" | "submitted" } | { kind: "open"; session: SessionResponse }
   | { kind: "unavailable" | "closed" | "sessionExpired" };
@@ -25,14 +26,16 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
   const prompt = useRef<HTMLHeadingElement>(null);
   const closedAlert = useRef<HTMLParagraphElement>(null);
   const currentState = useRef(state.kind);
+  const visibilityGeneration = useRef(0);
   currentState.current = state.kind;
   const displayed = state.kind === "open" ? currentPrompt(state.session) : null;
   const promptIdentity = state.kind === "submitted" ? "submitted" : state.kind === "open" && displayed
     ? `${state.session.sessionId}:${displayed.kind}:${"id" in displayed ? displayed.id : ""}` : null;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const recheck = () => {
       if (currentState.current !== "open" && currentState.current !== "opening") return;
+      visibilityGeneration.current += 1;
       setConfirmedProbeId(null);
       setState({ kind: "opening" });
       if (document.visibilityState === "visible") setAttempt((value) => value + 1);
@@ -41,10 +44,13 @@ export function InterviewView({ inviteId, canRecord }: { inviteId: string; canRe
     return () => document.removeEventListener("visibilitychange", recheck);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!shouldStartSession(document.visibilityState)) return;
     const controller = new AbortController();
+    const startedGeneration = visibilityGeneration.current;
     void interviewRequest("/api/respondent/sessions/start", { inviteId }, controller.signal).then((result) => {
-      if (controller.signal.aborted || document.visibilityState !== "visible") return;
+      if (!canApplySessionStart(controller.signal, document.visibilityState,
+        startedGeneration, visibilityGeneration.current)) return;
       const session = SessionResponseSchema.safeParse(result.data);
       if (session.success && session.data.sessionId === session.data.progress.sessionId) {
         setState({ kind: "open", session: session.data });
