@@ -23,9 +23,12 @@ contract does not authorize a provider call or establish a physical-device resul
    `voice.total`, and `typed.total` must be 40, 20, and 20. Error, timeout,
    no-probe, superseded and clockless shown outcomes stay in those totals.
    `renderedP95Ms` uses only valid same-clock upload-to-shown pairs, including
-   legitimate renders slower than six seconds. If a run is pending, withheld,
-   invalidated, or a modality/device has no measured render,
-   `underSixSecondP95` is null. A complete measured set passes the latency
+   legitimate renders slower than six seconds. A render before its upload
+   confirmation is invalid even when the page clock is missing. If a run is
+   pending, withheld or invalidated, or fewer than 20 comparable renders
+   exist overall, 10 per modality or 10 per device, `underSixSecondP95` is
+   null. This is a conservative fixture evidence floor for Gate 5 to review,
+   not an approved product success rate. A sufficiently measured set passes the latency
    target only when p95 is strictly below 6000 ms. Report the measured-render
    count and clockless-render count beside p95; never imply p95 covers all 40.
 

@@ -30,6 +30,7 @@ it("joins all forty voice/typed opportunities and includes a valid slow paint in
   expect(result.byDevice["ios-safari"].outcomes.total).toBe(20);
   expect(result.byDevice["android-chrome"].outcomes.total).toBe(20);
   expect(result.physicalDeviceEvidence).toBe(true);
+  expect(result.latencyEvidenceSufficient).toBe(true);
   expect(result.underSixSecondP95).toBe(true);
   const threeSlow = rows.map((item, n) => n === 37 || n === 38 ? { ...item,
     browserRenderedMs: 7100 } : item);
@@ -73,6 +74,12 @@ it("withholds p95 acceptance on unresolved, withheld and invalidated opportuniti
     ? { ...item, outcome: "no_probe", renderOutcome: null,
       browserRenderedMs: null, browserMeasurementComparable: false } : item);
   expect(score(noVoiceRender).underSixSecondP95).toBeNull();
+  const tooFewMeasured = items.map((item, n): PersistedTimedProbeOpportunity => n < 21
+    ? { ...item, outcome: "no_probe", renderOutcome: null,
+      browserRenderedMs: null, browserMeasurementComparable: false } : item);
+  expect(score(tooFewMeasured)).toMatchObject({ latencyEvidenceSufficient: false,
+    underSixSecondP95: null, overall: { outcomes: { total: 40, rendered: 19,
+      noProbe: 21, renderedP95Ms: 500 } } });
 });
 
 it("rejects selected successes, wrong study, duplicate manifest and false comparable clocks", () => {

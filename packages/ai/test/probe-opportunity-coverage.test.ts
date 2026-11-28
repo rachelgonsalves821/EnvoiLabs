@@ -139,4 +139,8 @@ it("rejects inconsistent comparable flags and incomplete stored rows", () => {
     .toThrow("Invalid private probe timing");
   expect(() => scorePersistedProbeSnapshot({ recordedCount: 2, items: [shown] }))
     .toThrow("Incomplete private probe snapshot");
+  const clocklessBackwards = timed(2, { outcome: "rendered", renderOutcome: "shown",
+    browserUploadConfirmedMs: 1500, browserRenderedMs: 1499 });
+  expect(() => scorePersistedProbeSnapshot({ recordedCount: 1,
+    items: [clocklessBackwards] })).toThrow("Invalid private probe timing");
 });

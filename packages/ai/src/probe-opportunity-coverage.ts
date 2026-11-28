@@ -134,6 +134,7 @@ export function scorePersistedProbeSnapshot(snapshot: PersistedTimedProbeSnapsho
         || item.browserRenderedMs < item.browserUploadReceiptMs))
       || (item.outcome === "rendered" && (item.browserUploadConfirmedMs === null
         || item.browserRenderedMs === null
+        || item.browserRenderedMs < item.browserUploadConfirmedMs
         || (!item.browserMeasurementComparable && item.browserClockOriginId !== null
           && item.browserUploadReceiptMs === item.browserUploadConfirmedMs
           && item.browserRenderedMs >= item.browserUploadReceiptMs))))

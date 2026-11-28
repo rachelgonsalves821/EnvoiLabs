@@ -14,7 +14,9 @@ export interface ProbeTimingAcceptance {
   readonly typed: PersistedProbeScore;
   readonly byDevice: Readonly<Record<ProbeBrowserRun["device"], PersistedProbeScore>>;
   readonly physicalDeviceEvidence: boolean;
-  /** Null until all forty runs have terminal outcomes and a measured render exists. */
+  /** Conservative fixture floor, not an approved product success policy. */
+  readonly latencyEvidenceSufficient: boolean;
+  /** Null until terminal and balanced measured-sample conditions are satisfied. */
   readonly underSixSecondP95: boolean | null;
 }
 
@@ -48,14 +50,16 @@ export function assessProbeTimingAcceptance(snapshot: PersistedTimedProbeSnapsho
   const typed = subset((run) => run.modality === "typed");
   const byDevice = { "ios-safari": subset((run) => run.device === "ios-safari"),
     "android-chrome": subset((run) => run.device === "android-chrome") };
-  const complete = overall.coverage.terminalCoverageComplete
-    && overall.coverage.terminal === 40 && voice.outcomes.rendered > 0
-    && typed.outcomes.rendered > 0
-    && byDevice["ios-safari"].outcomes.rendered > 0
-    && byDevice["android-chrome"].outcomes.rendered > 0;
+  const latencyEvidenceSufficient = overall.coverage.terminalCoverageComplete
+    && overall.coverage.terminal === 40 && overall.outcomes.rendered >= 20
+    && voice.outcomes.rendered >= 10 && typed.outcomes.rendered >= 10
+    && byDevice["ios-safari"].outcomes.rendered >= 10
+    && byDevice["android-chrome"].outcomes.rendered >= 10;
   return { overall, voice, typed, byDevice,
     physicalDeviceEvidence: runs.every((run) => run.evidence === "physical-device")
       && byDevice["ios-safari"].coverage.survivingRecorded > 0
       && byDevice["android-chrome"].coverage.survivingRecorded > 0,
-    underSixSecondP95: complete ? overall.outcomes.renderedP95Ms! < 6000 : null };
+    latencyEvidenceSufficient,
+    underSixSecondP95: latencyEvidenceSufficient
+      ? overall.outcomes.renderedP95Ms! < 6000 : null };
 }
