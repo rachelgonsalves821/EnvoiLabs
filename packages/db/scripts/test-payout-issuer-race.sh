@@ -15,7 +15,7 @@ fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/envoi-payout-issuer-XXXXXXXX")"
 first_pid=''; second_pid=''
 cleanup() {
-  touch "$work/release-first" "$work/release-second"
+  touch "$work/release-first" "$work/release-second" "$work/release-create"
   if [[ -n $first_pid ]]; then wait "$first_pid" 2>/dev/null || true; fi
   if [[ -n $second_pid ]]; then wait "$second_pid" 2>/dev/null || true; fi
   rm -r -- "$work"
@@ -142,3 +142,52 @@ if [[ $(tail -n 1 "$work/marker-second.out") != f ]]; then
   printf 'Fictional issuer relabelled an ambiguous TEST payout.\n' >&2; exit 1
 fi
 printf 'Observed both payout issuer lock orders passed.\n'
+
+# The previously frozen fictional payout is still pending. A create claim is
+# irrevocable even if the first transaction's provider call later times out.
+cat >"$work/create-first.sql" <<SQL
+begin;
+set local role gate2_fictional_issuer;
+select public.claim_gate2_sandbox_payout_create(
+  'a9950000-0000-4000-8000-000000000001');
+\! touch '$work/create-first-holds-lock'
+\! sh -c 'while [ ! -f "$work/release-create" ]; do sleep 0.05; done'
+commit;
+SQL
+psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/create-first.sql" \
+  >"$work/create-first.out" 2>"$work/create-first.err" & first_pid=$!
+for _ in $(seq 1 100); do
+  [[ -f "$work/create-first-holds-lock" ]] && break; sleep 0.05
+done
+if [[ ! -f "$work/create-first-holds-lock" ]] ||
+  [[ $(head -n 1 "$work/create-first.out") != t ]]; then
+  printf 'First payout create claim did not acquire the frozen intent.\n' >&2; exit 1
+fi
+PGAPPNAME=envoi_payout_create_waiter psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "set role gate2_fictional_issuer; select public.claim_gate2_sandbox_payout_create(
+    'a9950000-0000-4000-8000-000000000001');" \
+  >"$work/create-second.out" 2>"$work/create-second.err" & second_pid=$!
+observed=0
+for _ in $(seq 1 100); do
+  blocked="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+    "select count(*) from pg_stat_activity where application_name =
+      'envoi_payout_create_waiter' and state = 'active' and
+      wait_event_type = 'Lock' and query like '%claim_gate2_sandbox_payout_create%'")"
+  if [[ $blocked == 1 ]]; then observed=1; break; fi
+  if ! kill -0 "$second_pid" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+if [[ $observed != 1 ]]; then
+  printf 'Competing payout create was not observed on the lock.\n' >&2; exit 1
+fi
+touch "$work/release-create"
+if ! wait "$first_pid"; then cat "$work/create-first.err" >&2; exit 1; fi
+if ! wait "$second_pid"; then cat "$work/create-second.err" >&2; exit 1; fi
+first_pid=''; second_pid=''
+if [[ $(tail -n 1 "$work/create-second.out") != f ]] ||
+  [[ $(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+    "select count(*) from internal.gate2_sandbox_payout_create_claims
+      where payout_id = 'a9950000-0000-4000-8000-000000000001'") != 1 ]]; then
+  printf 'Competing payout create escaped its one-time claim.\n' >&2; exit 1
+fi
+printf 'Observed one durable payout create claim across two workers.\n'

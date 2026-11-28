@@ -114,6 +114,7 @@ describe("Tremendous sandbox Visa adapter", () => {
     const db = { reserveSessionPayout: vi.fn().mockResolvedValueOnce(reserved)
       .mockResolvedValue({ ...reserved, state: "delivered", providerOrderId: order.id }),
       claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
       recordOrder: vi.fn().mockResolvedValue(undefined) };
     expect(await issueReservedPayout(db, provider, reserved.sessionId)).toBe("delivered");
     expect(await issueReservedPayout(db, provider, reserved.sessionId)).toBe("delivered");

@@ -1847,6 +1847,10 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_gate2_sandbox_payout_create: {
+        Args: { supplied_payout_id: string }
+        Returns: boolean
+      }
       claim_gate2_screening_audio: {
         Args: { supplied_audio_id?: string }
         Returns: Json

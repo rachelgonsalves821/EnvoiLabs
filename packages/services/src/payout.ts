@@ -26,6 +26,9 @@ export type PayoutDatabase = {
   // An exact retry must pass the same key, including after a transient error.
   reserveSessionPayout(sessionId: string, reservationKey: string): Promise<Reservation>;
   claimIssuer(payoutId: string): Promise<boolean>;
+  // True only for the first durable create claim. A later retry may look up
+  // the stable provider key but must never submit another create request.
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   // The writer must deduplicate providerEventId and update payout state under
   // a payout lock. A duplicate exact observation returns the prior result.
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
@@ -34,6 +37,7 @@ export type PayoutBatchDatabase = {
   reserveBatchPayout(respondentId: string, requestId: string): Promise<
     BatchReservation | { status: "below_minimum" }>;
   claimIssuer(payoutId: string): Promise<boolean>;
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
 };
 export type ReferralReservation = Omit<Reservation, "sessionId"> & {
@@ -43,6 +47,7 @@ export type PayoutReferralDatabase = {
   reserveReferralPayout(vestingId: string): Promise<
     ReferralReservation | { status: "below_minimum" }>;
   claimIssuer(payoutId: string): Promise<boolean>;
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
 };
 export class PayoutReservationDenied extends Error {
@@ -108,7 +113,8 @@ export async function issueReservedReferralPayout(db: PayoutReferralDatabase,
   return reconcileReservedPayout(db, provider, reserved);
 }
 
-async function reconcileReservedPayout(db: Pick<PayoutDatabase, "recordOrder" | "claimIssuer">,
+async function reconcileReservedPayout(db: Pick<PayoutDatabase,
+  "recordOrder" | "claimIssuer" | "claimProviderCreate">,
   provider: PayoutProvider, reserved: Omit<Reservation, "sessionId">): Promise<
   "ordered" | "delivered" | "failed" | "blocked" | "unavailable"> {
   if (reserved.state === "delivered" || reserved.state === "failed") return reserved.state;
@@ -126,6 +132,11 @@ async function reconcileReservedPayout(db: Pick<PayoutDatabase, "recordOrder" | 
   }
   if (!observed) {
     if (reserved.state !== "pending" || reserved.providerOrderId) return "unavailable";
+    // A 404 after an earlier uncertain create is not permission to create
+    // again. The claim is never reset; an operator must reconcile by key.
+    try {
+      if (!await db.claimProviderCreate(reserved.id)) return "unavailable";
+    } catch { return "unavailable"; }
     try {
       await provider.createOrder({ recipientId: reserved.recipientId,
         productId: reserved.productId, amountCents: reserved.amountCents, idempotencyKey: key });
