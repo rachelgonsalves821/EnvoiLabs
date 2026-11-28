@@ -91,6 +91,20 @@ describe("reviewed report database adapter", () => {
     });
   });
 
+  it("withholds schema-valid model hypothesis verdicts from either report RPC", async () => {
+    const reportId = "a9700000-0000-4000-8000-000000000030";
+    const unreviewed = { ...content, hypotheses: [{
+      hypothesis: "Fees matter more for small orders.", result: "supported" as const,
+    }] };
+    expect(PublishedThemeSetV2Schema.safeParse(unreviewed).success).toBe(true);
+    const payload = { report: { id: reportId, studyId: quote.studyId,
+      summary: unreviewed } };
+    const db = { rpc: vi.fn().mockResolvedValue({ data: payload, error: null }) };
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).toBeNull();
+    expect(await loadQualifiedReport(db, quote.studyId, reportId)).toBeNull();
+    expect(db.rpc).toHaveBeenCalledTimes(2);
+  });
+
   it("reads only a complete private reviewer-support identity snapshot", async () => {
     const reportId = "a9700000-0000-4000-8000-000000000006";
     const respondentId = "90500000-0000-4000-8000-000000000001";
@@ -110,3 +124,4 @@ describe("reviewed report database adapter", () => {
       supplied_report_id: reportId });
   });
 });
+

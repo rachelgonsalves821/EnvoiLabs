@@ -24,6 +24,15 @@ cp -R -- "$db_dir/tests" "$test_dir/supabase/tests"
 cp -- "$db_dir/seed.sql" "$test_dir/supabase/seed.sql"
 supabase db start --workdir "$test_dir"
 supabase test db --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" consent
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" study_consent
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" policy
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source mutator_first
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
@@ -41,3 +50,4 @@ elif ! cmp -s -- "$generated" "$types_file"; then
     printf 'Database types are out of date. Run bash packages/db/scripts/test-local.sh --update-types.\n' >&2
     exit 1
 fi
+

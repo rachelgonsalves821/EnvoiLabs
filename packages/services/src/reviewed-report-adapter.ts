@@ -120,8 +120,9 @@ export async function loadQualifiedReport(
   const report = (data as { report?: unknown }).report;
   if (!report || typeof report !== "object") return null;
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
+  const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
   return scoped.id === reportId && scoped.studyId === studyId &&
-    PublishedThemeSetV2Schema.safeParse(scoped.summary).success ? data : null;
+    summary.success && summary.data.hypotheses.length === 0 ? data : null;
 }
 
 type CurrentQualifiedReportReader = {
@@ -144,7 +145,8 @@ export async function loadCurrentQualifiedReport(
   if (!report || typeof report !== "object") return null;
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
   const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
-  return typeof scoped.id === "string" && scoped.studyId === studyId && summary.success
+  return typeof scoped.id === "string" && scoped.studyId === studyId && summary.success &&
+    summary.data.hypotheses.length === 0
     ? { reportId: scoped.id, studyId, summary: summary.data } : null;
 }
 
@@ -189,3 +191,4 @@ export async function loadReviewedSupportSnapshot(db: SupportDatabase,
         || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)))) return null;
   return value as ReviewedSupportSnapshot;
 }
+

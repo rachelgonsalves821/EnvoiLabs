@@ -114,6 +114,44 @@ select jsonb_build_object('version', 2, 'executiveAnswer', 'One soup order',
 from expected_report_quotes;
 grant select on expected_report_summary to service_role;
 grant select on expected_report_summary to gate3_report_qualifier;
+select ok(internal.gate3_summary_evidence_sides_disjoint(
+    (select payload from expected_report_summary)),
+    'one supporting source with no contradiction is side-consistent');
+select ok(not internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        payload #> '{themes,0,supportingQuotes}')
+        from expected_report_summary)),
+    'the same exact versioned source cannot support and contradict a theme');
+select ok(not internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        jsonb_build_array((payload #> '{themes,0,supportingQuotes,0}') ||
+            '{"extraDirectCallerField":"different"}'::jsonb))
+        from expected_report_summary)),
+    'an extra caller field cannot disguise the same exact source');
+-- Two separately identified stored rows can refer to one identical span.
+-- The ordinary combined quote-list check passes; the side guard must deny.
+insert into public.evidence_quotes (id, finding_id, transcript_id, study_id,
+    start_char, end_char, text, source_version)
+select 'a9700000-0000-4000-8000-000000000089', finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version
+from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000008';
+select ok(internal.gate3_report_quotes_match(
+    'a9700000-0000-4000-8000-000000000006',
+    (select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+        from expected_report_quotes)),
+    'combined quote membership alone accepts two stored identical spans');
+select ok(not internal.gate3_summary_matches_findings(
+    'a9700000-0000-4000-8000-000000000006',
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        payload #> '{themes,0,supportingQuotes}')
+        from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+        from expected_report_quotes)),
+    'publisher correspondence denies opposing sides despite two stored rows');
+delete from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000089';
 create temp table expected_reviews as
 select jsonb_build_array(jsonb_build_object(
     'proposalId', 'a9700000-0000-4000-8000-000000000021',
@@ -319,6 +357,9 @@ where id = 'a9700000-0000-4000-8000-000000000007';
 select is(internal.gate3_reviewed_support_current(
     'a9700000-0000-4000-8000-000000000006', repeat('a', 64), repeat('b', 64)),
     true, 'exact one-supporter claim is current before publication');
+select ok(internal.gate3_lock_reviewed_publication_sources(
+    'a9700000-0000-4000-8000-000000000006', repeat('a', 64), repeat('b', 64)),
+    'publisher locks the current policy, population, and displayed source');
 set local role service_role;
 select is(jsonb_array_length(public.read_gate3_reviewed_support_snapshot(
     'a9700000-0000-4000-8000-000000000006') -> 'approvedRespondentIds'),
@@ -384,6 +425,82 @@ reset role;
 -- The test connection gets temporary membership only inside this rolled-back fixture.
 grant gate3_report_qualifier to postgres;
 grant usage on schema extensions to gate3_report_qualifier;
+-- A direct service caller gets two separately stored rows for one source span,
+-- two distinct reviewer decisions, and an independently issued text receipt.
+-- The publisher itself must reject the opposite-side use before any write.
+insert into public.evidence_quotes (id, finding_id, transcript_id, study_id,
+    start_char, end_char, text, source_version)
+select 'a9700000-0000-4000-8000-000000000089', finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version
+from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000008';
+create temp table opposed_summary as
+select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+    payload #> '{themes,0,supportingQuotes}') as payload
+from expected_report_summary;
+create temp table opposed_quotes as
+select jsonb_set(payload, '{1}', (payload -> '1') || (payload -> '1'))
+    as payload from expected_report_quotes;
+create temp table opposed_reviews as
+select payload || jsonb_build_array(
+    jsonb_set(jsonb_set(payload -> 0, '{proposalId}',
+        '"a9700000-0000-4000-8000-000000000023"'::jsonb),
+        '{causationId}',
+        '"a9700000-0000-4000-8000-000000000024"'::jsonb)) as payload
+from expected_reviews;
+grant select on opposed_summary to service_role, gate3_report_qualifier;
+grant select on opposed_quotes, opposed_reviews to service_role;
+select ok(internal.gate3_report_quotes_match(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_quotes))
+    and internal.gate3_reviewed_quotes_match(
+        (select payload from opposed_quotes),
+        (select payload from opposed_reviews))
+    and internal.gate3_reviewed_support_current(
+        'a9700000-0000-4000-8000-000000000006',
+        repeat('a',64), repeat('b',64)),
+    'opposed direct-RPC fixture satisfies quote and reviewer support guards');
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64),
+    'a9700000-0000-4000-8000-000000000053'), true,
+    'independent fictional qualifier binds the exact opposed summary');
+reset role;
+select ok(internal.gate3_public_text_current(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64)),
+    'direct-RPC negative has a current exact public-text receipt');
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from opposed_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select payload from opposed_quotes), repeat('a',64), repeat('b',64),
+    (select payload from opposed_reviews),
+    '{"a9700000-0000-4000-8000-000000000007":1}'), false,
+    'direct reviewed publisher denies identical supporting/contradicting span');
+reset role;
+select is((select count(*) from pii.gate3_report_publications where report_id =
+    'a9700000-0000-4000-8000-000000000006'), 0::bigint,
+    'opposing evidence leaves no report publication');
+select is((select count(*) from pii.gate3_evidence_decisions as decision
+    join pii.gate3_evidence_proposals as proposal on proposal.id = decision.proposal_id
+    where proposal.report_id = 'a9700000-0000-4000-8000-000000000006'),
+    0::bigint, 'opposing evidence leaves no private review decision');
+-- Fixture-owner cleanup removes only the synthetic negative's receipt/row.
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
+delete from public.evidence_quotes
+where id = 'a9700000-0000-4000-8000-000000000089';
 set local role gate3_report_qualifier;
 select is(public.record_gate3_public_text_qualification(
     'a9700000-0000-4000-8000-000000000006',
@@ -986,3 +1103,4 @@ reset role;
 set local role authenticated;
 select * from finish();
 rollback;
+
