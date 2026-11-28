@@ -2441,18 +2441,6 @@ export type Database = {
         Args: { supplied_answer_id: string }
         Returns: boolean
       }
-      reserve_gate3_analysis_attempt: {
-        Args: {
-          supplied_attempt_id: string
-          supplied_model: string
-          supplied_prompt_digest: string
-          supplied_prompt_version: string
-          supplied_provider: string
-          supplied_purpose: string
-          supplied_request_id: string
-        }
-        Returns: boolean
-      }
       reserve_gate1_audio: {
         Args: {
           supplied_bytes: number
@@ -2505,6 +2493,18 @@ export type Database = {
           supplied_study_id: string
         }
         Returns: Json
+      }
+      reserve_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_model: string
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider: string
+          supplied_purpose: string
+          supplied_request_id: string
+        }
+        Returns: boolean
       }
       retry_gate1_answer_job: {
         Args: {

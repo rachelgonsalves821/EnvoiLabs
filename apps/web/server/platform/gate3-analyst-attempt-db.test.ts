@@ -46,9 +46,11 @@ describe("restricted analyst attempt adapter", () => {
     expect(await port.reconcileLate({ operationId: requestId, attemptId,
       providerLatencyMs: 26, inputTokens: 12, outputTokens: 3,
       costMicros: 91 })).toBe(true);
+    expect(await port.closeWithoutDispatch({ requestId, attemptId })).toBe(true);
     expect(rpc.mock.calls.map(([name]) => name)).toEqual([
       "reserve_gate3_analysis_attempt", "write_gate3_analysis_attempt",
-      "reconcile_gate3_analysis_attempt"]);
+      "reconcile_gate3_analysis_attempt",
+      "close_gate3_analysis_attempt_without_dispatch"]);
     expect(rpc.mock.calls[1]?.[1]).toEqual(expect.objectContaining({
       supplied_cost_micros: null, supplied_attempt_id: attemptId }));
   });

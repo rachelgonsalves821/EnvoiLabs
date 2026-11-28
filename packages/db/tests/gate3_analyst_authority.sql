@@ -587,6 +587,18 @@ select is(public.reconcile_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 91), true,
     'same late bill is idempotent');
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64), 'timeout', 25, null, null, null, null), true,
+    'original exact terminal bytes replay after late reconciliation');
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000101', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64), 'timeout', 25, 26, null, null, null), false,
+    'terminal retry cannot replace an original null with a value');
 select is(public.reconcile_gate3_analysis_attempt(
     'a9990000-0000-4000-8000-000000000005',
     'a9990000-0000-4000-8000-000000000101', 26, 12, 3, 92), false,
@@ -626,10 +638,32 @@ select is(public.reserve_gate3_analysis_attempt(
     'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
     repeat('f', 64)), false,
     'unapproved prompt digest cannot reach provider');
+select is(public.reserve_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000106', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64)), true,
+    'new attempt has its own bounded unknown-dispatch identity');
+reset role;
+update internal.gate3_analysis_attempts set
+    unknown_after = clock_timestamp() - interval '1 second'
+where attempt_id = 'a9990000-0000-4000-8000-000000000106';
+select is((select effective_outcome
+    from internal.gate3_analysis_attempt_outcomes
+    where attempt_id = 'a9990000-0000-4000-8000-000000000106'),
+    'unknown_dispatch',
+    'abandoned reservation becomes dispatch-unknown without a worker');
+set local role service_role;
+select is(public.write_gate3_analysis_attempt(
+    'a9990000-0000-4000-8000-000000000005',
+    'a9990000-0000-4000-8000-000000000106', 'ai_analysis',
+    'fixture-provider', 'fixture-model', 'fixture-prompt-v1',
+    repeat('d', 64), 'timeout', 45, null, null, null, null), true,
+    'late provider outcome settles the same unknown attempt');
 reset role;
 select is((select count(*) from internal.gate3_analysis_attempts
-    where request_id = 'a9990000-0000-4000-8000-000000000005'), 2::bigint,
-    'one timeout and one no-dispatch are the only stored attempts');
+    where request_id = 'a9990000-0000-4000-8000-000000000005'), 3::bigint,
+    'one billed timeout, one no-dispatch and one settled unknown remain');
 select is((select cost_micros from internal.gate3_analysis_attempts
     where attempt_id = 'a9990000-0000-4000-8000-000000000101'),
     91::bigint, 'late usage corrects the same numeric attempt');
