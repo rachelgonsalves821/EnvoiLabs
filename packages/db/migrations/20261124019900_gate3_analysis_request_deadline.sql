@@ -114,9 +114,11 @@ create or replace function public.write_gate3_private_analysis_proposal(
     supplied_output_receipt_id uuid,
     supplied_request_id uuid
 ) returns boolean language plpgsql security definer set search_path = ''
-    set lock_timeout = '1500ms' as $$
+    set lock_timeout = '3s' as $$
 declare current_snapshot jsonb;
     prior pii.gate3_private_analysis_proposals%rowtype;
+    lease_deadline timestamptz;
+    remaining_ms integer;
 begin
     if supplied_study_id is null or supplied_quote_id is null
         or supplied_researcher_auth_user_id is null
@@ -141,6 +143,25 @@ begin
         or octet_length(convert_to(supplied_draft_json, 'UTF8')) > 1048576
         or octet_length(convert_to(supplied_screened_json, 'UTF8')) > 1048576
     then return false; end if;
+
+    -- PostgreSQL 17's transaction timeout follows the whole transaction,
+    -- including time after this function returns. A delayed COMMIT must roll
+    -- back the private row instead of exposing an AI result after expiry.
+    select deadline_at into lease_deadline
+    from internal.gate3_analysis_requests
+    where request_id = supplied_request_id
+        and study_id = supplied_study_id
+        and quote_id = supplied_quote_id
+        and researcher_auth_user_id = supplied_researcher_auth_user_id
+        and reviewer_receipt_id =
+            (supplied_snapshot ->> 'reviewerReceiptId')::uuid
+        and binding_digest = supplied_binding_digest;
+    if not found or clock_timestamp() >= lease_deadline then
+        return false;
+    end if;
+    remaining_ms := greatest(1, floor(extract(epoch from
+        lease_deadline - clock_timestamp()) * 1000)::integer);
+    perform set_config('transaction_timeout', remaining_ms::text, true);
 
     -- SHARE conflicts with source writers' ROW EXCLUSIVE locks. This is
     -- deliberately coarse while the analyst path remains default-off.
