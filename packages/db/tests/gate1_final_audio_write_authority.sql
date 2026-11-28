@@ -197,6 +197,19 @@ select ok(not public.read_gate1_audio_write_receipt(
     current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
     'different bytes cannot use the old committed receipt');
 reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() - interval '1 second'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
+set local role authenticated;
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'expired pending upload cannot recover an ambiguous acknowledgement');
+reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() + interval '1 minute'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
 update storage.objects set user_metadata = jsonb_set(user_metadata,
     '{gate1Sha256}', to_jsonb(repeat('e', 64)))
 where bucket_id = 'gate1-interview-audio'
@@ -226,6 +239,31 @@ select lives_ok($$select public.confirm_gate1_voice_answer(
     'a9940000-0000-4000-8000-000000000001', 1000,
     decode(repeat('d', 64), 'hex'))$$,
     'confirmation persists only the exact current committed receipt');
+reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() - interval '1 second'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
+set local role authenticated;
+select ok(public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'expired reservation preserves an identical already-confirmed receipt');
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
+    'confirmed replay still denies changed bytes after expiry');
+reset role;
+set local role service_role;
+select lives_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    'same confirmed answer replays after upload-window expiry');
 reset role;
 insert into public.consents(respondent_id,purpose,granted,text_version)
 values ('90500000-0000-4000-8000-000000000001',
