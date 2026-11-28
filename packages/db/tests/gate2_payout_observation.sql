@@ -42,6 +42,7 @@ select throws_ok($$insert into public.gate2_payout_events (payout_id,
     provider_observed_at) values ((select id from reserved),
     'evt_unclaimed_direct', 'gift_fixture', 'ordered', 500,
     '2026-11-23T20:00:00Z')$$, '23514',
+    'payout observation origin mismatch',
     'generic service cannot insert an unclaimed TEST payout directly');
 select ok(public.claim_gate2_payout_issuer((select id from reserved),
     'test_provider'), 'TEST origin is claimed before provider observation');
