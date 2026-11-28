@@ -72,8 +72,11 @@ export function assessPersistedProbeCoverage(snapshot: PersistedProbeSnapshot): 
       || ![null, "shown", "error", "timeout", "superseded"].includes(item.renderOutcome)
       || (!item.currentQualified && item.outcome !== "withheld")
       || (item.outcome === "withheld" && item.currentQualified)
-      || (item.outcome === "invalidated" && (!item.currentQualified || item.currentTurn))
-      || (item.renderOutcome !== null && item.currentQualified && !item.currentTurn)
+      // A later answer in the same guide slot can invalidate an otherwise
+      // current source/turn. Keep that historical opportunity in the total.
+      || (item.outcome === "invalidated" && !item.currentQualified)
+      || (item.renderOutcome !== null && item.currentQualified && !item.currentTurn
+        && item.outcome !== "invalidated")
       || (["rendered", "rendered_unmeasured", "no_probe", "error", "timeout", "pending_render"]
         .includes(item.outcome) && !item.currentTurn)
       || (["rendered", "rendered_unmeasured"].includes(item.outcome)

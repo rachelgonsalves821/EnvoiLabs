@@ -56,7 +56,6 @@ it("fails closed on missing, duplicate or inconsistent persisted outcomes", () =
     row(2, { outcome: "rendered", renderOutcome: "shown", currentTurn: false }),
     row(2, { outcome: "rendered_unmeasured", renderOutcome: "shown", currentTurn: false }),
     row(2, { outcome: "withheld", currentQualified: true }),
-    row(2, { outcome: "invalidated", currentTurn: true }),
   ]) expect(() => assessPersistedProbeCoverage({ recordedCount: 1, items: [bad] }))
     .toThrow("Invalid private probe outcome");
 });
@@ -123,6 +122,24 @@ it("keeps changed-origin denial and unresolved renders in the denominator withou
   expect(score.outcomes).toMatchObject({ total: 7, rendered: 1,
     unmeasuredRendered: 1, renderedP95Ms: null, errors: 1,
     unmeasuredRenderedRate: 1 / 7, errorRate: 1 / 7 });
+});
+
+it("retains a same-slot superseded old turn alongside its replacement receipt", () => {
+  const items = [
+    timed(1, { outcome: "invalidated", currentQualified: true, currentTurn: true,
+      browserClockOriginId: id(101), browserUploadReceiptMs: 1000,
+      browserUploadConfirmedMs: 1000 }),
+    timed(2, { outcome: "no_probe", currentQualified: true, currentTurn: true }),
+  ];
+  const score = scorePersistedProbeSnapshot({ recordedCount: 2, items });
+  expect(score.coverage).toMatchObject({ survivingRecorded: 2, invalidated: 1,
+    terminal: 1 });
+  expect(score.outcomes).toMatchObject({ total: 2, noProbe: 1,
+    noProbeRate: 0.5, renderedP95Ms: null });
+  expect(scorePersistedProbeSnapshot({ recordedCount: 1, items: [timed(3, {
+    outcome: "invalidated", currentQualified: true, currentTurn: false,
+    renderOutcome: "shown", browserUploadConfirmedMs: 1000,
+    browserRenderedMs: 1400 })] }).coverage.invalidated).toBe(1);
 });
 
 it("rejects inconsistent comparable flags and incomplete stored rows", () => {

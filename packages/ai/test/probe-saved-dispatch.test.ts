@@ -160,6 +160,37 @@ describe("saved-answer probe dispatch with a fake provider", () => {
     expect(port.commitDecision).not.toHaveBeenCalled();
   });
 
+  it("suppresses an old same-slot turn and lets the replacement answer dispatch", async () => {
+    const replacement: ReadyProbeTurn = { ...ready,
+      turn: { ...ready.turn, answerId: "answer-2", turnId: "turn-2",
+        questionId: ready.turn.questionId },
+      transcriptRevision: "redacted-revision-2",
+      sourceVersion: "019ac928-4718-7b62-b72d-8c9fb79b3380" };
+    const before = fixture();
+    before.setCurrent(replacement);
+    const noProvider = vi.fn(async () => response({ action: "probe", text: "Old?" }));
+    expect(await before.dispatch({ generate: noProvider })).toEqual({ status: "stale" });
+    expect(noProvider).not.toHaveBeenCalled();
+    expect(before.port.commitDecision).not.toHaveBeenCalled();
+
+    const during = fixture();
+    const generate = vi.fn(async () => {
+      during.setCurrent(replacement);
+      during.setCapturedTurn("turn-2");
+      return response({ action: "probe", text: "Old result?" });
+    });
+    expect(await during.dispatch({ generate })).toEqual({ status: "stale" });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(during.port.commitDecision).not.toHaveBeenCalled();
+    const replacementResult = await dispatchSavedProbeAnswer(during.port,
+      { generate: vi.fn(async () => response({ action: "probe",
+        text: "Current replacement?" })) }, "session-1", "answer-2", 500, () => 300);
+    expect(replacementResult).toMatchObject({ status: "committed", value: {
+      answerId: "answer-2", turnId: "turn-2",
+      sourceVersion: replacement.sourceVersion } });
+    expect(during.port.commitDecision).toHaveBeenCalledTimes(1);
+  });
+
   it("rechecks consent and source after the saved-turn preflight, before model dispatch", async () => {
     const { port, dispatch } = fixture();
     vi.mocked(port.readReadyTurn).mockResolvedValueOnce(ready).mockResolvedValueOnce(null);

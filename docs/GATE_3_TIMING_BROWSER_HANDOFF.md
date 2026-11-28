@@ -37,4 +37,13 @@ not independent attestation. A physical-device acceptance claim needs recorded
 device/browser/build provenance and an independently reviewed run receipt. The
 private snapshot covers surviving stored opportunities only; deleted receipts
 need a separate historical accounting source. This fixture does not replace
-Gate 2's pending event registration/current-turn race fix or a live timing run.
+Gate 2's pending production event registration or a live timing run.
+
+Migration 196 changes same-slot classification: after answer B replaces A on
+the same core question, A can have `outcome=invalidated` while its original
+source and turn still say `currentQualified=true`, `currentTurn=true`. Keep A
+and B as separate captured opportunities in the denominator. A's invalidated
+row cannot contribute a new measured paint; B can contribute only after its
+own current receipt and same-page-clock render. A previously shown probe may
+also retain an old `renderOutcome=shown` with `currentTurn=false` after source
+invalidation; count the historical row but do not replay it as current.
