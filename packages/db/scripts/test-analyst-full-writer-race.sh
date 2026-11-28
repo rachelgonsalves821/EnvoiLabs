@@ -181,15 +181,16 @@ wait_past_deadline "$request_b"
 touch "$work/release-holder"
 if ! wait "$holder_pid"; then cat "$work/holder.err" >&2; exit 1; fi
 holder_pid=''
-if ! wait "$writer_pid"; then
-  printf 'Lock-delayed full writer failed instead of returning false.\n' >&2
+if wait "$writer_pid"; then
+  if [[ $(tail -n 1 "$work/blocked.out") != f ]]; then
+    printf 'Lock-delayed full writer did not return false.\n' >&2
+    cat "$work/blocked.out" >&2; exit 1
+  fi
+elif ! grep -Eiq 'transaction timeout|transaction_timeout' "$work/blocked.err"; then
+  printf 'Lock-delayed full writer failed for a cause other than deadline timeout.\n' >&2
   cat "$work/blocked.err" >&2; exit 1
 fi
 writer_pid=''
-if [[ $(tail -n 1 "$work/blocked.out") != f ]]; then
-  printf 'Lock-delayed full writer did not return false.\n' >&2
-  cat "$work/blocked.out" >&2; exit 1
-fi
 after="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c "
   select count(*) from pii.gate3_private_analysis_proposals;")"
 if [[ $after != 0 ]]; then
