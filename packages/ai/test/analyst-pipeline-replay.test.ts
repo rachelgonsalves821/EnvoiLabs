@@ -143,6 +143,8 @@ it("stores only a complete current-qualified private proposal and withholds stal
   const service: RestrictedAnalysisService = {
     readReviewedSnapshot: vi.fn(async () => serviceRaw),
     authorizeReviewedSnapshot: vi.fn(async () => true),
+    beginPrivateAnalysisRequest: vi.fn(async () =>
+      new Date(Date.now() + 41_000).toISOString()),
     qualifyText: vi.fn(async () => true),
     attestExact: vi.fn(async () => id(720)),
     writePrivateProposal: serviceWrite,
@@ -161,8 +163,23 @@ it("stores only a complete current-qualified private proposal and withholds stal
       promptVersion: prompt.reducePromptVersion,
       promptDigest: await analystTextDigest(prompt.reduceSystemPrompt) },
     deadlineAtEpochMs: expect.any(Number) }), expect.any(AbortSignal));
+  expect(service.beginPrivateAnalysisRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ ...serviceIdentity, snapshot: frozen,
+      bindingKey: await qualifiedAnalysisBindingKey(frozen, studyId),
+      bindingDigest: await analystTextDigest(
+        (await qualifiedAnalysisBindingKey(frozen, studyId))!) }));
   generate.mockClear();
   serviceWrite.mockClear();
+  vi.mocked(service.beginPrivateAnalysisRequest).mockResolvedValueOnce(null);
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
+  expect(serviceWrite).not.toHaveBeenCalled();
+  vi.mocked(service.beginPrivateAnalysisRequest).mockResolvedValueOnce(
+    new Date(Date.now() - 1).toISOString());
+  expect(await runCurrentQualifiedAnalysisFromService(service, { generate },
+    prompt, serviceIdentity)).toBe("withheld");
+  expect(generate).not.toHaveBeenCalled();
   for (const bad of [
     { ...frozen, quoteId: id(806) },
     { ...frozen, guideDigest: undefined },
