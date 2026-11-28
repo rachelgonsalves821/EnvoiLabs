@@ -2239,6 +2239,15 @@ export type Database = {
         }
         Returns: Json
       }
+      read_gate1_audio_write_receipt: {
+        Args: {
+          supplied_audio_id: string
+          supplied_question_id: string
+          supplied_session_id: string
+          supplied_sha256: string
+        }
+        Returns: boolean
+      }
       read_gate1_researcher_transcripts: {
         Args: { supplied_study_id: string }
         Returns: {

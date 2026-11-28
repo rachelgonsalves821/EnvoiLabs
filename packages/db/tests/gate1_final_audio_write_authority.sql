@@ -168,5 +168,133 @@ reset role;
 select ok(not (select exists(select 1 from storage.objects
     where bucket_id = 'gate1-interview-audio')),
     'ticket issuance alone stores no audio bytes');
+
+-- Fabricate only the durable provider row in this rolled-back SQL fixture;
+-- Gate 1 separately exercises the real Storage HTTP path and byte readback.
+update internal.gate1_audio_write_tickets set used_at = clock_timestamp()
+where id = (select ticket_id from issued where label = 'fresh');
+update internal.gate1_audio_write_cutover
+set enabled = false, enabled_at = null;
+insert into storage.objects(bucket_id, name, metadata, user_metadata)
+values ('gate1-interview-audio',
+    'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh'),
+    '{"size":100,"mimetype":"audio/webm"}'::jsonb,
+    jsonb_build_object('gate1WriteTicket',
+        (select ticket_id from issued where label = 'fresh'),
+        'gate1Sha256', repeat('d', 64)));
+update internal.gate1_audio_write_cutover
+set enabled = true, enabled_at = clock_timestamp();
+set local role authenticated;
+select ok(public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'current owner sees only the exact committed upload receipt');
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
+    'different bytes cannot use the old committed receipt');
+reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() - interval '1 second'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
+set local role authenticated;
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'expired pending upload cannot recover an ambiguous acknowledgement');
+reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() + interval '1 minute'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
+update storage.objects set user_metadata = jsonb_set(user_metadata,
+    '{gate1Sha256}', to_jsonb(repeat('e', 64)))
+where bucket_id = 'gate1-interview-audio'
+    and name = 'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh');
+set local role service_role;
+select throws_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    '23514', null, 'confirmation rejects altered Storage receipt metadata');
+reset role;
+update storage.objects set user_metadata = jsonb_set(user_metadata,
+    '{gate1Sha256}', to_jsonb(repeat('d', 64)))
+where bucket_id = 'gate1-interview-audio'
+    and name = 'a9930000-0000-4000-8000-000000000001/' ||
+        current_setting('envoi.gate1_audio_fresh');
+set local role service_role;
+select lives_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    'confirmation persists only the exact current committed receipt');
+reset role;
+update internal.gate1_audio_uploads set expires_at =
+    clock_timestamp() - interval '1 second'
+where id = current_setting('envoi.gate1_audio_fresh')::uuid;
+set local role authenticated;
+select ok(public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'expired reservation preserves an identical already-confirmed receipt');
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('e', 64)),
+    'confirmed replay still denies changed bytes after expiry');
+reset role;
+set local role service_role;
+select lives_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    'same confirmed answer replays after upload-window expiry');
+reset role;
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    'retention', false, 'synthetic-voice-v1');
+set local role authenticated;
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'retention withdrawal closes a formerly committed receipt');
+reset role;
+insert into public.consents(respondent_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    'retention', true, 'synthetic-voice-v1');
+set local role authenticated;
+select ok(not public.read_gate1_audio_write_receipt(
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid, repeat('d', 64)),
+    'regrant does not revive a receipt from the old consent revision');
+reset role;
+set local role service_role;
+select throws_ok($$select public.confirm_gate1_voice_answer(
+    '90500000-0000-4000-8000-000000000001',
+    'a9930000-0000-4000-8000-000000000001',
+    'a9910000-0000-4000-8000-000000000001',
+    current_setting('envoi.gate1_audio_fresh')::uuid,
+    'a9940000-0000-4000-8000-000000000001', 1000,
+    decode(repeat('d', 64), 'hex'))$$,
+    '23514', null,
+    'same-answer confirmation replay is denied after withdrawal/regrant');
+reset role;
 select * from finish();
 rollback;
