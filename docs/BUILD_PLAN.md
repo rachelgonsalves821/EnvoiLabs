@@ -167,7 +167,7 @@ Integration tests required
 One study runs end to end with seeded data and fakes for paid vendors. The checked items have evidence from the disposable study and database tests. Follow the [current status](STATUS.md#gate-checklist-tracker) for hosted acceptance, live transcription and redaction qualification.
 
 Exit criteria
-- [x] Researcher can create a study from a minimal form (scoping chat not required yet), add 4 core guide questions (the PRD billing minimum) and launch without payment (flagged `skip_payment` in non-prod)
+- [x] Researcher can create a study from a minimal form (scoping chat not required yet), add 4 core guide questions (the PRD core-question minimum) and launch without payment (flagged `skip_payment` in non-prod). This historical Gate 1 seeded path is separate from the ten-purchased-respondent fictional marketplace test.
 - [x] Matching selects eligible seeded respondents, creates invites and respects caps
 - [x] Respondent signs up via a one-time email link (Mailpit in CI), completes profile and consent, and sees their own eligible invite on signed-in Home. They accept, record 4 answers in the browser, and submit. Return sign-in restores the same account, study access and saved progress.
 - [x] Consented voice answers upload privately and a job calls the primary speech-to-text adapter with a bounded fallback. Record provider, model, latency and cost. Confirm a real-provider run on synthetic browser recordings and keep CI deterministic. Typed answers reach the same redaction path.
