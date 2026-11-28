@@ -9,6 +9,8 @@ declare ticket internal.gate1_audio_write_tickets%rowtype;
     interview public.sessions%rowtype;
     reservation internal.gate1_audio_uploads%rowtype;
     receipt internal.gate1_audio_reservation_authority%rowtype;
+    preflight_respondent uuid;
+    preflight_audio uuid;
 begin
     if new.bucket_id <> 'gate1-interview-audio' or not exists (
         select 1 from internal.gate1_audio_write_cutover where enabled)
@@ -20,7 +22,46 @@ begin
     if current_setting('role', true) = 'service_role'
         and new.version = '1' and new.metadata is null
         and coalesce(new.user_metadata, '{}'::jsonb) = '{}'::jsonb
-    then return new; end if;
+    then
+        preflight_audio := split_part(new.name, '/', 2)::uuid;
+        select respondent.id into preflight_respondent
+        from public.sessions as session
+        join public.invites as offer on offer.id = session.invite_id
+        join public.respondents as respondent
+            on respondent.id = offer.respondent_id
+        where session.id = split_part(new.name, '/', 1)::uuid
+            and respondent.status = 'active'
+        for update of respondent;
+        if not found then raise insufficient_privilege; end if;
+        interview := internal.gate1_writable_session(
+            split_part(new.name, '/', 1)::uuid, preflight_respondent);
+        if interview.state <> 'in_progress'
+            or not internal.gate1_voice_allowed(
+                preflight_respondent, interview.study_id)
+            or not internal.gate1_consent(
+                preflight_respondent, interview.study_id, 'retention')
+        then raise check_violation; end if;
+        select * into reservation from internal.gate1_audio_uploads
+        where id = preflight_audio and session_id = interview.id
+            and confirmed_answer_id is null for update;
+        if not found or reservation.expires_at <= clock_timestamp()
+        then raise check_violation; end if;
+        select * into receipt from internal.gate1_audio_reservation_authority
+        where audio_id = preflight_audio;
+        perform 1 from internal.gate1_audio_write_tickets as current_ticket
+        where current_ticket.audio_id = preflight_audio
+            and current_ticket.session_id = interview.id
+            and current_ticket.respondent_id = preflight_respondent
+            and current_ticket.voice_revision = receipt.voice_revision
+            and current_ticket.voice_revision =
+                internal.gate1_audio_voice_revision(
+                    preflight_respondent, interview.study_id)
+            and current_ticket.used_at is null
+            and current_ticket.revoked_at is null
+            and current_ticket.expires_at > clock_timestamp();
+        if not found then raise check_violation; end if;
+        return new;
+    end if;
     if current_setting('role', true) <> 'service_role'
         or coalesce(new.user_metadata->>'gate1WriteTicket', '') !~
             '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
