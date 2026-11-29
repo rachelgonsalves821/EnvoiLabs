@@ -477,6 +477,41 @@ delete from pii.gate3_public_text_qualifications
 where report_id = 'a9700000-0000-4000-8000-000000000006';
 alter table pii.gate3_public_text_qualifications
     enable trigger immutable_gate3_public_text_qualification;
+create temp table inflated_percent_summary as
+select jsonb_set(payload, '{themes,0,total}', '30'::jsonb) as payload
+from percent_summary;
+grant select on inflated_percent_summary to service_role, gate3_report_qualifier;
+select ok(not internal.gate3_summary_matches_findings(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb,
+    (select payload from expected_report_quotes)),
+    'ten approved completes cannot be inflated to thirty in public summary');
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64),
+    'a9700000-0000-4000-8000-000000000055'), true,
+    'independent qualifier can attest an exact but population-inflated candidate');
+reset role;
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select payload from expected_report_quotes), repeat('a',64), repeat('b',64),
+    (select payload from expected_reviews),
+    '{"a9700000-0000-4000-8000-000000000007":1}'), false,
+    'locked publisher denies claimed thirty with ten actual completes');
+reset role;
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
 -- A direct service caller gets two separately stored rows for one source span,
 -- two distinct reviewer decisions, and an independently issued text receipt.
 -- The publisher itself must reject the opposite-side use before any write.
