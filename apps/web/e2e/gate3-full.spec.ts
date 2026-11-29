@@ -386,7 +386,7 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       expect(shownReceipt.browserRenderedAtMs).toEqual(expect.any(Number));
 
       const service = localService();
-      await expect.poll(async () => {
+      try { await expect.poll(async () => {
         const { data, error } = await service.rpc("read_gate3_probe_opportunity_snapshot", {
           supplied_study_id: studyId });
         if (error || !data || typeof data !== "object" || Array.isArray(data))
@@ -409,7 +409,33 @@ test("saved qualified answer reaches registered fixture worker and browser shown
           && typeof item.browserRenderedMs === "number"
           && item.browserRenderedMs >= item.browserUploadReceiptMs
           && typeof item.probeId === "string";
-      }, { timeout: 15_000 }).toBe(true);
+      }, { timeout: 15_000 }).toBe(true); }
+      catch (cause) {
+        const { data, error } = await service.rpc("read_gate3_probe_opportunity_snapshot", {
+          supplied_study_id: studyId });
+        const snapshot = !error && data && typeof data === "object" && !Array.isArray(data)
+          ? data as { recordedCount?: number; items?: Array<Record<string, unknown>> }
+          : null;
+        const matching = snapshot?.items?.filter((item) => item.answerId === answerId) ?? [];
+        const item = matching[0];
+        const uploadMs = item?.browserUploadReceiptMs;
+        const renderMs = item?.browserRenderedMs;
+        throw new Error(`Fictional shown snapshot mismatch: ${JSON.stringify({
+          snapshotReadable: snapshot !== null, recordedCountOne: snapshot?.recordedCount === 1,
+          exactAnswerOnce: matching.length === 1, outcomeRendered: item?.outcome === "rendered",
+          currentQualified: item?.currentQualified === true,
+          currentTurn: item?.currentTurn === true,
+          comparable: item?.browserMeasurementComparable === true,
+          sessionMatch: item?.sessionId === shownReceipt.sessionId,
+          turnMatch: item?.turnId === shownReceipt.turnId,
+          probeMatch: item?.probeId === shownReceipt.probeId,
+          originMatch: item?.browserClockOriginId === receipt.browserClockOriginId,
+          uploadMsMatch: uploadMs === receipt.browserUploadConfirmedAtMs,
+          renderMsMatch: renderMs === shownReceipt.browserRenderedAtMs,
+          validTimeOrder: typeof uploadMs === "number" && typeof renderMs === "number"
+            && renderMs >= uploadMs,
+        })}`, { cause });
+      }
     } finally { await respondent.context.close(); }
   });
 
