@@ -27,7 +27,7 @@ try {
   $sourceCommit = (& git rev-parse HEAD).Trim()
   $buildId = (Get-Content -LiteralPath 'apps\web\.next\BUILD_ID' -Raw).Trim()
   $lockHash = (Get-FileHash -LiteralPath 'pnpm-lock.yaml' -Algorithm SHA256).Hash
-  $receipt = Get-Content -LiteralPath $BuildReceipt -Raw | ConvertFrom-Json -DateKind String
+  $receipt = Get-Content -LiteralPath $BuildReceipt -Raw | ConvertFrom-Json
   if ($sourceCommit -notmatch '^[0-9a-f]{40}$' -or
       $buildId -notmatch '^[A-Za-z0-9_-]{8,100}$' -or
       $receipt.sourceCommit -ne $sourceCommit -or $receipt.buildId -ne $buildId -or
@@ -64,8 +64,8 @@ try {
   $marker = [ordered]@{
     projectId = $projectId; target = $target; supabaseCli = $cli
     sourceCommit = $sourceCommit; buildId = $buildId
-    ownerPid = $PID; ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
-    webPid = 0; webStartUtc = ''; watcherPid = 0; watcherStartUtc = ''
+    ownerPid = $PID; ownerStartTicks = $owner.StartTime.ToUniversalTime().Ticks
+    webPid = 0; webStartTicks = 0; watcherPid = 0; watcherStartTicks = 0
   }
   $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
   $watcher = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden `
@@ -74,7 +74,7 @@ try {
     -RedirectStandardOutput (Join-Path $target 'watcher.log') `
     -RedirectStandardError (Join-Path $target 'watcher-error.log')
   $marker.watcherPid = $watcher.Id
-  $marker.watcherStartUtc = $watcher.StartTime.ToUniversalTime().ToString('o')
+  $marker.watcherStartTicks = $watcher.StartTime.ToUniversalTime().Ticks
   $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
   $web = $null
   $cleaned = $false
@@ -117,7 +117,7 @@ try {
       -RedirectStandardOutput (Join-Path $target 'web.log') `
       -RedirectStandardError (Join-Path $target 'web-error.log')
     $marker.webPid = $web.Id
-    $marker.webStartUtc = $web.StartTime.ToUniversalTime().ToString('o')
+    $marker.webStartTicks = $web.StartTime.ToUniversalTime().Ticks
     $marker | ConvertTo-Json | Set-Content -LiteralPath $markerPath
     $ready = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {

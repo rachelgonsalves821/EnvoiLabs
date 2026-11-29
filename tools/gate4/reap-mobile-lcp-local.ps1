@@ -7,9 +7,9 @@ $root = [IO.Path]::GetFullPath((Join-Path $repo 'apps\web\.next\gate4-stack'))
 $markerPath = Join-Path $root 'recovery.json'
 if ($Watch) {
   while (Test-Path -LiteralPath $markerPath -PathType Leaf) {
-    $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json -DateKind String
+    $marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
     $owner = Get-Process -Id ([int]$marker.ownerPid) -ErrorAction SilentlyContinue
-    if (-not $owner -or $owner.StartTime.ToUniversalTime().ToString('o') -ne $marker.ownerStartUtc) {
+    if (-not $owner -or $owner.StartTime.ToUniversalTime().Ticks -ne [long]$marker.ownerStartTicks) {
       & $PSCommandPath -Run
       exit $LASTEXITCODE
     }
@@ -21,7 +21,7 @@ if (-not (Test-Path -LiteralPath $markerPath -PathType Leaf)) {
   Write-Output 'No Gate 4 performance recovery marker'
   exit 0
 }
-$marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json -DateKind String
+$marker = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
 if ($marker.projectId -notmatch '^gate4-perf-[0-9a-f]{8}$' -or
     $marker.sourceCommit -notmatch '^[0-9a-f]{40}$' -or
     $marker.buildId -notmatch '^[A-Za-z0-9_-]{8,100}$') {
@@ -33,7 +33,7 @@ if (-not $target.StartsWith($root + [IO.Path]::DirectorySeparatorChar) -or
   throw 'Recovery target is outside the owned project directory'
 }
 $owner = Get-Process -Id ([int]$marker.ownerPid) -ErrorAction SilentlyContinue
-if ($owner -and $owner.StartTime.ToUniversalTime().ToString('o') -eq $marker.ownerStartUtc) {
+if ($owner -and $owner.StartTime.ToUniversalTime().Ticks -eq [long]$marker.ownerStartTicks) {
   throw 'Gate 4 launcher is still running; refusing recovery'
 }
 $configPath = Join-Path $target 'supabase\config.toml'
@@ -44,11 +44,11 @@ if (-not (Test-Path -LiteralPath $configPath -PathType Leaf) -or
 }
 foreach ($role in @('web', 'watcher')) {
   $processId = [int]$marker."${role}Pid"
-  $started = [string]$marker."${role}StartUtc"
-  if ($processId -le 0 -or -not $started) { continue }
+  $started = [long]$marker."${role}StartTicks"
+  if ($processId -le 0 -or $started -le 0) { continue }
   $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
   if (-not $process) { continue }
-  if ($process.StartTime.ToUniversalTime().ToString('o') -ne $started) {
+  if ($process.StartTime.ToUniversalTime().Ticks -ne $started) {
     throw "Process ID $processId was reused; refusing to stop it"
   }
   if ($processId -ne $PID) {
