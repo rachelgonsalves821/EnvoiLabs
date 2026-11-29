@@ -84,10 +84,15 @@ if ($RetiredSupporter -and (-not $RequireIntegrated130 -or
     $PortBase -ne 54321)) {
   throw 'Retired supporter requires selected mounted withdrawal on exact 130 fixed loopback source'
 }
-if ($RequireIntegrated130 -and -not $RetiredSupporter) {
-  throw 'Exact 130 receipt requires the retired supporter mounted case'
+if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
+    ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
+      -not $DualQuote -and -not $MoneyTransition -and
+      $Project -eq 'desktop-chromium' -and $PortBase -eq 54321))) {
+  throw 'Exact 130 receipt requires retired supporter or full fictional marketplace'
 }
 if ($report125OrLater -and -not $MoneyTransition -and
+    -not ($RequireIntegrated130 -and $Spec -eq 'gate2-marketplace.spec.ts' -and
+      $FullWalkthrough) -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
       $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter) -or
       $FullWalkthrough -or $PortBase -ne 54321)) {
@@ -494,7 +499,8 @@ try {
   }
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
-    if ($RequireIntegrated119 -or $RequireIntegrated122 -or $RequireIntegrated123) {
+    if ($RequireIntegrated119 -or $RequireIntegrated122 -or $RequireIntegrated123 -or
+        $RequireIntegrated130) {
       $env:ENVOI_GATE5_ONE_CREATE_119 = '1'
     }
     if ($RequireIntegrated115 -or $RequireIntegrated116 -or $RequireIntegrated117 -or
