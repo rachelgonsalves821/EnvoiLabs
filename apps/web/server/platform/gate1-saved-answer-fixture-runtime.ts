@@ -12,15 +12,16 @@ export function gate1SavedAnswerFixtureConfig(env: NodeJS.ProcessEnv) {
   try {
     const redactor = createLocalGate1Redactor({
       executable: env.ENVOI_GATE1_REDACTION_EXECUTABLE,
-      script: env.ENVOI_GATE1_REDACTION_SCRIPT,
-      manifest: env.ENVOI_GATE1_REDACTION_MANIFEST,
-      manifestSha256: env.ENVOI_GATE1_REDACTION_MANIFEST_SHA256,
-      report: env.ENVOI_GATE1_REDACTION_REPORT,
-      reportSha256: env.ENVOI_GATE1_REDACTION_REPORT_SHA256,
-      policyDigest: env.ENVOI_GATE1_REDACTION_POLICY_DIGEST,
-      contextModel: env.ENVOI_GATE1_REDACTION_CONTEXT_MODEL,
-      casingModel: env.ENVOI_GATE1_REDACTION_CASING_MODEL,
-      pythonPath: env.ENVOI_GATE1_REDACTION_PYTHONPATH,
+      script: env.ENVOI_GATE1_REDACTION_SCRIPT ?? "",
+      manifest: env.ENVOI_GATE1_REDACTION_MANIFEST ?? "",
+      manifestSha256: env.ENVOI_GATE1_REDACTION_MANIFEST_SHA256 ?? "",
+      report: env.ENVOI_GATE1_REDACTION_REPORT ?? "",
+      reportSha256: env.ENVOI_GATE1_REDACTION_REPORT_SHA256 ?? "",
+      policyDigest: env.ENVOI_GATE1_REDACTION_POLICY_DIGEST ?? "",
+      contextModel: env.ENVOI_GATE1_REDACTION_CONTEXT_MODEL ?? "",
+      casingModel: env.ENVOI_GATE1_REDACTION_CASING_MODEL ?? "",
+      ...(env.ENVOI_GATE1_REDACTION_PYTHONPATH
+        ? { pythonPath: env.ENVOI_GATE1_REDACTION_PYTHONPATH } : {}),
     });
     return { redactor };
   } catch { return null; }
@@ -38,11 +39,12 @@ export async function processGate1SavedAnswerFixture(answerId: string, ports: {
 export async function runGate1SavedAnswerFixture(answerId: string) {
   const fixture = gate1SavedAnswerFixtureConfig(process.env);
   if (!fixture) return "unavailable" as const;
+  const redactor = fixture.redactor;
   try {
     return await processGate1SavedAnswerFixture(answerId, {
       runJob: (id) => (runConfiguredGate1AnswerJob as unknown as (
-        env: NodeJS.ProcessEnv, id: string, redactor: typeof fixture.redactor,
-      ) => Promise<string>)(process.env, id, fixture.redactor),
+        env: NodeJS.ProcessEnv, id: string, redactor: typeof redactor,
+      ) => Promise<string>)(process.env, id, redactor),
     });
   } catch { return "unavailable" as const; }
 }

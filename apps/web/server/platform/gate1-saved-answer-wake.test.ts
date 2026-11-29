@@ -55,7 +55,8 @@ describe("default-off saved-answer processing wake", () => {
   });
 
   it("does not construct a fictional processor with live transcriber keys", () => {
-    const base = { ENVOI_GATE1_REDACTION_EXECUTABLE: "C:/fictional/redactor",
+    const base = { NODE_ENV: "development",
+      ENVOI_GATE1_REDACTION_EXECUTABLE: "C:/fictional/redactor",
       OPENAI_API_KEY: "provider-secret" } as NodeJS.ProcessEnv;
     expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
     delete base.OPENAI_API_KEY;
