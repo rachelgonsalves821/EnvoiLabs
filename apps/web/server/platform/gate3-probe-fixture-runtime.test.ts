@@ -50,4 +50,44 @@ describe("local-only probe fixture assembly", () => {
       data: { answerId } }, call, provider)).toBe("stale");
     expect(generate).not.toHaveBeenCalled();
   });
+
+  it("commits one fictional turn and replays it without a second provider call", async () => {
+    localFixture();
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const questionId = "a9720000-0000-4000-8000-000000000008";
+    const sourceVersion = "a9720000-0000-4000-8000-000000000009";
+    const now = Date.now();
+    const ready = { sessionId, questionId, answerId, turnId, sourceVersion,
+      transcriptRevision: "qualified-fixture-revision",
+      sourceText: "I looked for a meal after work.",
+      questionText: "Why did you look for a meal?", probesUsed: 0, maxProbes: 1,
+      decisionDeadlineAtMs: now + 5500, serverUploadConfirmedAtMs: now - 1000,
+      transcriptReadyAtMs: now - 500, browserUploadConfirmedAtMs: 1200 };
+    const generate = vi.fn(async () => ({ output: { action: "probe",
+      text: "What stood out most?" }, model: "fictional", inputTokens: 0,
+    outputTokens: 0, latencyMs: 0, costMicros: 0 }));
+    let committed: unknown = null;
+    const call = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === "read_gate3_probe_ready_answer")
+        return { data: { answerId, sessionId, authUserId }, error: null };
+      if (name === "begin_gate3_probe_turn_with_clock") return { data: turnId, error: null };
+      if (name === "read_gate3_committed_probe") return { data: committed, error: null };
+      if (name === "read_gate3_ready_probe_turn") return { data: ready, error: null };
+      if (name === "commit_gate3_probe_decision") {
+        committed = { sessionId, questionId, answerId, turnId, sourceVersion,
+          transcriptRevision: ready.transcriptRevision,
+          decision: args.supplied_decision,
+          probeId: "a9720000-0000-4000-8000-000000000010" };
+        return { data: { status: "committed", value: committed }, error: null };
+      }
+      return { data: null, error: new Error("unexpected fictional RPC") };
+    });
+    const event = { name: uploadReceiptEvent, data: { answerId } };
+    const provider = { generate } as LLMProvider;
+    expect(await runGate3ProbeFixtureEvent(event, call, provider)).toBe("committed");
+    expect(await runGate3ProbeFixtureEvent(event, call, provider)).toBe("committed");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
+      .toHaveLength(1);
+  });
 });
