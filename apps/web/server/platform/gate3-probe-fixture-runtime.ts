@@ -1,5 +1,7 @@
 import { createSavedProbeDispatchRunner, type LLMProvider } from "@envoi-labs/ai";
 import type { ProbeRpc } from "@envoi-labs/services/probe-turn";
+import { sweepDueProbeRenders, sweepDueProbeTimeouts,
+} from "@envoi-labs/services/probe-turn";
 import { trustedClient } from "../auth/supabase";
 import { dispatchGate3ProbeWake } from "./gate3-probe-wake";
 
@@ -47,4 +49,17 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
       messages: [{ role: "user", content: source.sourceText }] }),
     runSaved: createSavedProbeDispatchRunner(provider),
   });
+}
+
+/** A local-only backstop for captured opportunities whose immediate wake was
+ * unavailable or whose committed probe never produced a browser paint. */
+export async function runGate3ProbeFixtureTerminalSweep(call?: ProbeRpc) {
+  if (!gate3ProbeFixtureConfig(process.env)) return "disabled" as const;
+  const service = call ? null : trustedClient();
+  if (!call && !service) return "unavailable" as const;
+  const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
+  const timeouts = await sweepDueProbeTimeouts(rpc, 100);
+  const renders = await sweepDueProbeRenders(rpc, 100);
+  if (timeouts.unavailable || renders.unavailable) return "unavailable" as const;
+  return { timeouts, renders };
 }

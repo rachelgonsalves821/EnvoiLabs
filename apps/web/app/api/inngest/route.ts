@@ -5,6 +5,7 @@ import { gate1PrivateAnswersFunction } from "../../../inngest/platform/gate1-pri
 import { gate1ConfirmedAudioRetentionFunction } from "../../../inngest/platform/gate1-confirmed-audio-retention";
 import { gate3ProbeWakeFunction } from "../../../inngest/platform/gate3-probe-wake";
 import { trustedClient } from "../../../server/auth/supabase";
+import { gate3ProbeTerminalFunction } from "../../../inngest/platform/gate3-probe-terminal";
 import { gate1InngestConfig } from "../../../server/platform/gate1-inngest-config";
 import { createGate1ConfirmedAudioCleanupDb } from "../../../server/platform/gate1-confirmed-audio-cleanup-db";
 import { createGate1ConfirmedAudioStoragePorts } from "../../../server/platform/gate1-confirmed-audio-cleanup";
@@ -36,7 +37,7 @@ function handlers() {
     ...(gate1?.expiryEnabled ? [gate1ExpiryFunction(client)] : []),
     ...(gate1?.privateAnswersEnabled ? [gate1PrivateAnswersFunction(client)] : []),
     ...(probeFixture ? [gate3ProbeWakeFunction(client,
-      runGate3ProbeFixtureEvent)] : []),
+      runGate3ProbeFixtureEvent), gate3ProbeTerminalFunction(client)] : []),
     ...(retention ? [retention] : []),
   ];
   return serve({ client, functions });

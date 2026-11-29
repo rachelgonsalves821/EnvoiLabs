@@ -1,6 +1,10 @@
 import type { LLMProvider } from "@envoi-labs/ai";
+import { Inngest } from "inngest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent } from "./gate3-probe-fixture-runtime";
+import { gate3ProbeTerminalFunction } from
+  "../../inngest/platform/gate3-probe-terminal";
+import { gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
+  runGate3ProbeFixtureTerminalSweep } from "./gate3-probe-fixture-runtime";
 import { uploadReceiptEvent } from "./gate3-probe-wake";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
@@ -101,5 +105,31 @@ describe("local-only probe fixture assembly", () => {
     expect(generate).toHaveBeenCalledTimes(1);
     expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
       .toHaveLength(1);
+  });
+
+  it("registers a local terminal timer and persists a due timeout without a model", async () => {
+    localFixture();
+    const timer = gate3ProbeTerminalFunction(new Inngest({ id: "fictional-probe" }));
+    expect(timer.opts.triggers).toEqual([{ cron: "* * * * *" }]);
+    expect(timer.opts.concurrency).toEqual({ limit: 1 });
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const value = { sessionId, questionId: "a9720000-0000-4000-8000-000000000008",
+      answerId, turnId, transcriptRevision: "qualified-fixture-revision",
+      sourceVersion: "a9720000-0000-4000-8000-000000000009",
+      decision: { action: "next", turnId, outcome: "timeout" }, probeId: null };
+    const call = vi.fn(async (name: string) => ({ error: null, data:
+      name === "list_gate3_probe_due" ? [{ answerId, authUserId }]
+        : name === "record_gate3_probe_timeout" ? { status: "committed", value }
+          : name === "list_gate3_probe_render_due" ? [] : null }));
+    const result = await runGate3ProbeFixtureTerminalSweep(call);
+    expect(result).toMatchObject({ timeouts: { scanned: 1, timedOut: 1,
+      unavailable: 0 }, renders: { scanned: 0 } });
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      "list_gate3_probe_due", "record_gate3_probe_timeout",
+      "list_gate3_probe_render_due",
+    ]);
+    vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "0");
+    expect(await runGate3ProbeFixtureTerminalSweep(call)).toBe("disabled");
+    expect(call).toHaveBeenCalledTimes(3);
   });
 });
