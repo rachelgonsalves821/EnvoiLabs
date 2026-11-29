@@ -403,6 +403,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
           if (voiceCompletion && index === core.length - 1) {
+            await respondent.evaluate(() => {
+              (window as unknown as { syntheticMicrophone: { allowed: boolean } })
+                .syntheticMicrophone.allowed = true;
+            });
             await respondent.getByRole("button", { name: "Start recording" }).click();
             await expect(respondent.getByRole("main").getByRole("status"))
               .toContainText("Recording");
