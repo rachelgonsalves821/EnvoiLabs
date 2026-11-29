@@ -376,8 +376,8 @@ test(`registered fixture ${terminalOutcome} advances without a shown probe`,
   });
 
 test("the saved qualified answer becomes this study’s current report evidence",
-  async ({ browser, baseURL }) => {
-    test.skip(({ browserName }) => browserName !== "chromium",
+  async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium",
       "The disposable same-source fixture currently runs in Chromium.");
     test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
       || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
