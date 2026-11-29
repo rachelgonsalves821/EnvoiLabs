@@ -251,12 +251,10 @@ test.describe("Gate 2 private screening Storage", () => {
         audioObjectId: string; uploadUrl: string };
       const consentPath = `screening/${offer.data.id}/${consentLease.audioObjectId}`;
 
-      const expiringOffer = await db.from("invites").insert({
-        study_id: study.data.id, respondent_id: profile.data.id,
-        state: "screening", reward_cents: 100,
-        expires_at: new Date(Date.now() + 6_000).toISOString(),
-      }).select("id").single();
-      if (!expiringOffer.data) throw new Error("Expiring synthetic offer missing");
+      const expiringOffer = await db.from("invites")
+        .update({ expires_at: new Date(Date.now() + 10_000).toISOString() })
+        .eq("id", offer.data.id);
+      expect(expiringOffer.error).toBeNull();
       const staleLease = await page.evaluate(async ({ inviteId, ruleId, bytes }) => {
         const response = await fetch(`/api/respondent/screening/${inviteId}/audio`, {
           method: "POST", credentials: "same-origin",
@@ -264,7 +262,7 @@ test.describe("Gate 2 private screening Storage", () => {
           body: JSON.stringify({ ruleId, ruleVersion: 1, bytes, mime: "audio/webm" }),
         });
         return { status: response.status, body: await response.json() };
-      }, { inviteId: expiringOffer.data.id, ruleId: rule.data.id, bytes: media.length });
+      }, { inviteId: offer.data.id, ruleId: rule.data.id, bytes: media.length });
       expect(staleLease.status).toBe(200);
       const expiring = staleLease.body as {
         audioObjectId: string; expiresAt: string; uploadUrl: string };
@@ -275,8 +273,12 @@ test.describe("Gate 2 private screening Storage", () => {
       });
       expect(expiredPut.ok()).toBe(false);
       expect((await db.storage.from(bucket).download(
-        `screening/${expiringOffer.data.id}/${expiring.audioObjectId}`)).error)
+        `screening/${offer.data.id}/${expiring.audioObjectId}`)).error)
         .not.toBeNull();
+      const extendedOffer = await db.from("invites")
+        .update({ expires_at: new Date(Date.now() + 3_600_000).toISOString() })
+        .eq("id", offer.data.id);
+      expect(extendedOffer.error).toBeNull();
 
       const withdrawn = await db.from("consents").insert({
         respondent_id: profile.data.id, study_id: study.data.id,
