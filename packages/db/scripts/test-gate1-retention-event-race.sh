@@ -108,3 +108,45 @@ run_order() {
 
 run_order 1 processing review
 run_order 2 review processing
+
+# Simulate a pair missed before migration 211: both events are committed,
+# there is no receipt, and an unrelated earlier deletion deadline already
+# applies. Reapplying the additive function/backfill must not extend it.
+psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "create table internal.gate1_retention_backfill_control as
+    select id as audio_object_id,
+      clock_timestamp() - interval '90 days' as earlier_delete_after
+    from pii.audio_objects
+    where id = 'a9a40000-0000-4000-8000-000000000001';
+    delete from internal.gate1_audio_retention_receipts
+      where audio_object_id = 'a9a40000-0000-4000-8000-000000000001';
+    update pii.audio_objects as audio
+      set delete_after = control.earlier_delete_after
+      from internal.gate1_retention_backfill_control as control
+      where audio.id = control.audio_object_id;" >"$work/backfill-setup.out"
+before="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select count(*) from internal.gate1_audio_retention_receipts
+    where audio_object_id = 'a9a40000-0000-4000-8000-000000000001'")"
+if [[ $before != 0 ]]; then
+  printf 'Backfill fixture still has a receipt.\n' >&2; exit 1
+fi
+psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f \
+  "$test_dir/supabase/migrations/20261124021100_gate1_audio_retention_event_fence.sql" \
+  >"$work/backfill.out" 2>"$work/backfill.err" || {
+    cat "$work/backfill.err" >&2; exit 1;
+  }
+backfilled="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select count(*) = 1 and bool_and(
+      receipt.delete_after = greatest(receipt.transcription_completed_at,
+        receipt.quality_reviewed_at) + interval '60 days'
+      and audio.delete_after = control.earlier_delete_after
+      and audio.delete_after < receipt.delete_after)
+    from internal.gate1_audio_retention_receipts as receipt
+    join pii.audio_objects as audio on audio.id = receipt.audio_object_id
+    join internal.gate1_retention_backfill_control as control
+      on control.audio_object_id = receipt.audio_object_id")"
+if [[ $backfilled != t ]]; then
+  printf 'Missed-pair backfill lost its receipt or extended an earlier deadline.\n' >&2
+  exit 1
+fi
+printf 'Observed missed-pair backfill with original event times and unchanged earlier deadline.\n'
