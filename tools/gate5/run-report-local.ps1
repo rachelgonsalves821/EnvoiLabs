@@ -1,7 +1,8 @@
 param(
   [ValidateSet('gate5-report.spec.ts', 'gate2-marketplace.spec.ts',
     'gate2-screening-storage.spec.ts', 'gate5-earnings-states.spec.ts',
-    'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
+    'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts',
+    'gate3-full.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
   [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
     'source-unqualified', 'reviewer-membership')]
@@ -24,27 +25,43 @@ param(
   [switch]$RequireIntegrated126,
   [switch]$RequireIntegrated127,
   [switch]$RequireIntegrated130,
+  [switch]$RequireIntegrated131,
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
   [switch]$MoneyTransition,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
+$integrated130OrLater = $RequireIntegrated130 -or $RequireIntegrated131
 $report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or
-  $RequireIntegrated127 -or $RequireIntegrated130
+  $RequireIntegrated127 -or $integrated130OrLater
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $gate2StorageSpec = Join-Path $repo 'apps\web\e2e\gate2-screening-storage.spec.ts'
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
     -not (Test-Path -LiteralPath $gate2StorageSpec -PathType Leaf)) {
   throw 'Gate 2 owner Storage fixture is absent from this combined source'
 }
+if ($Spec -eq 'gate3-full.spec.ts' -and
+    -not (Test-Path -LiteralPath (Join-Path $repo 'apps\web\e2e\gate3-full.spec.ts') -PathType Leaf)) {
+  throw 'Gate 3 full browser fixture is absent from this combined source'
+}
 if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
     $RequireIntegrated115, $RequireIntegrated116, $RequireIntegrated117,
     $RequireIntegrated118, $RequireIntegrated119,
     $RequireIntegrated122, $RequireIntegrated123,
     $RequireIntegrated125, $RequireIntegrated126, $RequireIntegrated127,
-    $RequireIntegrated130).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated130, $RequireIntegrated131).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
+}
+if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
+if ($RequireIntegrated131 -and ($Spec -ne 'gate3-full.spec.ts' -or
+    $Project -ne 'desktop-chromium' -or $PortBase -ne 54321 -or
+    $FullWalkthrough -or $DualQuote -or $RetiredSupporter -or $MoneyTransition -or
+    $IssuerRecovery -or $Gate4Recovery -or $MobileTrace)) {
+  throw 'Exact 131 selector requires the two opt-in Gate 3 desktop cases on fixed loopback'
+}
+if ($Spec -eq 'gate3-full.spec.ts' -and -not $RequireIntegrated131) {
+  throw 'Gate 3 full browser fixture requires the exact 131 selector'
 }
 if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
     $Scenario -notin @('withdrawal', 'reredaction', 'source-unqualified') -or
@@ -87,12 +104,13 @@ if ($RetiredSupporter -and (-not $RequireIntegrated130 -or
 if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
     ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
       -not $DualQuote -and -not $MoneyTransition -and
-      $Project -eq 'desktop-chromium' -and $PortBase -eq 54321))) {
-  throw 'Exact 130 receipt requires retired supporter or full fictional marketplace'
+      $Project -eq 'desktop-chromium' -and $PortBase -eq 54321) -or
+    ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) {
+  throw 'Exact 130/131 receipt requires its selected fictional browser case'
 }
 if ($report125OrLater -and -not $MoneyTransition -and
-    -not ($RequireIntegrated130 -and $Spec -eq 'gate2-marketplace.spec.ts' -and
-      $FullWalkthrough) -and
+    -not ($RequireIntegrated130 -and (($Spec -eq 'gate2-marketplace.spec.ts' -and
+      $FullWalkthrough) -or ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
       $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter) -or
       $FullWalkthrough -or $PortBase -ne 54321)) {
@@ -116,7 +134,8 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
       $Spec -eq 'gate2-marketplace.spec.ts') -or
       (($DualQuote -or $RetiredSupporter -or $RequireIntegrated123) -and
         $Spec -eq 'researcher/mounted-report.spec.ts') -or
-      ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
+      ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough) -or
+      ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) {
   throw 'Integrated money receipt requires the full marketplace or focused Earnings browser case'
 }
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
@@ -287,7 +306,12 @@ if ($report125OrLater) {
       }
     }
   }
-  $expectedSourceCount = if ($RequireIntegrated130) { 130 }
+  if ($RequireIntegrated131 -and -not (Test-Path -LiteralPath (Join-Path $repo `
+      'packages\db\migrations\20261124021500_gate2_screening_storage_write_fence.sql') -PathType Leaf)) {
+    throw 'Exact 131 screening Storage fence migration 215 is absent'
+  }
+  $expectedSourceCount = if ($RequireIntegrated131) { 131 }
+    elseif ($RequireIntegrated130) { 130 }
     elseif ($RequireIntegrated127) { 127 }
     elseif ($RequireIntegrated126) { 126 } else { 125 }
   if (@(Get-ChildItem -LiteralPath (Join-Path $repo 'packages\db\migrations') -Filter '*.sql' -File).Count -ne $expectedSourceCount) {
@@ -358,11 +382,20 @@ try {
     throw 'Required report publisher, quality and reviewed-support migrations are absent'
   }
   Write-Output "Applied migration count, report 071, quality 151, support 189: $migrationReceipt"
+  if ($RequireIntegrated131) {
+    $screeningFence = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+      "select count(*),bool_or(version='20261124021500') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $screeningFence -ne '131|t') {
+      throw "Exact 131 screening Storage fence was not applied: $screeningFence"
+    }
+    Write-Output "Exact 131 applied screening Storage fence migration 215: $screeningFence"
+  }
   if ($RequireIntegrated118 -or $RequireIntegrated119 -or $RequireIntegrated122 -or
       $RequireIntegrated123 -or $report125OrLater) {
     $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100'),bool_or(version='20261124020200'),bool_or(version='20261124020300') from supabase_migrations.schema_migrations"
-    $expectedNamed = if ($RequireIntegrated130) { '130|t|t|t|t|t|t|t|t|t|t' }
+    $expectedNamed = if ($RequireIntegrated131) { '131|t|t|t|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated125) { '125|t|t|t|t|t|t|t|t|t|t' }
@@ -423,7 +456,8 @@ try {
       $report125OrLater) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated130) { '130|t|t|t|t|t|t|t' }
+    $expected = if ($RequireIntegrated131) { '131|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated125) { '125|t|t|t|t|t|t|t' }
@@ -537,6 +571,9 @@ try {
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = "http://127.0.0.1:$($PortBase + 3)"
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
+  if ($Spec -eq 'gate3-full.spec.ts') {
+    $env:ENVOI_GATE3_FULL_FIXTURE = '1'
+  }
   if ($Spec -eq 'gate5-report.spec.ts') {
     $env:ENVOI_GATE5_REPORT_SCENARIO = $Scenario
     $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
