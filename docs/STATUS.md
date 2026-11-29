@@ -932,3 +932,15 @@ Needs from others. None for the completed disposable check.
 Contract or schema changes. No additional migration from this checkout. The regression covers the shared exact receipt contract.
 
 Risks. The test uses real app handlers and disposable Storage without a hosted proxy. Hosted cutover remains off.
+
+### 2026-11-28 — Gate 5 exact-130 retired supporter runner handoff
+
+Done. A temporary Gate 5 coding backup added a default-off exact-130 retired manifest-only voice supporter selector to the owned guarded loopback runner, preserving earlier runner modes. PowerShell parse and diff checks passed. The runner rejects this older checkout before starting Auth because the combined migrations are absent. The exact combined `fa1abde` browser case passed 1/1 with the separately hashed temporary adaptation and fictional two-source seed, as recorded in `docs/GATE5_PRODUCT_TEST.md` and the shared gate-5 coordination file.
+
+Next. Coordinator should review and integrate the runner on the combined branch, then use its official mode for a targeted repeat if needed. Continue isolated hosted fictional marketplace readiness separately. Gate 1 owns physical Storage byte deletion proof; Gate 2 owns the qualified report seed/migrations.
+
+Needs from others. The dedicated free-tier hosted preview and verified project isolation remain pending the browser sign-in handoff. No hosted seed, real provider call or production change.
+
+Contract or schema changes. None.
+
+Risks. The new committed runner was not itself used for the successful browser run; the earlier temporary adaptation was. Report publication and payout remain off.

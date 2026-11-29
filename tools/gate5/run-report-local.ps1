@@ -23,12 +23,15 @@ param(
   [switch]$RequireIntegrated125,
   [switch]$RequireIntegrated126,
   [switch]$RequireIntegrated127,
+  [switch]$RequireIntegrated130,
   [switch]$DualQuote,
+  [switch]$RetiredSupporter,
   [switch]$MoneyTransition,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
-$report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or $RequireIntegrated127
+$report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or
+  $RequireIntegrated127 -or $RequireIntegrated130
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $gate2StorageSpec = Join-Path $repo 'apps\web\e2e\gate2-screening-storage.spec.ts'
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -and
@@ -39,7 +42,8 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
     $RequireIntegrated115, $RequireIntegrated116, $RequireIntegrated117,
     $RequireIntegrated118, $RequireIntegrated119,
     $RequireIntegrated122, $RequireIntegrated123,
-    $RequireIntegrated125, $RequireIntegrated126, $RequireIntegrated127).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated125, $RequireIntegrated126, $RequireIntegrated127,
+    $RequireIntegrated130).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
 }
 if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
@@ -73,9 +77,19 @@ if ($MoneyTransition -and ($Spec -ne 'gate5-earnings-states.spec.ts' -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321)) {
   throw 'Money transition requires focused Earnings on exact 126/127 fixed loopback source'
 }
+if ($RetiredSupporter -and (-not $RequireIntegrated130 -or
+    $Spec -ne 'researcher/mounted-report.spec.ts' -or
+    $Scenario -ne 'withdrawal' -or $FullWalkthrough -or $DualQuote -or
+    $MoneyTransition -or $Project -ne 'desktop-chromium' -or
+    $PortBase -ne 54321)) {
+  throw 'Retired supporter requires selected mounted withdrawal on exact 130 fixed loopback source'
+}
+if ($RequireIntegrated130 -and -not $RetiredSupporter) {
+  throw 'Exact 130 receipt requires the retired supporter mounted case'
+}
 if ($report125OrLater -and -not $MoneyTransition -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
-      $Scenario -ne 'withdrawal' -or -not $DualQuote -or
+      $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter) -or
       $FullWalkthrough -or $PortBase -ne 54321)) {
   throw 'Exact 125/126 receipt requires the selected dual-quote mounted withdrawal'
 }
@@ -95,7 +109,7 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
     $RequireIntegrated123 -or $report125OrLater) -and
     -not ((($FullWalkthrough -or $IssuerRecovery) -and
       $Spec -eq 'gate2-marketplace.spec.ts') -or
-      (($DualQuote -or $RequireIntegrated123) -and
+      (($DualQuote -or $RetiredSupporter -or $RequireIntegrated123) -and
         $Spec -eq 'researcher/mounted-report.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough))) {
   throw 'Integrated money receipt requires the full marketplace or focused Earnings browser case'
@@ -247,16 +261,28 @@ if ($report125OrLater) {
       throw "Exact 125/126 report source is absent: $required"
     }
   }
-  if (($RequireIntegrated126 -or $RequireIntegrated127) -and
+  if (($RequireIntegrated126 -or $RequireIntegrated127 -or $RequireIntegrated130) -and
       -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124021000_gate3_publication_source_fence.sql') -PathType Leaf)) {
     throw 'Exact 126 publication fence migration 210 is absent'
   }
-  if ($RequireIntegrated127 -and -not (Test-Path -LiteralPath (Join-Path $repo `
+  if (($RequireIntegrated127 -or $RequireIntegrated130) -and
+      -not (Test-Path -LiteralPath (Join-Path $repo `
       'packages\db\migrations\20261124021100_gate1_audio_retention_event_fence.sql') -PathType Leaf)) {
     throw 'Exact 127 retention event fence migration 211 is absent'
   }
-  $expectedSourceCount = if ($RequireIntegrated127) { 127 }
+  if ($RequireIntegrated130) {
+    foreach ($required in @(
+        'packages\db\migrations\20261124021200_gate1_retired_audio_redacted_source.sql',
+        'packages\db\migrations\20261124021400_gate3_retired_audio_support.sql',
+        'packages\db\fixtures\gate3_retired_supporter_report.sql')) {
+      if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
+        throw "Exact 130 retired supporter source is absent: $required"
+      }
+    }
+  }
+  $expectedSourceCount = if ($RequireIntegrated130) { 130 }
+    elseif ($RequireIntegrated127) { 127 }
     elseif ($RequireIntegrated126) { 126 } else { 125 }
   if (@(Get-ChildItem -LiteralPath (Join-Path $repo 'packages\db\migrations') -Filter '*.sql' -File).Count -ne $expectedSourceCount) {
     throw "Exact $expectedSourceCount migration source count differs"
@@ -330,7 +356,8 @@ try {
       $RequireIntegrated123 -or $report125OrLater) {
     $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100'),bool_or(version='20261124020200'),bool_or(version='20261124020300') from supabase_migrations.schema_migrations"
-    $expectedNamed = if ($RequireIntegrated127) { '127|t|t|t|t|t|t|t|t|t|t' }
+    $expectedNamed = if ($RequireIntegrated130) { '130|t|t|t|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated125) { '125|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated123) { '123|t|t|t|t|t|t|t|t|t|t' }
@@ -358,18 +385,27 @@ try {
       if ($report125OrLater) {
         $reportReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
           "select bool_or(version='20261124020800'),bool_or(version='20261124020900'),bool_or(version='20261124021000') from supabase_migrations.schema_migrations"
-        $expectedReport = if ($RequireIntegrated126 -or $RequireIntegrated127) { 't|t|t' } else { 't|t|f' }
+        $expectedReport = if ($RequireIntegrated126 -or $RequireIntegrated127 -or
+            $RequireIntegrated130) { 't|t|t' } else { 't|t|f' }
         if ($LASTEXITCODE -ne 0 -or $reportReceipt -ne $expectedReport) {
           throw "Integrated 125/126 run requires exact migrations 208-210 $expectedReport; observed $reportReceipt"
         }
         Write-Output "Integrated payout retry, evidence-side and publication fence migrations: $reportReceipt"
-        if ($RequireIntegrated127) {
+        if ($RequireIntegrated127 -or $RequireIntegrated130) {
           $retentionReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
             "select bool_or(version='20261124021100') from supabase_migrations.schema_migrations"
           if ($LASTEXITCODE -ne 0 -or $retentionReceipt -ne 't') {
             throw "Exact 127 migration 211 not applied: $retentionReceipt"
           }
           Write-Output "Integrated retention event fence migration 211: $retentionReceipt"
+        }
+        if ($RequireIntegrated130) {
+          $retiredReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+            "select bool_or(version='20261124021200'),bool_or(version='20261124021400') from supabase_migrations.schema_migrations"
+          if ($LASTEXITCODE -ne 0 -or $retiredReceipt -ne 't|t') {
+            throw "Exact 130 migrations 212/214 not applied: $retiredReceipt"
+          }
+          Write-Output "Integrated retired source and support migrations 212/214: $retiredReceipt"
         }
       }
     }
@@ -381,7 +417,8 @@ try {
       $report125OrLater) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated127) { '127|t|t|t|t|t|t|t' }
+    $expected = if ($RequireIntegrated130) { '130|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated125) { '125|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated123) { '123|t|t|t|t|t|t|t' }
@@ -432,6 +469,8 @@ try {
   $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate5-qualified-report.sql'
   if ($DualQuote) {
     $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql'
+  } elseif ($RetiredSupporter) {
+    $reportFixture = Join-Path $repo 'packages\db\fixtures\gate3_retired_supporter_report.sql'
   } elseif ($Scenario -eq 'source-unqualified') {
     $gate3Repo = [IO.Path]::GetFullPath((Join-Path $repo '..\EnvoiLabs-parallel-gate-3'))
     $reportFixture = Join-Path $gate3Repo `
@@ -530,13 +569,19 @@ try {
     $env:ENVOI_GATE3_MOUNTED_DB_CONTAINER = $dbContainer
     $env:ENVOI_GATE3_MOUNTED_SCENARIO = $Scenario
     if ($DualQuote) { $env:ENVOI_GATE3_DUAL_QUOTE_FIXTURE = '1' }
+    if ($RetiredSupporter) { $env:ENVOI_GATE3_RETIRED_SUPPORTER_FIXTURE = '1' }
     if ($Scenario -eq 'source-unqualified' -and -not $DualQuote) {
       $env:ENVOI_GATE3_MOUNTED_PRIVATE_SENTINELS = '1'
     }
   }
   Push-Location $repo
   try {
-    pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
+    if ($RetiredSupporter) {
+      pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
+        --grep 'retired voice manifest supporter stays current until consent revocation' $Spec
+    } else {
+      pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
+    }
     if ($LASTEXITCODE -ne 0) { throw "Disposable browser test failed: $Spec" }
     if ($MoneyTransition) {
       $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3100)
