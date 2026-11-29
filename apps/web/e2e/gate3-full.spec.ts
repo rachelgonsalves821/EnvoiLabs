@@ -81,9 +81,14 @@ test.describe("Gate 3 fictional signed-in journey", () => {
       try {
         let reads = 0;
         let answers = 0;
+        let releaseProbeRead: () => void = () => {};
+        const probeReadGate = new Promise<void>((resolve) => {
+          releaseProbeRead = resolve;
+        });
         const shown: Array<Record<string, unknown>> = [];
         await respondent.page.route("**/api/respondent/sessions/start", async (route) => {
           reads++;
+          if (reads === 2) await probeReadGate;
           const state = answers === 0
             ? session(reads === 1, reads === 1 ? null : probe)
             : session(reads === 3, null);
@@ -107,6 +112,7 @@ test.describe("Gate 3 fictional signed-in journey", () => {
         await respondent.page.goto(`/r/interviews/${inviteId}`);
         await expect(respondent.page.getByRole("heading", {
           name: "Preparing this follow-up…" })).toBeVisible();
+        releaseProbeRead();
         const probeHeading = respondent.page.getByRole("heading", { name: probe.text });
         await expect(probeHeading).toBeVisible();
         await expect(probeHeading).toBeFocused();
