@@ -322,6 +322,7 @@ if ($causalMode) {
 $target = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $projectId = 'gate5-auth-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
+$recoveryPath = if ($causalMode) { Join-Path $repo '.gate5-causal-recovery.json' } else { '' }
 $cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
 $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' -Recurse -File -ErrorAction SilentlyContinue |
   Where-Object FullName -Match 'node_modules\\.bin\\supabase.CMD$' |
@@ -332,6 +333,9 @@ if (-not $supabaseCli -or (& $supabaseCli --version) -ne '2.84.2') {
 if (-not $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -or
   (Split-Path $target -Leaf) -ne '.gate5-auth' -or (Test-Path -LiteralPath $target)) {
   throw 'Refusing unexpected disposable Auth target'
+}
+if ($causalMode -and (Test-Path -LiteralPath $recoveryPath)) {
+  throw 'Previous causal project recovery marker remains; run the scoped reaper first'
 }
 if ($FullWalkthrough -and $Spec -ne 'gate2-marketplace.spec.ts') {
   throw 'Full walkthrough mode requires the fictional marketplace browser case'
@@ -460,6 +464,20 @@ foreach ($port in @(@(3100, $shadowPort, $PortBase, ($PortBase + 1),
 New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
 $webProcess = $null
 $queueProcess = $null
+if ($causalMode) {
+  $owner = Get-Process -Id $PID
+  $recovery = [ordered]@{
+    projectId = $projectId
+    sourceCommit = $sourceCommit
+    ownerPid = $PID
+    ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
+    webPid = 0
+    webStartUtc = ''
+    queuePid = 0
+    queueStartUtc = ''
+  }
+  $recovery | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+}
 try {
   $configSource = Join-Path $repo 'packages\db\scripts\auth-test-config.toml'
   $config = "project_id = `"$projectId`"`n`n" + (Get-Content -LiteralPath $configSource -Raw)
@@ -838,6 +856,9 @@ try {
       -ArgumentList "`"$nextCli`" start --hostname 127.0.0.1 --port 3100" `
       -RedirectStandardOutput (Join-Path $target 'causal-web.log') `
       -RedirectStandardError (Join-Path $target 'causal-web-error.log')
+    $recovery.webPid = $webProcess.Id
+    $recovery.webStartUtc = $webProcess.StartTime.ToUniversalTime().ToString('o')
+    $recovery | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
     $webReady = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
       if ($webProcess.HasExited) { throw 'Built causal app exited before readiness' }
@@ -861,6 +882,9 @@ try {
         '--host', '127.0.0.1', '--port', '8288') `
       -RedirectStandardOutput (Join-Path $target 'causal-queue.log') `
       -RedirectStandardError (Join-Path $target 'causal-queue-error.log')
+    $recovery.queuePid = $queueProcess.Id
+    $recovery.queueStartUtc = $queueProcess.StartTime.ToUniversalTime().ToString('o')
+    $recovery | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
     $queueReady = $false
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
       if ($queueProcess.HasExited) { throw 'Local causal queue exited before readiness' }
@@ -1041,4 +1065,11 @@ try {
     }
   }
   if ($cleanupIssues.Count -gt 0) { throw ($cleanupIssues -join '; ') }
+  if ($causalMode -and (Test-Path -LiteralPath $recoveryPath)) {
+    $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+    if ($recorded.projectId -ne $projectId) {
+      throw 'Recovery marker changed during cleanup; refusing to remove it'
+    }
+    Remove-Item -LiteralPath $recoveryPath -Force
+  }
 }
