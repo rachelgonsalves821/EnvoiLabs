@@ -15,6 +15,11 @@ the disposable database. The one-shot script uses seeded respondent 60,
 creates four core questions and an accepted current offer, and inserts the
 matching synthetic redaction policy. It aborts if the study already has guide
 questions or the offer exists.
+The same one-shot script links only seeded respondent 60 to a fictional email
+Auth identity. The base seed has an `auth.users` row but no `auth.identities`
+row for it, which makes GoTrue's local magic-link sign-in fail with a duplicate
+email. Reset the whole disposable database after the run; this fixture does
+not provision a hosted account or change the normal Auth seed.
 
 Configure the app's local worker with these values:
 

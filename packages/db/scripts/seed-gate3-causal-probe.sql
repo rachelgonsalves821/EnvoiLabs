@@ -25,6 +25,33 @@ begin
 end;
 $fixture$;
 
+-- The base seed creates a fixture auth.users row without an email identity.
+-- GoTrue otherwise tries to create that user again for a magic link and hits
+-- users_email_partial_key. This one-shot local fixture adds only respondent 60.
+insert into auth.identities (user_id, provider_id, provider, identity_data,
+    created_at, updated_at)
+select account.id, account.id::text, 'email',
+    jsonb_build_object('sub', account.id::text, 'email', account.email),
+    clock_timestamp(), clock_timestamp()
+from auth.users as account
+where account.id = '90300000-0000-4000-8000-000000000060'
+    and account.email = 'respondent60@example.invalid'
+on conflict (provider_id, provider) do nothing;
+
+do $identity$
+begin
+    if not exists (select 1 from auth.identities as linked
+        where linked.user_id = '90300000-0000-4000-8000-000000000060'
+            and linked.provider_id = '90300000-0000-4000-8000-000000000060'
+            and linked.provider = 'email'
+            and linked.identity_data ->> 'sub' =
+                '90300000-0000-4000-8000-000000000060'
+            and linked.identity_data ->> 'email' =
+                'respondent60@example.invalid')
+    then raise exception 'Fictional respondent email identity is not current'; end if;
+end;
+$identity$;
+
 update public.studies set state = 'fielding'
 where id = '90600000-0000-4000-8000-000000000001';
 
