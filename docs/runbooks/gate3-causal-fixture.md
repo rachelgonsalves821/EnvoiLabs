@@ -85,6 +85,13 @@ opportunity and decision state; it does not print answer or transcript text.
 Preserve the app and queue function-run status alongside it so a missing
 qualified job can be separated from a missing registered-worker dispatch.
 
+The browser trace can also distinguish a persisted undecided turn: repeated
+session responses with `probePending=true` and `currentProbe=null` mean the
+respondent reader is still waiting for a committed decision. The diagnostic
+prints only the decision action, qualification latency, remaining server
+decision budget and currentness booleans; it never prints the qualified text.
+Capture it before the disposable stack is torn down. A turn count alone does
+not show whether a decision was written or is still readable.
 After a durable upload-clock receipt, the local route now sends two events in
 one queue request: `gate1-answer-clock-receipted:<answerId>` for a second
 current saved-answer attempt, then `gate3-probe-upload-receipted:<answerId>`.
