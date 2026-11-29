@@ -256,6 +256,135 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await expect(visibleQuote).toHaveCount(0);
       if (dualQuote) await expect(visibleContrary).toHaveCount(0);
     });
+
+  test("retired voice manifest supporter stays current until consent revocation",
+    async ({ page, baseURL }) => {
+      test.skip(process.env.ENVOI_GATE3_RETIRED_SUPPORTER_FIXTURE !== "1",
+        "Requires Gate 2's committed two-source fictional report fixture on a fresh stack.");
+      test.setTimeout(120_000);
+      const service = localService();
+      const origin = loopbackOrigin(baseURL);
+      const reportPath = `/api/researcher/studies/${studyId}/report`;
+      const email = `researcher-retired-${randomUUID()}@example.test`;
+      const created = await service.auth.admin.createUser({ email,
+        email_confirm: !useDefaultTemplate });
+      if (created.error || !created.data.user)
+        throw new Error("Fictional researcher creation failed.");
+      const membership = await service.from("researchers").insert({
+        auth_user_id: created.data.user.id, organization_id: organizationId,
+        terms_version: "synthetic-test", terms_accepted_at: new Date().toISOString(),
+      });
+      expect(membership.error).toBeNull();
+
+      await page.goto("/app/sign-in");
+      await page.getByLabel("Email address").fill(email);
+      await page.getByRole("button", { name: "Send sign-in link" }).click();
+      await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+      await page.goto(await deliveredCallback(page, email, origin,
+        "/api/researcher/auth/callback"));
+      await expect(page).toHaveURL(/\/app\/mfa$/);
+      const preMfa = await page.request.get(reportPath);
+      expect(preMfa.status()).toBe(403);
+      await page.getByRole("button", { name: "Show setup key" }).click();
+      const secret = (await page.locator("main code").textContent())?.trim();
+      if (!secret) throw new Error("Fictional authenticator key missing.");
+      await page.getByLabel("Authenticator code").fill(totp(secret, Date.now()));
+      await page.getByRole("button", { name: "Verify and continue" }).click();
+      await expect(page).toHaveURL(/\/app$/);
+
+      const voiceAnswerId = "a9b50000-0000-4000-8000-000000000001";
+      const typedQuoteId = "a9b80000-0000-4000-8000-000000000002";
+      const typedReceipt = runDisposableSql("select quote.transcript_id::text || '|' || " +
+        "quote.source_version::text || '|' || quote.start_char::text || '|' || " +
+        "quote.end_char::text || '|' || " +
+        "(substr(source.redacted_text, quote.start_char + 1, " +
+        "quote.end_char - quote.start_char) = quote.text)::text " +
+        "from public.evidence_quotes as quote join public.transcripts as source " +
+        `on source.id = quote.transcript_id where quote.id = '${typedQuoteId}'`);
+      const [typedTranscriptId, typedVersion, start, end, exact] = typedReceipt.split("|");
+      expect(exact).toBe("true");
+      expect(Number(end) - Number(start)).toBe(
+        Array.from("Fictional displayed typed answer").length);
+      expect(runDisposableSql("select count(*) from pii.transcript_raw as raw " +
+        "join public.transcripts as source on source.id = raw.transcript_id " +
+        `where source.answer_id = '${voiceAnswerId}'`)).toBe("1");
+      expect(runDisposableSql("select count(*) = 1 from pii.audio_objects as audio " +
+        "join public.answers as answer on answer.audio_object_id = audio.id " +
+        `where answer.id = '${voiceAnswerId}' and audio.delete_after <= now()`)).toBe("t");
+      expect(runDisposableSql("select count(*) from " +
+        `internal.gate1_published_source_receipt('${voiceAnswerId}')`)).toBe("1");
+
+      const publicBodies: string[] = [];
+      const panel = page.getByRole("region", { name: "Research report" });
+      const readCurrent = async () => {
+        const response = await page.request.get(reportPath);
+        expect(response.status()).toBe(200);
+        expect(response.headers()["cache-control"]).toBe("private, no-store");
+        const body = await response.text();
+        publicBodies.push(body);
+        const report = JSON.parse(body);
+        expect(report.summary.version).toBe(2);
+        expect(report.summary.themes).toHaveLength(1);
+        const theme = report.summary.themes[0];
+        expect(theme).toMatchObject({ count: 2, total: 10, confidence: "low" });
+        expect(theme.supportingQuotes).toHaveLength(1);
+        expect(theme.supportingQuotes[0]).toMatchObject({
+          transcriptId: typedTranscriptId, sourceVersion: typedVersion,
+          startChar: Number(start), endChar: Number(end),
+          exactText: "Fictional displayed typed answer",
+        });
+        expect(body).not.toMatch(/Fictional redacted voice answer|Fictional private voice answer/);
+      };
+      const downloadCurrent = async () => {
+        const action = panel.getByRole("button", {
+          name: "Download themes and quotes CSV" });
+        const download = page.waitForEvent("download");
+        await action.click();
+        const stream = await (await download).createReadStream();
+        expect(stream).not.toBeNull();
+        const csv = await text(stream!);
+        expect(csv).toContain('"2","10","low","supporting","Fictional displayed typed answer"');
+        expect(csv).toContain(`"${typedTranscriptId}","${typedVersion}","${start}","${end}"`);
+        expect(csv).not.toMatch(/Fictional redacted voice answer|Fictional private voice answer/);
+      };
+
+      await page.goto(`/app/studies/${studyId}`);
+      await readCurrent();
+      await expect(panel.locator("blockquote").filter({
+        hasText: "Fictional displayed typed answer" })).toBeVisible();
+      await expect(panel.getByText("2 of 10 respondents · low confidence")).toBeVisible();
+      await downloadCurrent();
+
+      // Fictional raw retirement preserves the immutable qualified redacted receipt.
+      mutateDisposableReport("delete from pii.transcript_raw where transcript_id = " +
+        `(select id from public.transcripts where answer_id = '${voiceAnswerId}')`);
+      expect(runDisposableSql("select count(*) from pii.transcript_raw as raw " +
+        "join public.transcripts as source on source.id = raw.transcript_id " +
+        `where source.answer_id = '${voiceAnswerId}'`)).toBe("0");
+      expect(runDisposableSql("select count(*) from " +
+        `internal.gate1_published_source_receipt('${voiceAnswerId}')`)).toBe("1");
+      await readCurrent();
+      await downloadCurrent();
+      expect(publicBodies).toHaveLength(2);
+
+      const withdrawal = await service.from("consents").insert({
+        respondent_id: "90500000-0000-4000-8000-000000000003",
+        study_id: studyId, purpose: "researcher_access", granted: false,
+        text_version: "fictional-retired-withdrawal-v1",
+        created_at: new Date(Date.now() + 2000).toISOString(),
+      });
+      expect(withdrawal.error).toBeNull();
+      const denied = await page.request.get(reportPath);
+      expect(denied.status()).toBe(404);
+      expect(denied.headers()["cache-control"]).toBe("private, no-store");
+      expect(await denied.text()).not.toContain("Fictional displayed typed answer");
+      const staleDownload = page.waitForEvent("download", { timeout: 1500 })
+        .then(() => true, () => false);
+      await panel.getByRole("button", {
+        name: "Download themes and quotes CSV" }).click();
+      await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
+      expect(await staleDownload).toBe(false);
+    });
 });
 
 async function seriousAxeViolations(page: import("@playwright/test").Page) {
