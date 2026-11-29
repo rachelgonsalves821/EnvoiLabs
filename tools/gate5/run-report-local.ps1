@@ -1,5 +1,6 @@
 param(
   [ValidateSet('gate5-report.spec.ts', 'gate2-marketplace.spec.ts',
+    'gate5-refund-12-11.spec.ts',
     'gate2-screening-storage.spec.ts', 'gate5-earnings-states.spec.ts',
     'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts',
     'gate3-full.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
@@ -9,6 +10,7 @@ param(
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
   [switch]$VoiceCompletion,
+  [switch]$RefundRehearsal,
   [switch]$IssuerRecovery,
   [switch]$Gate4Recovery,
   [switch]$MobileTrace,
@@ -59,7 +61,8 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
 }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
 if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
-      'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts') -or
+      'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts',
+      'gate5-refund-12-11.spec.ts') -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321 -or
     ($FullWalkthrough -and -not $VoiceCompletion) -or $DualQuote -or $MoneyTransition -or
     $IssuerRecovery -or $Gate4Recovery -or $MobileTrace -or
@@ -67,7 +70,8 @@ if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
       ($RetiredSupporter -or $RetiredSupporterReredaction)) -or
     ($Spec -eq 'researcher/mounted-report.spec.ts' -and
       -not ($RetiredSupporter -xor $RetiredSupporterReredaction)) -or
-    ($Spec -eq 'gate2-marketplace.spec.ts' -and -not $VoiceCompletion))) {
+    ($Spec -eq 'gate2-marketplace.spec.ts' -and -not $VoiceCompletion) -or
+    ($Spec -eq 'gate5-refund-12-11.spec.ts' -and -not $RefundRehearsal))) {
   throw 'Exact 131 selector requires one opt-in Gate 3 desktop case on fixed loopback'
 }
 if ($Spec -eq 'gate3-full.spec.ts' -and -not $RequireIntegrated131) {
@@ -77,6 +81,12 @@ if ($VoiceCompletion -and -not ($RequireIntegrated131 -and
     $Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
     $Project -eq 'desktop-chromium' -and $PortBase -eq 54321)) {
   throw 'Real fictional voice completion requires exact 131 full marketplace loopback mode'
+}
+if ($RefundRehearsal -and -not ($RequireIntegrated131 -and
+    $Spec -eq 'gate5-refund-12-11.spec.ts' -and -not $FullWalkthrough -and
+    -not $VoiceCompletion -and $Project -eq 'desktop-chromium' -and
+    $PortBase -eq 54321)) {
+  throw 'Fictional refund rehearsal requires exact 131 selected loopback mode'
 }
 if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
     $Scenario -notin @('withdrawal', 'reredaction', 'source-unqualified') -or
@@ -124,7 +134,8 @@ if ($RetiredSupporterReredaction -and (-not $RequireIntegrated131 -or
   throw 'Retired supporter re-redaction requires one mounted case on exact 131 fixed loopback'
 }
 if ($InbucketPort -ne 0 -and -not ($RequireIntegrated131 -and
-    ($RetiredSupporterReredaction -or $VoiceCompletion) -and $InbucketPort -eq 54334)) {
+    ($RetiredSupporterReredaction -or $VoiceCompletion -or $RefundRehearsal) -and
+    $InbucketPort -eq 54334)) {
   throw 'Alternate disposable mail port is limited to selected exact-131 cases'
 }
 if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
@@ -132,12 +143,14 @@ if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
     ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
       -not $DualQuote -and -not $MoneyTransition -and
       $Project -eq 'desktop-chromium' -and $PortBase -eq 54321) -or
-    ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) {
+    ($RequireIntegrated131 -and $Spec -in @('gate3-full.spec.ts',
+      'gate5-refund-12-11.spec.ts')))) {
   throw 'Exact 130/131 receipt requires its selected fictional browser case'
 }
 if ($report125OrLater -and -not $MoneyTransition -and
     -not ($RequireIntegrated130 -and (($Spec -eq 'gate2-marketplace.spec.ts' -and
-      $FullWalkthrough) -or ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) -and
+      $FullWalkthrough) -or ($RequireIntegrated131 -and $Spec -in
+        @('gate3-full.spec.ts', 'gate5-refund-12-11.spec.ts')))) -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
       $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter -or
         $RetiredSupporterReredaction) -or
@@ -164,7 +177,8 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
         $RequireIntegrated123) -and
         $Spec -eq 'researcher/mounted-report.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough) -or
-      ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) {
+      ($RequireIntegrated131 -and $Spec -in
+        @('gate3-full.spec.ts', 'gate5-refund-12-11.spec.ts')))) {
   throw 'Integrated money receipt requires the full marketplace or focused Earnings browser case'
 }
 if ($Spec -eq 'gate2-screening-storage.spec.ts' -or $RequireIntegrated112 -or
@@ -575,6 +589,11 @@ try {
     Get-Content -LiteralPath (Join-Path $repo 'packages\db\scripts\gate2-visa-e2e-fixture.sql') -Raw |
       docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 *> (Join-Path $target 'marketplace.log')
     if ($LASTEXITCODE -ne 0) { throw 'Fictional marketplace helper failed' }
+  }
+  if ($Spec -eq 'gate5-refund-12-11.spec.ts') {
+    $env:ENVOI_GATE5_REFUND_REHEARSAL = '1'
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
   }
   if ($Spec -eq 'gate5-earnings-states.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
