@@ -40,6 +40,7 @@ supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source mutator_first
+supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
