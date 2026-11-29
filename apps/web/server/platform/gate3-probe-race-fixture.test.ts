@@ -98,4 +98,18 @@ describe("fictional post-receipt probe hold", () => {
     await expect(awaitGate3ProbeBeforeDispatch(answerId))
       .rejects.toThrow("Fictional probe hold expired");
   });
+
+  it("refuses the first answer if an armed hold expires before arrival", async () => {
+    localFixture();
+    vi.useFakeTimers();
+    const armed = await POST(request({ action: "arm" }));
+    const { token } = await armed.json() as { token: string };
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "expired",
+      stage: "beforeDispatch", answerId: null });
+    await expect(awaitGate3ProbeBeforeDispatch(answerId))
+      .rejects.toThrow("Fictional probe hold expired");
+    expect((await POST(request({ action: "release", token, answerId }))).status)
+      .toBe(409);
+  });
 });

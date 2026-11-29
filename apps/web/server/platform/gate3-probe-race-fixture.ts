@@ -69,8 +69,7 @@ async function awaitHold(answerId: string, stage: HoldStage) {
   const hold = registry().current;
   if (!hold || hold.stage !== stage || hold.state === "released") return;
   if (hold.state === "expired") {
-    if (hold.answerId === answerId) throw new Error("Fictional probe hold expired");
-    return;
+    throw new Error("Fictional probe hold expired");
   }
   if (hold.answerId !== null && hold.answerId !== answerId) return;
   hold.answerId = answerId;
