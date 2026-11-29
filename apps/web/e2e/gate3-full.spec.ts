@@ -264,6 +264,9 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       const clock = respondent.page.waitForResponse((response) =>
         response.request().method() === "POST"
         && response.url().endsWith("/api/respondent/probes/upload-clock"));
+      const shownResponse = respondent.page.waitForResponse((response) =>
+        response.request().method() === "POST"
+        && response.url().endsWith("/api/respondent/probes/shown"));
       await respondent.page.getByLabel("Type your answer")
         .fill("Fictional qualified answer about a slow queue.");
       await respondent.page.getByRole("button", { name: "Save answer" }).click();
@@ -283,6 +286,12 @@ test("saved qualified answer reaches registered fixture worker and browser shown
         name: "What stood out most?" });
       await expect(probeHeading).toBeVisible();
       await expect(probeHeading).toBeFocused();
+      const shown = await shownResponse;
+      expect(shown.status()).toBe(200);
+      expect(await shown.json()).toMatchObject({ status: "recorded" });
+      const shownReceipt = shown.request().postDataJSON() as Record<string, unknown>;
+      expect(shownReceipt.browserClockOriginId).toBe(receipt.browserClockOriginId);
+      expect(shownReceipt.browserRenderedAtMs).toEqual(expect.any(Number));
 
       const service = localService();
       await expect.poll(async () => {
@@ -290,14 +299,20 @@ test("saved qualified answer reaches registered fixture worker and browser shown
           supplied_study_id: studyId });
         if (error || !data || typeof data !== "object" || Array.isArray(data))
           return null;
-        const items = (data as { items?: Array<Record<string, unknown>> }).items;
+        const snapshot = data as { recordedCount?: number;
+          items?: Array<Record<string, unknown>> };
+        const items = snapshot.items;
         const matching = items?.filter((item) => item.answerId === answerId);
-        if (matching?.length !== 1) return null;
+        if (snapshot.recordedCount !== 1 || matching?.length !== 1) return null;
         const item = matching[0];
         return item?.outcome === "rendered" && item.currentTurn === true
           && item.browserMeasurementComparable === true
+          && item.sessionId === shownReceipt.sessionId
+          && item.turnId === shownReceipt.turnId
+          && item.probeId === shownReceipt.probeId
           && item.browserClockOriginId === receipt.browserClockOriginId
           && item.browserUploadReceiptMs === receipt.browserUploadConfirmedAtMs
+          && item.browserRenderedMs === shownReceipt.browserRenderedAtMs
           && typeof item.browserUploadReceiptMs === "number"
           && typeof item.browserRenderedMs === "number"
           && item.browserRenderedMs >= item.browserUploadReceiptMs
@@ -351,8 +366,7 @@ test(`registered fixture ${terminalOutcome} advances without a shown probe`,
         const snapshot = data as { recordedCount?: number;
           items?: Array<Record<string, unknown>> };
         const matching = snapshot.items?.filter((item) => item.answerId === answerId);
-        return typeof snapshot.recordedCount === "number"
-          && snapshot.recordedCount >= 1 && matching?.length === 1
+        return snapshot.recordedCount === 1 && matching?.length === 1
           && matching[0]?.outcome === terminalOutcome
           && matching[0]?.renderOutcome === null
           && matching[0]?.browserMeasurementComparable === false;
