@@ -16,12 +16,14 @@ test("Gate 4 synthetic interview JS and LCP baseline", async ({ browser, baseURL
   const traceCaptured = process.env.ENVOI_PERF_TRACE !== "0";
   test.setTimeout(Math.max(240_000, runsPerMode * 2 * 60_000));
   const origin = loopbackOrigin(baseURL);
+  const noEchoExclusion = process.env.ENVOI_PERF_NO_ECHO_EXCLUSION === "1";
   const echoChunk = process.env.ENVOI_ECHO_CHUNK;
   const output = process.env.ENVOI_PERF_OUTPUT;
   const revision = process.env.ENVOI_PERF_REVISION;
   const buildId = process.env.ENVOI_PERF_BUILD_ID;
-  if (!echoChunk?.startsWith("static/chunks/") || !output || !/^[a-f\d]{40}$/i.test(revision ?? "") || !buildId) {
-    throw new Error("Configure output, Echo chunk, full revision, and production build ID.");
+  if ((!noEchoExclusion && !echoChunk?.startsWith("static/chunks/")) ||
+      (noEchoExclusion && echoChunk) || !output || !/^[a-f\d]{40}$/i.test(revision ?? "") || !buildId) {
+    throw new Error("Configure output, full revision, build ID, and either a proven Echo chunk or zero-exclusion mode.");
   }
   const service = localService();
   const email = `gate4-perf-${randomUUID()}@example.test`;
@@ -192,7 +194,7 @@ test("Gate 4 synthetic interview JS and LCP baseline", async ({ browser, baseURL
           }
           const unique = new Map(sample.js.map((entry) => [entry.path, entry]));
           const js = [...unique.values()].map((entry) => ({ ...entry, ...responseHeaders.get(entry.path) }));
-          const echo = js.find((entry) => entry.path.endsWith(echoChunk));
+          const echo = noEchoExclusion ? undefined : js.find((entry) => entry.path.endsWith(echoChunk!));
           const preLcpTasks = sample.longTasks.filter((task) => sample.lcpMs !== null && task.startMs < sample.lcpMs);
           const recorded = { mode, run: index, lcpMs: sample.lcpMs, lcpElement: sample.lcpElement,
             questionDomReadyMs: sample.questionDomReadyMs,
@@ -202,7 +204,8 @@ test("Gate 4 synthetic interview JS and LCP baseline", async ({ browser, baseURL
             longestTaskMs: Math.round(Math.max(0, ...preLcpTasks.map((task) => task.durationMs))),
             longTasks: preLcpTasks, topCpu,
             jsCount: js.length, jsEncodedBodyBytes: js.reduce((sum, entry) => sum + entry.encodedBodyBytes, 0),
-            echoRequested: Boolean(echo), echoEncodedBodyBytes: echo?.encodedBodyBytes ?? null, js };
+            echoRequested: noEchoExclusion ? null : Boolean(echo),
+            echoEncodedBodyBytes: echo?.encodedBodyBytes ?? null, js };
           samples.push(recorded);
           appendFileSync(resolve(output, `samples-${process.env.ENVOI_PERF_ORDER ?? "voice-first"}.jsonl`),
             `${JSON.stringify(recorded)}\n`);
@@ -226,7 +229,8 @@ test("Gate 4 synthetic interview JS and LCP baseline", async ({ browser, baseURL
     const report = { source: "Production interview build with a disposable local respondent and invite",
       revision, buildId,
       finalWebglEcho: process.env.ENVOI_PERF_FINAL_WEBGL === "1",
-      browserVersion: browser.version(), cpuProfiled, traceCaptured, runsPerMode, echoChunk,
+      browserVersion: browser.version(), cpuProfiled, traceCaptured, runsPerMode,
+      echoChunk: noEchoExclusion ? null : echoChunk, noEchoExclusion,
       order: process.env.ENVOI_PERF_ORDER ?? "voice-first",
       profile: "Playwright Pixel 7 viewport, Chromium, 4x CPU slowdown, 150 ms latency, 1.6 Mbps down, 0.75 Mbps up",
       url: `/r/interviews/${invite.data.id}`, runs: samples };

@@ -21,7 +21,9 @@ test("summarizes LCP percentiles and excludes only observed Echo bytes", () => {
   assert.deepEqual(result.modes.voice, {
     count: 20, enoughSamples: true, lcpMedianMs: 2475, lcpP75Ms: 2700,
     lcpP95Ms: 2900, lcpAbove2500Count: 10,
-    nonEchoJsMedianBytes: 198_500, nonEchoJsMaxBytes: 198_500, echoRequestCount: 20,
+    nonEchoJsMedianBytes: 198_500, nonEchoJsMaxBytes: 198_500,
+    fullRequestedJsMedianBytes: 199_000, fullRequestedJsMaxBytes: 199_000,
+    echoRequestCount: 20,
   });
   assert.match(result.note, /Diagnostic summary only/);
 });
@@ -107,4 +109,23 @@ test("flags an opening-heading LCP before the usable question appears", () => {
   assert.throws(() => summarizeInterviewRuns(report([
     { ...run(1, 2100), questionDomReadyMs: null },
   ])), /First-question DOM timing/);
+});
+
+test("zero-exclusion mode counts every requested byte and cannot attribute Echo", () => {
+  const runs = [
+    { ...run(1, 2300), echoRequested: null, echoEncodedBodyBytes: null },
+    { ...run(1, 2600, "typed"), echoRequested: null, echoEncodedBodyBytes: null },
+  ];
+  const result = summarizeInterviewRuns({ ...report(runs), echoChunk: null,
+    noEchoExclusion: true }, 1);
+  assert.equal(result.noEchoExclusion, true);
+  assert.equal(result.modes.voice.fullRequestedJsMaxBytes, 199_000);
+  assert.equal(result.modes.voice.nonEchoJsMaxBytes, 199_000);
+  assert.equal(result.modes.typed.echoRequestCount, null);
+  assert.ok(result.warnings.some((warning) => warning.includes("zero bytes excluded")));
+  assert.throws(() => summarizeInterviewRuns({ ...report(runs), noEchoExclusion: true }),
+    /cannot name an Echo chunk/);
+  assert.throws(() => summarizeInterviewRuns({ ...report([
+    { ...runs[0], echoRequested: true, echoEncodedBodyBytes: 500 },
+  ]), echoChunk: null, noEchoExclusion: true }), /attribution unknown/);
 });

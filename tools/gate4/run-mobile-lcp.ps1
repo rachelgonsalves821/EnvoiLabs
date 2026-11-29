@@ -1,4 +1,4 @@
-param([switch]$Run)
+param([switch]$Run, [switch]$NoEchoExclusion)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -27,17 +27,21 @@ try {
   if ($buildId -notmatch '^[A-Za-z0-9_-]{8,100}$') { throw 'Invalid production build ID.' }
   $nextVersion = (Get-Content -LiteralPath 'apps/web/package.json' -Raw | ConvertFrom-Json).dependencies.next
 
-  # The strict inspector must first identify one manifest-exclusive WebGL chunk.
+  # Strict acceptance requires a manifest-exclusive WebGL chunk; diagnostic mode excludes none.
   $buildRoot = (Resolve-Path -LiteralPath 'apps/web/.next').Path
-  $inspectionText = @(node tools/gate4/check-interview-bundle.mjs `
-    --build-dir $buildRoot --source-sha $revision --build-id $buildId)
-  if ($LASTEXITCODE -ne 0) { throw 'The WebGL-aware bundle inspector must prove the Echo split first.' }
-  $inspection = ($inspectionText -join "`n") | ConvertFrom-Json
-  $exclusive = @($inspection.excludedLazyEcho)
-  if ($inspection.echoSeparated -ne $true -or
-    $inspection.echoImplementationInInitial -or $exclusive.Count -ne 1 -or
-    $exclusive[0].file -notmatch '^static/chunks/[A-Za-z0-9._-]+\.js$') {
-    throw 'One exclusive lazy Echo renderer chunk was not proven.'
+  $echoChunk = $null
+  if (-not $NoEchoExclusion) {
+    $inspectionText = @(node tools/gate4/check-interview-bundle.mjs `
+      --build-dir $buildRoot --source-sha $revision --build-id $buildId)
+    if ($LASTEXITCODE -ne 0) { throw 'The WebGL-aware bundle inspector must prove the Echo split first.' }
+    $inspection = ($inspectionText -join "`n") | ConvertFrom-Json
+    $exclusive = @($inspection.excludedLazyEcho)
+    if ($inspection.echoSeparated -ne $true -or
+      $inspection.echoImplementationInInitial -or $exclusive.Count -ne 1 -or
+      $exclusive[0].file -notmatch '^static/chunks/[A-Za-z0-9._-]+\.js$') {
+      throw 'One exclusive lazy Echo renderer chunk was not proven.'
+    }
+    $echoChunk = $exclusive[0].file
   }
 
   $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
@@ -46,7 +50,13 @@ try {
   New-Item -ItemType Directory -Path $output | Out-Null
   $env:ENVOI_PERF_REVISION = $revision
   $env:ENVOI_PERF_BUILD_ID = $buildId
-  $env:ENVOI_ECHO_CHUNK = $exclusive[0].file
+  if ($NoEchoExclusion) {
+    Remove-Item Env:ENVOI_ECHO_CHUNK -ErrorAction SilentlyContinue
+    $env:ENVOI_PERF_NO_ECHO_EXCLUSION = '1'
+  } else {
+    $env:ENVOI_ECHO_CHUNK = $echoChunk
+    $env:ENVOI_PERF_NO_ECHO_EXCLUSION = '0'
+  }
   $env:ENVOI_PERF_OUTPUT = $output
   $env:ENVOI_PERF_RUNS = '20'
   $env:ENVOI_PERF_ORDER = 'voice-first'
@@ -55,7 +65,7 @@ try {
   $env:ENVOI_PERF_FINAL_WEBGL = '1'
   [ordered]@{
     revision = $revision; buildId = $buildId; nextVersion = $nextVersion
-    echoChunk = $env:ENVOI_ECHO_CHUNK; plannedRunsPerMode = 20
+    echoChunk = $echoChunk; noEchoExclusion = [bool]$NoEchoExclusion; plannedRunsPerMode = 20
     profile = 'Pixel 7 Chromium; 4x CPU; 150ms; 1.6Mbps down; 0.75Mbps up'
     source = 'Fictional respondent on isolated loopback Auth and production Next build'
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'run-manifest.json')
@@ -80,20 +90,23 @@ try {
   $complete = $testExit -eq 0 -and $samples.Count -eq 40 -and $failures.Count -eq 0 -and
     $null -ne $summary -and $summary.modes.voice.count -eq 20 -and
     $summary.modes.typed.count -eq 20
-  $candidate = $complete -and @($summary.warnings).Count -eq 0 -and
+  $candidate = -not $NoEchoExclusion -and $complete -and @($summary.warnings).Count -eq 0 -and
     $summary.modes.voice.lcpP75Ms -lt 2500 -and $summary.modes.typed.lcpP75Ms -lt 2500 -and
     $summary.modes.voice.nonEchoJsMaxBytes -lt 200000 -and
     $summary.modes.typed.nonEchoJsMaxBytes -lt 200000 -and
     $summary.modes.voice.echoRequestCount -eq 20 -and
     $summary.modes.typed.echoRequestCount -eq 0
-  $outcome = if (-not $complete) { 'incomplete' } elseif ($candidate) {
+  $outcome = if (-not $complete) { 'incomplete' } elseif ($NoEchoExclusion) {
+    'diagnostic_only_echo_unverified'
+  } elseif ($candidate) {
     'candidate_pass_pending_trace_review'
   } else { 'candidate_fail' }
   $verdict = [ordered]@{
     outcome = $outcome; revision = $revision; buildId = $buildId; nextVersion = $nextVersion
     profile = 'Pixel 7 Chromium; 4x CPU; 150ms; 1.6Mbps down; 0.75Mbps up'
     plannedRunsPerMode = 20; completedSamples = $samples.Count; failedAttempts = $failures.Count
-    playwrightExitCode = $testExit; echoChunk = $env:ENVOI_ECHO_CHUNK
+    playwrightExitCode = $testExit; echoChunk = $echoChunk
+    noEchoExclusion = [bool]$NoEchoExclusion
     output = $output; summary = $summary; summaryError = $summaryError
   }
   $verdict | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $output 'verdict.json')

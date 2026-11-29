@@ -33,10 +33,15 @@ export function summarizeInterviewRuns(report, minimumPerMode = 20) {
   }
   const groups = new Map();
   const warnings = [];
+  const noEchoExclusion = report.noEchoExclusion === true;
   const echoPath = typeof report.echoChunk === "string" &&
     /^static\/chunks\/[\w.-]+\.js$/.test(report.echoChunk)
     ? `/_next/${report.echoChunk}` : null;
-  if (!echoPath) warnings.push("Echo chunk identity missing; byte exclusion is unverified.");
+  if (noEchoExclusion && report.echoChunk != null) {
+    throw new Error("Zero-exclusion reports cannot name an Echo chunk.");
+  }
+  if (noEchoExclusion) warnings.push("Echo exclusivity unverified; zero bytes excluded from requested JavaScript.");
+  else if (!echoPath) warnings.push("Echo chunk identity missing; byte exclusion is unverified.");
   for (const run of report.runs) {
     const mode = run.mode ?? "unspecified";
     if (!Number.isFinite(run.lcpMs) || run.lcpMs < 0 ||
@@ -59,12 +64,15 @@ export function summarizeInterviewRuns(report, minimumPerMode = 20) {
       if (resource.encodedBodyBytes === 0) warnings.push(`${mode} run ${run.run}: zero-byte resource timing`);
     }
     if (sum !== run.jsEncodedBodyBytes) throw new Error("JavaScript resource sizes do not match the run total.");
-    const echoBytes = run.echoRequested ? run.echoEncodedBodyBytes : 0;
+    if (noEchoExclusion && (run.echoRequested !== null || run.echoEncodedBodyBytes !== null)) {
+      throw new Error("Zero-exclusion runs must leave Echo attribution unknown.");
+    }
+    const echoBytes = noEchoExclusion ? 0 : run.echoRequested ? run.echoEncodedBodyBytes : 0;
     if (!Number.isSafeInteger(echoBytes) || echoBytes < 0 || echoBytes > sum ||
         (run.echoRequested && echoBytes === 0)) {
       throw new Error("Echo exclusion lacks a valid observed byte count.");
     }
-    if (echoPath) {
+    if (echoPath && !noEchoExclusion) {
       const observedEcho = run.js.find((resource) => resource.path === echoPath);
       if (run.echoRequested !== Boolean(observedEcho) ||
           (observedEcho && echoBytes !== observedEcho.encodedBodyBytes)) {
@@ -98,7 +106,11 @@ export function summarizeInterviewRuns(report, minimumPerMode = 20) {
       lcpMedianMs: median(lcps), lcpP75Ms: percentile(lcps, 0.75),
       lcpP95Ms: percentile(lcps, 0.95), lcpAbove2500Count: lcps.filter((ms) => ms >= 2500).length,
       nonEchoJsMedianBytes: median(js), nonEchoJsMaxBytes: js.at(-1),
-      echoRequestCount: runs.filter((run) => run.echoRequested).length,
+      fullRequestedJsMedianBytes: median(runs.map((run) => run.js.reduce((sum, resource) =>
+        sum + resource.encodedBodyBytes, 0)).sort((a, b) => a - b)),
+      fullRequestedJsMaxBytes: Math.max(...runs.map((run) => run.js.reduce((sum, resource) =>
+        sum + resource.encodedBodyBytes, 0))),
+      echoRequestCount: noEchoExclusion ? null : runs.filter((run) => run.echoRequested).length,
     };
     if (runs.every((run) => run.questionDomReadyMs !== null)) {
       const question = runs.map((run) => run.questionDomReadyMs).sort((a, b) => a - b);
@@ -145,7 +157,7 @@ export function summarizeInterviewRuns(report, minimumPerMode = 20) {
   if (!report.profile || !report.browserVersion) warnings.push("Browser or device profile metadata is missing.");
   return { revision: report.revision, buildId: report.buildId ?? null,
     profile: report.profile ?? null, browserVersion: report.browserVersion ?? null,
-    minimumPerMode, modes, warnings,
+    minimumPerMode, noEchoExclusion, modes, warnings,
     note: "Diagnostic summary only. Integrated Gate 4 acceptance needs the agreed device, percentile, final WebGL split, raw traces, and coordinator review.",
   };
 }
