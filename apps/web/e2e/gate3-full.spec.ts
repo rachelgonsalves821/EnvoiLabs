@@ -374,3 +374,110 @@ test(`registered fixture ${terminalOutcome} advances without a shown probe`,
       expect(shownRequests).toBe(0);
     } finally { await respondent.context.close(); }
   });
+
+test("the saved qualified answer becomes this study’s current report evidence",
+  async ({ browser, baseURL }) => {
+    test.skip(({ browserName }) => browserName !== "chromium",
+      "The disposable same-source fixture currently runs in Chromium.");
+    test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
+      || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
+      || process.env.ENVOI_GATE3_SAME_SOURCE_REPORT_FIXTURE !== "1"
+      || process.env.ENVOI_GATE3_CAUSAL_OUTCOME !== "no_probe"
+      || process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME !== "no_probe"
+      || !process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL
+      || !process.env.ENVOI_GATE3_CAUSAL_INVITE_ID,
+    "Requires the separate, guarded ten-complete publisher fixture on a fresh local stack.");
+    test.setTimeout(180_000);
+    const origin = loopbackOrigin(baseURL);
+    const respondent = await respondentPage(browser, origin,
+      process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL!);
+    let answerId: string;
+    try {
+      await respondent.page.goto(`/r/interviews/${process.env.ENVOI_GATE3_CAUSAL_INVITE_ID}`);
+      await expect(respondent.page.getByLabel("Type your answer")).toBeVisible();
+      const saved = respondent.page.waitForRequest((request) =>
+        request.method() === "POST" && request.url().endsWith("/api/respondent/answers/record"));
+      const clock = respondent.page.waitForResponse((response) =>
+        response.request().method() === "POST"
+        && response.url().endsWith("/api/respondent/probes/upload-clock"));
+      await respondent.page.getByLabel("Type your answer")
+        .fill("Fictional source answer about a slow queue.");
+      await respondent.page.getByRole("button", { name: "Save answer" }).click();
+      answerId = (await saved).postDataJSON().answerId as string;
+      expect((await clock).status()).toBe(200);
+      await expect(respondent.page.getByRole("heading", {
+        name: "What did you compare?" })).toBeVisible();
+    } finally { await respondent.context.close(); }
+
+    const service = localService();
+    await expect.poll(async () => {
+      const { data, error } = await service.from("transcripts")
+        .select("redacted_text,redacted_source_version").eq("answer_id", answerId).maybeSingle();
+      return !error && typeof data?.redacted_text === "string"
+        && typeof data?.redacted_source_version === "string";
+    }, { timeout: 30_000 }).toBe(true);
+    // This RPC exists only in Gate 2's future disposable seed; it must run the
+    // independent reviewer receipts and locked publisher for this exact answer.
+    const { data: rawBound, error: publicationError } = await service.rpc(
+      "fixture_publish_gate3_current_answer_report", { supplied_answer_id: answerId });
+    expect(publicationError).toBeNull();
+    expect(rawBound).toEqual(expect.objectContaining({ answerId, studyId }));
+    const bound = rawBound as { reportId: string; answerId: string; studyId: string;
+      respondentId: string; transcriptId: string; sourceVersion: string;
+      startChar: number; endChar: number; exactText: string };
+    const { data: source, error: sourceError } = await service.from("transcripts")
+      .select("redacted_text,redacted_source_version")
+      .eq("id", bound.transcriptId).maybeSingle();
+    expect(sourceError).toBeNull();
+    expect(source?.redacted_source_version).toBe(bound.sourceVersion);
+    expect(Array.from(source?.redacted_text ?? "")
+      .slice(bound.startChar, bound.endChar).join("")).toBe(bound.exactText);
+
+    const researcher = await researcherPage(browser, origin);
+    try {
+      const reportPath = `/api/researcher/studies/${studyId}/report`;
+      expect((await researcher.page.request.get(reportPath)).status()).toBe(403);
+      await completeMfa(researcher.page);
+      const current = await researcher.page.request.get(reportPath);
+      expect(current.status()).toBe(200);
+      expect(current.headers()["cache-control"]).toBe("private, no-store");
+      const report = await current.json();
+      expect(report).toMatchObject({ reportId: bound.reportId, studyId });
+      const theme = report.summary.themes[0];
+      expect(theme).toMatchObject({ count: 1, total: 10, confidence: "low" });
+      expect(theme.supportingQuotes).toContainEqual(expect.objectContaining({
+        studyId, transcriptId: bound.transcriptId, sourceVersion: bound.sourceVersion,
+        startChar: bound.startChar, endChar: bound.endChar, exactText: bound.exactText,
+      }));
+      await researcher.page.goto(`/app/studies/${studyId}`);
+      const panel = researcher.page.getByRole("region", { name: "Research report" });
+      await expect(panel.locator("blockquote").filter({ hasText: bound.exactText }))
+        .toBeVisible();
+      const action = panel.getByRole("button", { name: "Download themes and quotes CSV" });
+      const download = researcher.page.waitForEvent("download");
+      await action.click();
+      const stream = await (await download).createReadStream();
+      expect(stream).not.toBeNull();
+      const csv = await text(stream!);
+      expect(csv).toContain(`"${bound.transcriptId}","${bound.sourceVersion}",` +
+        `"${bound.startChar}","${bound.endChar}"`);
+      expect(csv).toContain(bound.exactText);
+
+      const withdrawal = await researcher.service.from("consents").insert({
+        respondent_id: bound.respondentId, study_id: studyId,
+        purpose: "researcher_access", granted: false,
+        text_version: "fictional-same-source-withdrawal-v1",
+        created_at: new Date(Date.now() + 2000).toISOString(),
+      });
+      expect(withdrawal.error).toBeNull();
+      const denied = await researcher.page.request.get(reportPath);
+      expect(denied.status()).toBe(404);
+      expect(denied.headers()["cache-control"]).toBe("private, no-store");
+      expect(await denied.text()).not.toContain(bound.exactText);
+      const staleDownload = researcher.page.waitForEvent("download", { timeout: 1500 })
+        .then(() => true, () => false);
+      await action.click();
+      await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
+      expect(await staleDownload).toBe(false);
+    } finally { await researcher.context.close(); }
+  });
