@@ -1,5 +1,15 @@
 # December 5 fictional marketplace walkthrough
 
+**2026-11-29 newer traced probe:** Exact combined `0b49e47`, 132 migrations,
+original-font clock-enabled BUILD_ID `x5uyi0Nh3ToyMdGBC4AIC` remains red on two
+fresh local Chromium probe runs. One run committed and displayed the fictional
+probe and recorded the shown receipt, then failed the final private snapshot
+equality. The other read a qualified source and ready turn, but repeated
+decision attempts ended stale; its private snapshot remained pending past the
+deadline without a probe ID. Both stacks cleaned. Gate 2 owns the variable
+commit/currentness path and Gate 3 owns the final snapshot assertion review.
+No four-outcome causal pass or physical timing claim follows from these runs.
+
 **2026-11-29 current causal and refund checkpoint:** The latest exact-132
 fictional refund UI case passed 1/1 on combined app `1337ae1`, original-font
 BUILD_ID `2ef1oiiz4FfaBL8VA0Dfr`: signed-in tracking showed 11/12, an
