@@ -69,6 +69,21 @@ if ((& $cli version).Trim() -ne '1.53.0-d7720d230') {
 Wait until the local server advertises
 `gate1-process-saved-answer-fixture` and
 `gate3-dispatch-qualified-probe-answer` before selecting the browser test.
+For the pinned Inngest TypeScript SDK 4.26.2 in this repository, a GET to the
+built app's `/api/inngest` returns JSON with top-level `function_count`, not
+`functionsFound`. With the fictional probe flags on and Gate 1 production
+jobs off, expect three functions: saved answer, probe wake and terminal sweep.
+The count alone does not prove the dev server synced their identities: inspect
+the local Dev Server Functions view or its registered function receipt, and
+require an observed event run and private decision/terminal row in the browser
+case. HTTP 200 from the app and queue home pages is only readiness.
+If a browser run saves an answer but no turn appears, retain the saved answer
+UUID and run the read-only `packages/db/scripts/diagnose-gate3-causal-answer.sql`
+against that same disposable database with `psql -v answer_id=<UUID> -f ...`
+before teardown. Its output contains only job, qualification, clock, consent,
+opportunity and decision state; it does not print answer or transcript text.
+Preserve the app and queue function-run status alongside it so a missing
+qualified job can be separated from a missing registered-worker dispatch.
 The runner must fail before seeding if the binary or hash check fails; it must
 not fetch a new executable implicitly during the rehearsal.
 Do not start an external model provider.
