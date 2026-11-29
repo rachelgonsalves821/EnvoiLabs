@@ -105,8 +105,9 @@ describe("Gate 5 current-qualified report route", () => {
     const unsafe = [
       await responseFor("70% of people preferred the offer."),
       await responseFor("1 of 10 mentioned the $2 offer", "70 percent preferred the offer."),
+      await responseFor("1 of 10 mentioned the $2 offer", "70 pct. preferred the offer."),
     ];
-    expect(unsafe.map((response) => response.status)).toEqual([404, 404]);
+    expect(unsafe.map((response) => response.status)).toEqual([404, 404, 404]);
     for (const response of unsafe) {
       expect(response.headers.get("cache-control")).toBe("private, no-store");
       expect(response.headers.get("content-disposition")).toBeNull();
