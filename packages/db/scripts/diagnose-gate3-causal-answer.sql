@@ -32,6 +32,11 @@ select answer.id as answer_id,
     case when turn.id is null then null else
         internal.gate3_probe_receipt_current(turn.id) end
         as original_receipt_current,
+    public.read_gate3_probe_ready_answer(answer.id) is not null
+        as targeted_answer_ready_now,
+    case when turn.id is null then null else
+        public.read_gate3_ready_probe_turn(interview.id, turn.id,
+            respondent.auth_user_id) is not null end as turn_ready_now,
     public.read_gate3_respondent_probe(interview.id,
         respondent.auth_user_id) is not null as probe_readable_now,
     public.read_gate3_probe_pending(interview.id,
