@@ -10,7 +10,8 @@ export async function runGate1SavedAnswerEvent(event: { name: string; data: unkn
     || !("answerId" in event.data) || typeof event.data.answerId !== "string"
     || !uuid.test(event.data.answerId)) return "ineligible" as const;
   const status = await run(event.data.answerId);
-  if (status === "unavailable") throw new Error("fictional answer processing unavailable");
+  if (status === "unavailable" || status === "retry")
+    throw new Error("fictional answer processing unavailable");
   return status;
 }
 

@@ -4,9 +4,8 @@ vi.mock("./gate3-probe-fixture-runtime", () => ({
 }));
 import { gate1SavedAnswerEvent, scheduleGate1SavedAnswer } from
   "./gate1-saved-answer-wake";
-import { createGate1FixtureQualifiedWake, gate1SavedAnswerFixtureConfig,
-  processGate1SavedAnswerFixture } from
-  "./gate1-saved-answer-fixture-runtime";
+import { createGate1FixtureQualifiedWake,
+  gate1SavedAnswerFixtureConfig } from "./gate1-saved-answer-fixture-runtime";
 import { runGate1SavedAnswerEvent } from
   "../../inngest/platform/gate1-saved-answer";
 
@@ -26,24 +25,6 @@ describe("default-off saved-answer processing wake", () => {
     expect(gate1SavedAnswerEvent("wrong")).toBeNull();
   });
 
-  it("never sends a qualified event from a duplicate completion", async () => {
-    const runJob = vi.fn().mockResolvedValueOnce("published")
-      .mockResolvedValueOnce("alreadyCompleted");
-    const ports = { runJob };
-    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("published");
-    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("alreadyCompleted");
-    expect(runJob).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps stale and private source terminal", async () => {
-    expect(await processGate1SavedAnswerFixture(answerId, {
-      runJob: async () => "stale",
-    })).toBe("stale");
-    expect(await processGate1SavedAnswerFixture(answerId, {
-      runJob: async () => "private",
-    })).toBe("private");
-  });
-
   it("rejects malformed events and retries an unavailable targeted job", async () => {
     const run = vi.fn().mockResolvedValue("unavailable");
     expect(await runGate1SavedAnswerEvent({ name: "other", data: { answerId } },
@@ -51,6 +32,9 @@ describe("default-off saved-answer processing wake", () => {
     expect(await runGate1SavedAnswerEvent({ name: "envoi/gate1.answer-saved",
       data: { answerId, privateText: "hidden" } }, run)).toBe("ineligible");
     expect(run).not.toHaveBeenCalled();
+    await expect(runGate1SavedAnswerEvent({ name: "envoi/gate1.answer-saved",
+      data: { answerId } }, run)).rejects.toThrow("fictional answer processing unavailable");
+    run.mockResolvedValue("retry");
     await expect(runGate1SavedAnswerEvent({ name: "envoi/gate1.answer-saved",
       data: { answerId } }, run)).rejects.toThrow("fictional answer processing unavailable");
   });

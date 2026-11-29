@@ -4,9 +4,13 @@ import { createLocalGate1Redactor } from "./gate1-local-redactor-adapter.mjs";
 import { runConfiguredGate1AnswerJob } from "../respondent/gate1-worker.mjs";
 import { createGate1QualifiedAnswerWake } from
   "../respondent/gate1-qualified-answer-wake.mjs";
+import { createSavedGate1AnswerDispatcher } from
+  "../respondent/gate1-saved-answer-dispatch";
 import { trustedClient } from "../auth/supabase";
 import { createGate3QualifiedAnswerAuthority } from
   "./gate3-qualified-answer-authority";
+import { createGate1ProbeProcessingDeadlineReader } from
+  "./gate1-probe-processing-deadline";
 import { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-runtime";
 
 /** This capability exists only for a disposable loopback fixture. */
@@ -34,15 +38,6 @@ export function gate1SavedAnswerFixtureConfig(env: NodeJS.ProcessEnv) {
   } catch { return null; }
 }
 
-export async function processGate1SavedAnswerFixture(answerId: string, ports: {
-  runJob: (id: string) => Promise<string>;
-}) {
-  const status = await ports.runJob(answerId);
-  if (["published", "alreadyCompleted", "private", "stale", "idle"].includes(status))
-    return status;
-  return "unavailable" as const;
-}
-
 export function createGate1FixtureQualifiedWake(call: ProbeRpc,
   send: NonNullable<Parameters<typeof createGate1QualifiedAnswerWake>[0]["send"]>) {
   return createGate1QualifiedAnswerWake({ enabled: true,
@@ -55,17 +50,21 @@ export async function runGate1SavedAnswerFixture(answerId: string) {
   const redactor = fixture.redactor;
   const service = trustedClient();
   if (!service) return "unavailable" as const;
+  const call = service.rpc.bind(service) as unknown as ProbeRpc;
   const client = new Inngest({ id: "envoi-labs", isDev: true });
   const wake = createGate1FixtureQualifiedWake(
-    service.rpc.bind(service) as unknown as ProbeRpc,
+    call,
     async (event, signal) => {
       if (signal.aborted) throw new Error("fictional qualified wake cancelled");
       await client.send(event);
     });
   if (!wake) return "unavailable" as const;
   try {
-    return await processGate1SavedAnswerFixture(answerId, {
-      runJob: (id) => runConfiguredGate1AnswerJob(process.env, id, redactor, wake),
+    const dispatch = createSavedGate1AnswerDispatcher({ enabled: true,
+      readCurrentDeadline: createGate1ProbeProcessingDeadlineReader(call),
+      run: (id, deadline) => runConfiguredGate1AnswerJob(
+        process.env, id, redactor, wake, deadline),
     });
+    return await dispatch({ answerId });
   } catch { return "unavailable" as const; }
 }
