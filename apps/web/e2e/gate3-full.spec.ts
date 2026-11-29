@@ -237,6 +237,44 @@ test.describe("Gate 3 fictional signed-in journey", () => {
     });
 });
 
+test("a fictional probe committed after five seconds is still shown by pending polling",
+  async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium" || process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
+      || process.env.ENVOI_GATE3_LATE_PROBE_FIXTURE !== "1",
+    "Requires disposable Auth; session reads and probe decision are intercepted.");
+    test.setTimeout(30_000);
+    const respondent = await respondentPage(browser, loopbackOrigin(baseURL));
+    try {
+      let committed = false;
+      let reads = 0;
+      let shown = 0;
+      await respondent.page.route("**/api/respondent/sessions/start", async (route) => {
+        reads++;
+        await route.fulfill({ status: 200,
+          json: session(!committed, committed ? probe : null) });
+      });
+      await respondent.page.route("**/api/respondent/probes/shown", async (route) => {
+        shown++;
+        await route.fulfill({ status: 200, json: { status: "recorded" } });
+      });
+      await respondent.page.goto(`/r/interviews/${inviteId}`);
+      await expect(respondent.page.getByRole("heading", {
+        name: "Preparing this follow-up…" })).toBeVisible();
+      await new Promise((resolve) => setTimeout(resolve, 5_000));
+      await expect(respondent.page.getByRole("heading", {
+        name: "Preparing this follow-up…" })).toBeVisible();
+      expect(reads).toBeGreaterThan(2);
+      expect(shown).toBe(0);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      committed = true; // Fictional decision near the six-second window.
+      const heading = respondent.page.getByRole("heading", { name: probe.text });
+      await expect(heading).toBeVisible({ timeout: 2_000 });
+      await expect(heading).toBeFocused();
+      await expect.poll(() => shown).toBe(1);
+      expect(reads).toBeGreaterThan(3);
+    } finally { await respondent.context.close(); }
+  });
+
 test("saved qualified answer reaches registered fixture worker and browser shown receipt",
   async ({ browser, baseURL, browserName }) => {
     test.skip(browserName !== "chromium",
