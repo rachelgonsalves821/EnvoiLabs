@@ -469,6 +469,14 @@ select is(public.publish_gate3_reviewed_report(
     '{"a9700000-0000-4000-8000-000000000007":1}'), false,
     'direct qualified RPC still denies a ten-person percentage claim');
 reset role;
+-- The rolled-back fixture permits only one exact text receipt per report.
+-- Remove this denied candidate before the independent opposed-side case.
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
 -- A direct service caller gets two separately stored rows for one source span,
 -- two distinct reviewer decisions, and an independently issued text receipt.
 -- The publisher itself must reject the opposite-side use before any write.
