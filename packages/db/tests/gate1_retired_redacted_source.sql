@@ -288,6 +288,10 @@ where answer_id = 'a9b50000-0000-4000-8000-000000000001';
 select is((select count(*) from internal.gate1_published_source_receipt(
     'a9b50000-0000-4000-8000-000000000001')), 0::bigint,
     'changed redacted source fails its original publication hash');
+select ok(not internal.gate3_reviewed_support_current(
+    'a9b60000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    're-redaction withholds the manifest-only voice supporter');
 rollback to savepoint reredaction;
 savepoint deleted_respondent;
 update public.respondents set status = 'deleted'
@@ -303,6 +307,10 @@ values ('90500000-0000-4000-8000-000000000003',
 select is((select count(*) from internal.gate1_published_source_receipt(
     'a9b50000-0000-4000-8000-000000000001')), 0::bigint,
     'retention withdrawal withholds the redacted receipt');
+select ok(not internal.gate3_reviewed_support_current(
+    'a9b60000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    'retention withdrawal withholds the manifest-only voice supporter');
 rollback to savepoint retention_withdrawal;
 
 insert into public.consents(respondent_id, purpose, granted, text_version)
