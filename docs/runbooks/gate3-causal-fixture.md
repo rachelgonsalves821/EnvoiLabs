@@ -6,7 +6,8 @@ measurement. Use a fresh local Supabase database for each outcome.
 
 ## Seed and local redactor
 
-After applying the full ordered migration history and `seed.sql`, calculate
+Before running this seed, verify the pinned Inngest CLI identity in the next
+section. After applying the full ordered migration history and `seed.sql`, calculate
 the SHA-256 of `packages/db/scripts/gate3-causal-redactor.py`. Pass that value
 as `redaction_digest` when running
 `packages/db/scripts/seed-gate3-causal-probe.sql` with `psql` against **only**
@@ -38,13 +39,26 @@ Server. Set `ENVOI_GATE3_PROBE_DISPATCH_ENABLED=true`,
 `ENVOI_GATE3_PROBE_FIXTURE_REPLAY=1`, `ENVOI_TEST_LOCAL_SUPABASE=1`,
 `INNGEST_DEV=1`, a local service key, and loopback `ENVOI_APP_ORIGIN` and
 `SUPABASE_URL`; leave `VERCEL_ENV` unset. Start the Inngest Dev Server in its
-own disposable process with `inngest dev -u http://127.0.0.1:3100/api/inngest`
-and wait until it advertises
+own disposable process using the existing Windows binary, after checking its
+identity:
+
+```powershell
+$cli = 'C:\Users\Rachel\Downloads\Agents\Labs\envoilabs-expiry-smoke\inngest.exe'
+$expected = '15CC246C59670E1E852871E4FA4F3FE36A919ED8F2671ED109F01D377972FC2C'
+if ((Get-FileHash -LiteralPath $cli -Algorithm SHA256).Hash -ne $expected) {
+    throw 'The pinned fictional Inngest CLI hash changed.'
+}
+if ((& $cli version).Trim() -ne '1.53.0-d7720d230') {
+    throw 'The pinned fictional Inngest CLI version changed.'
+}
+& $cli dev -u http://127.0.0.1:3100/api/inngest
+```
+
+Wait until the local server advertises
 `gate1-process-saved-answer-fixture` and
 `gate3-dispatch-qualified-probe-answer` before selecting the browser test.
-The repository does not bundle an Inngest CLI binary. The disposable runner
-must supply a pinned local CLI and fail before seeding if `inngest` is absent;
-it must not fetch a new executable implicitly during the rehearsal.
+The runner must fail before seeding if the binary or hash check fails; it must
+not fetch a new executable implicitly during the rehearsal.
 Do not start an external model provider.
 
 For Gate 3's opt-in browser case, use:
