@@ -42,6 +42,9 @@ own disposable process with `inngest dev -u http://127.0.0.1:3100/api/inngest`
 and wait until it advertises
 `gate1-process-saved-answer-fixture` and
 `gate3-dispatch-qualified-probe-answer` before selecting the browser test.
+The repository does not bundle an Inngest CLI binary. The disposable runner
+must supply a pinned local CLI and fail before seeding if `inngest` is absent;
+it must not fetch a new executable implicitly during the rehearsal.
 Do not start an external model provider.
 
 For Gate 3's opt-in browser case, use:

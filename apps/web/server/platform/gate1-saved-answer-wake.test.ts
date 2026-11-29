@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-vi.mock("./gate3-probe-fixture-runtime", () => ({
+vi.mock("./gate3-probe-fixture-runtime", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./gate3-probe-fixture-runtime")>(),
   gate3ProbeFixtureConfig: () => ({ client: { isDev: true } }),
 }));
 import { gate1SavedAnswerEvent, scheduleGate1SavedAnswer } from
@@ -8,6 +9,8 @@ import { createGate1FixtureQualifiedWake,
   gate1SavedAnswerFixtureConfig } from "./gate1-saved-answer-fixture-runtime";
 import { runGate1SavedAnswerEvent } from
   "../../inngest/platform/gate1-saved-answer";
+import { fictionalProbeProvider, runGate3ProbeFixtureEvent } from
+  "./gate3-probe-fixture-runtime";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
 
@@ -38,6 +41,17 @@ describe("default-off saved-answer processing wake", () => {
     expect(late.mock.calls[0]?.[0]).toEqual(retry.mock.calls[0]?.[0]);
     expect(retry.mock.calls[0]?.[0]).toEqual({ id: `gate1-answer-saved:${answerId}`,
       name: "envoi/gate1.answer-saved", data: { answerId } });
+
+    // The delayed qualified wake can still reach Inngest after the HTTP
+    // budget. Its consumer must re-read current authority before a provider.
+    const provider = fictionalProbeProvider("probe");
+    const generate = vi.spyOn(provider, "generate");
+    const call = vi.fn().mockResolvedValue({ data: null, error: null });
+    const qualified = { name: "envoi/gate1.answer-qualified", data: { answerId } };
+    expect(await runGate3ProbeFixtureEvent(qualified, call, provider)).toBe("stale");
+    expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
+      { supplied_answer_id: answerId });
+    expect(generate).not.toHaveBeenCalled();
   });
 
   it("rejects malformed events and retries an unavailable targeted job", async () => {
