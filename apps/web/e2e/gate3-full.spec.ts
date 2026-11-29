@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { text } from "node:stream/consumers";
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page, type Response } from "@playwright/test";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
 
@@ -266,9 +266,12 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       const clock = respondent.page.waitForResponse((response) =>
         response.request().method() === "POST"
         && response.url().endsWith("/api/respondent/probes/upload-clock"));
-      const shownResponse = respondent.page.waitForResponse((response) =>
-        response.request().method() === "POST"
-        && response.url().endsWith("/api/respondent/probes/shown"));
+      const shownResponses: Response[] = [];
+      respondent.page.on("response", (response) => {
+        if (response.request().method() === "POST"
+          && response.url().endsWith("/api/respondent/probes/shown"))
+          shownResponses.push(response);
+      });
       await respondent.page.getByLabel("Type your answer")
         .fill("Fictional qualified answer about a slow queue.");
       await respondent.page.getByRole("button", { name: "Save answer" }).click();
@@ -291,7 +294,8 @@ test("saved qualified answer reaches registered fixture worker and browser shown
         name: "What stood out most?" });
       await expect(probeHeading).toBeVisible();
       await expect(probeHeading).toBeFocused();
-      const shown = await shownResponse;
+      await expect.poll(() => shownResponses.length).toBe(1);
+      const shown = shownResponses[0]!;
       expect(shown.status()).toBe(200);
       expect(await shown.json()).toMatchObject({ status: "recorded" });
       const shownReceipt = shown.request().postDataJSON() as Record<string, unknown>;
