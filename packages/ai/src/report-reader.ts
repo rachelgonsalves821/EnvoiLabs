@@ -49,7 +49,7 @@ const record = (value: unknown): value is Record<string, unknown> =>
 const nonblank = (value: unknown): value is string => typeof value === "string" && !!value.trim();
 /** Qualitative reports below 30 completes must not display numeric percentages as findings. */
 const numericPercentage = (value: string): boolean =>
-  /\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b)/iu.test(value);
+  /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b|pct\.?)/iu.test(value);
 
 function quote(value: unknown, studyId: string): value is PublicReportQuote {
   if (!record(value) || !fields(value, ["studyId", "transcriptId", "sourceVersion",

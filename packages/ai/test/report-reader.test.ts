@@ -99,6 +99,8 @@ describe("qualified report view and export boundary", () => {
       { executiveAnswer: "70% preferred soup", claim: "A diner ordered soup" },
       { executiveAnswer: "One order", claim: "70 percent preferred soup" },
       { executiveAnswer: "One order", claim: "70 per cent preferred soup" },
+      { executiveAnswer: "One order", claim: "70 pct. preferred soup" },
+      { executiveAnswer: "70pct preferred soup", claim: "A diner ordered soup" },
     ]) {
       const candidate = { ...current, summary: { ...current.summary,
         executiveAnswer: changed.executiveAnswer, themes: [
