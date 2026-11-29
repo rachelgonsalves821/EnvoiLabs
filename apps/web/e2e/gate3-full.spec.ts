@@ -282,7 +282,9 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       expect((await clock).status()).toBe(200);
       // A same-answer, same-page retry must retain one opportunity and decision.
       const duplicate = await respondent.page.request.post(
-        "/api/respondent/probes/upload-clock", { data: receipt });
+        "/api/respondent/probes/upload-clock", {
+          data: receipt, headers: { Origin: origin },
+        });
       expect(duplicate.status()).toBe(200);
       const probeHeading = respondent.page.getByRole("heading", {
         name: "What stood out most?" });
