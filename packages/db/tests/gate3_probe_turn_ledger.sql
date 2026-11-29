@@ -67,6 +67,11 @@ values ('a9700000-0000-4000-8000-000000000008',
 select is((select count(*) from internal.gate3_probe_opportunities
     where answer_id = 'a9700000-0000-4000-8000-000000000008'), 0::bigint,
     'answer saved without AI consent has no captured opportunity');
+set local role service_role;
+select is(public.read_gate1_probe_processing_deadline(
+    'a9700000-0000-4000-8000-000000000008'), null::bigint,
+    'no-grant answer has no pre-processing deadline');
+reset role;
 insert into public.consents (respondent_id, study_id, purpose, granted, text_version)
 values ('90500000-0000-4000-8000-000000000001',
     '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
@@ -78,6 +83,9 @@ select is(public.begin_gate3_probe_turn(
     'a later consent grant cannot begin an uncaptured answer');
 select is(public.list_gate3_probe_ready(1), '[]'::jsonb,
     'late grant cannot create an uncaptured ready candidate');
+select is(public.read_gate1_probe_processing_deadline(
+    'a9700000-0000-4000-8000-000000000008'), null::bigint,
+    'late consent cannot authorize old answer processing');
 select is(public.read_gate3_probe_pending(
     'a9700000-0000-4000-8000-000000000003',
     '90300000-0000-4000-8000-000000000001'), false,
@@ -93,6 +101,14 @@ values ('a9700000-0000-4000-8000-000000000004',
     'a9700000-0000-4000-8000-000000000003',
     '90600000-0000-4000-8000-000000000001',
     'a9700000-0000-4000-8000-000000000001', 'text', 1);
+set local role service_role;
+select ok(public.read_gate1_probe_processing_deadline(
+    'a9700000-0000-4000-8000-000000000004') =
+    (select floor(extract(epoch from created_at + interval '6 seconds')
+        * 1000)::bigint from public.answers
+        where id = 'a9700000-0000-4000-8000-000000000004'),
+    'captured current answer has a trusted deadline before qualification');
+reset role;
 insert into public.transcripts (id, answer_id, study_id, redacted_text,
     provider, model, latency_ms, cost_micros)
 values ('a9700000-0000-4000-8000-000000000005',
@@ -118,6 +134,9 @@ values ('a9700000-0000-4000-8000-000000000012',
         from public.answers where id =
             'a9700000-0000-4000-8000-000000000004'));
 set local role service_role;
+select is(public.read_gate1_probe_processing_deadline(
+    'a9700000-0000-4000-8000-000000000004'), null::bigint,
+    'same-slot replacement removes the old processing deadline');
 select is(public.record_gate3_probe_upload_clock(
     'a9700000-0000-4000-8000-000000000004',
     '90300000-0000-4000-8000-000000000001',
@@ -129,7 +148,25 @@ select is(public.read_gate3_probe_opportunity_snapshot(
     'superseded', 'denominator orders by frozen answer creation, not receipt arrival');
 reset role;
 rollback to savepoint same_slot_late_receipt;
+savepoint pre_processing_regrant;
+insert into public.consents (respondent_id, study_id, purpose, granted, text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-pre-processing-withdrawal');
+insert into public.consents (respondent_id, study_id, purpose, granted, text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
+    'synthetic-pre-processing-regrant');
 set local role service_role;
+select is(public.read_gate1_probe_processing_deadline(
+    'a9700000-0000-4000-8000-000000000004'), null::bigint,
+    'regrant cannot revive the original processing opportunity');
+reset role;
+rollback to savepoint pre_processing_regrant;
+set local role service_role;
+select ok(not has_function_privilege('authenticated',
+    'public.read_gate1_probe_processing_deadline(uuid)', 'EXECUTE'),
+    'respondent tokens cannot read the private processing deadline');
 select ok(not has_function_privilege('authenticated',
     'public.read_gate3_probe_ready_answer(uuid)', 'EXECUTE'),
     'respondent tokens cannot call the private targeted selector');

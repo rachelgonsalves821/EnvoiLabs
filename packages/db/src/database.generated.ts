@@ -2317,6 +2317,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      read_gate1_probe_processing_deadline: {
+        Args: { supplied_answer_id: string }
+        Returns: number
+      }
       read_gate1_researcher_transcripts: {
         Args: { supplied_study_id: string }
         Returns: {
