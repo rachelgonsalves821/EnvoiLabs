@@ -37,8 +37,9 @@ run it on loopback with a loopback Supabase project and local Inngest Dev
 Server. Set `ENVOI_GATE3_PROBE_DISPATCH_ENABLED=true`,
 `ENVOI_GATE3_PROBE_FIXTURE_REPLAY=1`, `ENVOI_TEST_LOCAL_SUPABASE=1`,
 `INNGEST_DEV=1`, a local service key, and loopback `ENVOI_APP_ORIGIN` and
-`SUPABASE_URL`; leave `VERCEL_ENV` unset. The Inngest Dev Server must target
-`http://127.0.0.1:3100/api/inngest` and advertise
+`SUPABASE_URL`; leave `VERCEL_ENV` unset. Start the Inngest Dev Server in its
+own disposable process with `inngest dev -u http://127.0.0.1:3100/api/inngest`
+and wait until it advertises
 `gate1-process-saved-answer-fixture` and
 `gate3-dispatch-qualified-probe-answer` before selecting the browser test.
 Do not start an external model provider.
