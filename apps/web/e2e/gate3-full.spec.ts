@@ -324,6 +324,8 @@ test("saved qualified answer reaches registered fixture worker and browser shown
           : outcomes.has(String(item?.outcome)) ? "committed_next"
           : item?.outcome === "invalidated" || item?.outcome === "withheld"
             ? "stale_or_unqualified"
+          : item?.outcome === "pending" && reads.some((read) => read.pending)
+            ? "undecided_while_browser_polling"
           : item?.outcome === "pending_render" && reads.some((read) => read.probe)
             ? "browser_read_probe_but_did_not_render"
           : item?.outcome === "pending_render" ? "committed_probe_unreadable_or_not_polled"
@@ -332,6 +334,7 @@ test("saved qualified answer reaches registered fixture worker and browser shown
           recordedCount: snapshot?.recordedCount, matchingCount: matches.length,
           outcome: item?.outcome, currentQualified: item?.currentQualified,
           currentTurn: item?.currentTurn, hasProbeId: typeof item?.probeId === "string",
+          decidedAt: item?.decidedAt, renderOutcome: item?.renderOutcome,
           deadlineExpired, sessionReads: reads, pageVisible: await respondent.page.evaluate(
             () => document.visibilityState === "visible") })}`, { cause });
       }
