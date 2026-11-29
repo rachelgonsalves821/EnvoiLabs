@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
+import { RecordAnswerResponseSchema } from "@envoi-labs/contracts";
 import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
 import { reconcilePaidStudyLaunch } from "@envoi-labs/services/paid-study";
 import type { Database } from "../../../packages/db/src/database.generated";
@@ -15,8 +16,7 @@ import { issueGate2SandboxVisaBatch } from "../server/platform/gate2-visa-batch-
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
 import { localFictionalIssuerClient } from "./support/local-fictional-issuer";
-import { installSyntheticMicrophone, submitSyntheticRecording } from
-  "./respondent/voice-fixture";
+import { installSyntheticMicrophone } from "./respondent/voice-fixture";
 
 const core = [
   "What made you look for a meal?", "What did you compare?",
@@ -403,13 +403,37 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
           if (voiceCompletion && index === core.length - 1) {
-            const putRequest = respondent.waitForRequest((request) =>
-              request.method() === "PUT" &&
-              new URL(request.url()).pathname.startsWith(
+            await respondent.getByRole("button", { name: "Start recording" }).click();
+            await expect(respondent.getByRole("main").getByRole("status"))
+              .toContainText("Recording");
+            await expect(respondent.locator(".respondent-record-timer span[aria-hidden]"))
+              .toHaveText(/^(?!0:00$)\d+:[0-5]\d$/);
+            const upload = respondent.waitForResponse((response) =>
+              response.request().method() === "PUT" &&
+              new URL(response.url()).origin === process.env.SUPABASE_URL &&
+              new URL(response.url()).pathname.startsWith(
                 "/storage/v1/object/upload/sign/gate1-interview-audio/"));
-            const voice = await submitSyntheticRecording(respondent);
-            const bytes = (await putRequest).postDataBuffer();
-            expect(bytes?.length).toBeGreaterThan(0);
+            await respondent.getByRole("button", { name: "Stop recording" }).click();
+            const preview = respondent.locator("audio");
+            await expect(preview).toHaveAttribute("src", /^blob:/);
+            const src = await preview.getAttribute("src");
+            if (!src) throw new Error("Synthetic recording preview is missing.");
+            const recorded = await respondent.evaluate(async (url) => {
+              const bytes = await (await fetch(url)).arrayBuffer();
+              const hash = await crypto.subtle.digest("SHA-256", bytes);
+              return { length: bytes.byteLength,
+                sha256: Array.from(new Uint8Array(hash), (byte) =>
+                  byte.toString(16).padStart(2, "0")).join("") };
+            }, src);
+            expect(recorded.length).toBeGreaterThan(0);
+            expect((await upload).ok()).toBe(true);
+            const confirmation = respondent.waitForResponse((response) =>
+              response.request().method() === "POST" &&
+              new URL(response.url()).pathname === "/api/respondent/answers/record");
+            await respondent.getByRole("button", { name: "Save recording" }).click();
+            const response = await confirmation;
+            expect(response.status()).toBe(200);
+            const voice = RecordAnswerResponseSchema.parse(await response.json()).answer;
             expect(voice.kind).toBe("voice");
             const storedAnswer = await db.from("answers")
               .select("audio_object_id,session_id,kind")
@@ -421,8 +445,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
               .download(`${voice.sessionId}/${storedAnswer.data?.audio_object_id}`);
             expect(stored.error).toBeNull();
             const downloaded = Buffer.from(await stored.data!.arrayBuffer());
+            expect(downloaded.length).toBe(recorded.length);
             expect(createHash("sha256").update(downloaded).digest("hex"))
-              .toBe(createHash("sha256").update(bytes!).digest("hex"));
+              .toBe(recorded.sha256);
           } else {
             if (voiceCompletion) {
               await respondent.getByRole("button", { name: "Type instead" }).click();
