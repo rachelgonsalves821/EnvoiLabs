@@ -53,7 +53,7 @@ describe("local-only probe fixture assembly", () => {
     expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
   });
 
-  it("turns a fictional next into no-probe and a hung fictional call into timeout", async () => {
+  it("records fictional no-probe, provider error and deadline timeout", async () => {
     localFixture();
     const turnId = "a9720000-0000-4000-8000-000000000006";
     const attempt = { turnId, uploadConfirmedAtMs: 1200,
@@ -65,6 +65,9 @@ describe("local-only probe fixture assembly", () => {
     expect(await decideProbe(attempt, { ...runtime,
       provider: fictionalProbeProvider("no_probe") })).toEqual({
       action: "next", turnId, outcome: "no_probe" });
+    expect(await decideProbe(attempt, { ...runtime,
+      provider: fictionalProbeProvider("error") })).toEqual({
+      action: "next", turnId, outcome: "error" });
     vi.useFakeTimers();
     try {
       const pending = decideProbe(attempt, { ...runtime,

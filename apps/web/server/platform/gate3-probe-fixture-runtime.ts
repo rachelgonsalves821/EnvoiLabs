@@ -9,7 +9,7 @@ import { dispatchGate3ProbeWake } from "./gate3-probe-wake";
  * an authorization path for an external model or a hosted preview. */
 export function gate3ProbeFixtureConfig(env: NodeJS.ProcessEnv) {
   if (env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME
-    && !["probe", "no_probe", "timeout"].includes(
+    && !["probe", "no_probe", "error", "timeout"].includes(
       env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME)) return null;
   if (env.ENVOI_GATE3_PROBE_DISPATCH_ENABLED !== "true"
     || env.ENVOI_GATE3_PROBE_FIXTURE_REPLAY !== "1"
@@ -31,10 +31,11 @@ export function gate3ProbeFixtureConfig(env: NodeJS.ProcessEnv) {
   return { client: { isDev: true } } as const;
 }
 
-export function fictionalProbeProvider(mode: "probe" | "no_probe" | "timeout"):
+export function fictionalProbeProvider(mode: "probe" | "no_probe" | "error" | "timeout"):
 LLMProvider { return {
   async generate(_request, signal) {
     if (signal?.aborted) throw new Error("fictional probe cancelled");
+    if (mode === "error") throw new Error("fictional provider error");
     if (mode === "timeout") return new Promise<never>(() => undefined);
     return { output: mode === "no_probe" ? { action: "next" } :
       { action: "probe", text: "What stood out most?" },
@@ -50,7 +51,7 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
   if (!call && !service) return "unavailable" as const;
   const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
-    "probe" | "no_probe" | "timeout" | undefined;
+    "probe" | "no_probe" | "error" | "timeout" | undefined;
   return dispatchGate3ProbeWake(event, { enabled: true, call: rpc,
     buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
       promptVersion: "fictional-probe-replay-v1", system: source.questionText,
