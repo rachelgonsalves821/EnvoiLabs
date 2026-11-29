@@ -20,10 +20,10 @@ function session(probePending: boolean, currentProbe: typeof probe | null) {
   currentProbe, expiresAt: new Date(Date.now() + 60_000).toISOString() };
 }
 
-async function respondentPage(browser: Browser, origin: string) {
+async function respondentPage(browser: Browser, origin: string,
+  email = `gate3-full-respondent-${randomUUID()}@example.test`) {
   const context = await browser.newContext({ baseURL: origin });
   const page = await context.newPage();
-  const email = `gate3-full-respondent-${randomUUID()}@example.test`;
   await page.goto("/r/signup");
   await page.getByLabel("Email address").fill(email);
   await page.getByRole("checkbox", { name: /18 or older/ }).check();
@@ -234,3 +234,57 @@ test.describe("Gate 3 fictional signed-in journey", () => {
       } finally { await respondent.context.close(); }
     });
 });
+
+test("saved qualified answer reaches registered fixture worker and browser shown receipt",
+  async ({ browser, baseURL }) => {
+    test.skip(({ browserName }) => browserName !== "chromium",
+      "The disposable causal fixture currently runs in Chromium.");
+    test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
+      || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
+      || !process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL
+      || !process.env.ENVOI_GATE3_CAUSAL_INVITE_ID,
+    "Requires a fresh fictional current-question seed and the registered local fixture worker.");
+    test.skip(process.env.ENVOI_GATE3_CAUSAL_EXPECTED_PROBE !== "What stood out most?",
+      "The current local fixture provider must produce the pinned probe text.");
+    test.setTimeout(120_000);
+    const origin = loopbackOrigin(baseURL);
+    const respondent = await respondentPage(browser, origin,
+      process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL!);
+    try {
+      await respondent.page.goto(`/r/interviews/${process.env.ENVOI_GATE3_CAUSAL_INVITE_ID}`);
+      await expect(respondent.page.getByLabel("Type your answer")).toBeVisible();
+      const saved = respondent.page.waitForRequest((request) =>
+        request.method() === "POST" && request.url().endsWith("/api/respondent/answers/record"));
+      const clock = respondent.page.waitForResponse((response) =>
+        response.request().method() === "POST"
+        && response.url().endsWith("/api/respondent/probes/upload-clock"));
+      await respondent.page.getByLabel("Type your answer")
+        .fill("Fictional qualified answer about a slow queue.");
+      await respondent.page.getByRole("button", { name: "Save answer" }).click();
+      const answerId = (await saved).postDataJSON().answerId as string;
+      expect(answerId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect((await clock).status()).toBe(200);
+      const probeHeading = respondent.page.getByRole("heading", {
+        name: "What stood out most?" });
+      await expect(probeHeading).toBeVisible();
+      await expect(probeHeading).toBeFocused();
+
+      const service = localService();
+      await expect.poll(async () => {
+        const { data, error } = await service.rpc("read_gate3_probe_opportunity_snapshot", {
+          supplied_study_id: studyId });
+        if (error || !data || typeof data !== "object" || Array.isArray(data))
+          return null;
+        const items = (data as { items?: Array<Record<string, unknown>> }).items;
+        const matching = items?.filter((item) => item.answerId === answerId);
+        if (matching?.length !== 1) return null;
+        const item = matching[0];
+        return item?.outcome === "rendered" && item.currentTurn === true
+          && item.browserMeasurementComparable === true
+          && typeof item.browserUploadReceiptMs === "number"
+          && typeof item.browserRenderedMs === "number"
+          && item.browserRenderedMs >= item.browserUploadReceiptMs
+          && typeof item.probeId === "string";
+      }, { timeout: 15_000 }).toBe(true);
+    } finally { await respondent.context.close(); }
+  });
