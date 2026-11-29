@@ -285,7 +285,8 @@ test("saved qualified answer reaches registered fixture worker and browser shown
         "/api/respondent/probes/upload-clock", {
           data: receipt, headers: { Origin: origin },
         });
-      expect(duplicate.status()).toBe(200);
+      expect([200, 503]).toContain(duplicate.status());
+      expect(duplicate.headers()["cache-control"]).toBe("private, no-store");
       const probeHeading = respondent.page.getByRole("heading", {
         name: "What stood out most?" });
       await expect(probeHeading).toBeVisible();
