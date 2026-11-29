@@ -267,6 +267,7 @@ if ($causalMode) {
       'packages\db\migrations\20261124021600_gate1_probe_processing_deadline.sql',
       'packages\db\scripts\seed-gate3-causal-probe.sql',
       'packages\db\scripts\bind-gate3-causal-auth.mjs',
+      'packages\db\scripts\diagnose-gate3-causal-answer.sql',
       'packages\db\scripts\gate3-causal-redactor.py',
       'apps\web\e2e\gate3-full.spec.ts',
       'docs\runbooks\gate3-causal-fixture.md')) {
@@ -275,6 +276,7 @@ if ($causalMode) {
     }
   }
   if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'true' -or
+      $env:ENVOI_GATE3_PROBE_TRACE -ne '1' -or
       $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
       $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or $env:INNGEST_ENV) {
     throw 'Causal runner requires a clock-enabled local build and no model or hosted keys'
@@ -954,6 +956,49 @@ try {
             'select count(*), coalesce(bool_or(job.completed_at is not null),false), coalesce(max(job.attempts),0), coalesce(bool_or(turn.decision_json is not null),false), coalesce(bool_or(turn.probe_id is not null),false), coalesce(bool_or(turn.shown_at is not null),false), coalesce(bool_or(clock_timestamp() > turn.decision_deadline_at),false) from internal.gate3_probe_opportunities as opportunity join internal.gate1_answer_jobs as job on job.answer_id = opportunity.answer_id left join internal.gate3_probe_turns as turn on turn.answer_id = opportunity.answer_id' 2>$null
           if ($LASTEXITCODE -eq 0 -and $state -match '^\s*\d+\|[tf]\|\d+\|[tf]\|[tf]\|[tf]\|[tf]\s*$') {
             Write-Output "Causal job/turn state (count|job complete|attempts|decided|probe id|shown|deadline elapsed): $($state.Trim())"
+          }
+          $answerRows = @(& docker exec $dbContainer psql -U postgres -d postgres -tAc `
+            'select answer_id from internal.gate3_probe_opportunities order by captured_at desc limit 1' 2>$null)
+          $answerId = if ($answerRows.Count -eq 1) { $answerRows[0].Trim() } else { '' }
+          if ($LASTEXITCODE -eq 0 -and $answerId -match '^[0-9a-f-]{36}$') {
+            $diagnosticFile = Join-Path $repo 'packages\db\scripts\diagnose-gate3-causal-answer.sql'
+            & docker cp $diagnosticFile "$($dbContainer):/tmp/gate3-causal-diagnostic.sql" *> $null
+            if ($LASTEXITCODE -eq 0) {
+              $details = & docker exec $dbContainer psql -U postgres -d postgres `
+                -A -t -F '|' -v "answer_id=$answerId" `
+                -f /tmp/gate3-causal-diagnostic.sql 2>$null
+              if ($LASTEXITCODE -eq 0 -and @($details).Count -eq 1) {
+                $fields = $details -split '\|'
+                if ($fields.Count -ge 20 -and $fields[0] -eq $answerId) {
+                  $fields[0] = 'fictional-answer'
+                  Write-Output "Causal per-answer SQL state (no source text): $($fields -join '|')"
+                }
+              }
+            }
+            try {
+              $snapshot = Invoke-RestMethod -Method Post `
+                -Uri "$($values['API_URL'])/rest/v1/rpc/read_gate3_probe_opportunity_snapshot" `
+                -Headers @{ apikey = $service; Authorization = "Bearer $service" } `
+                -ContentType 'application/json' -TimeoutSec 5 `
+                -Body '{"supplied_study_id":"90600000-0000-4000-8000-000000000001"}'
+              $item = @($snapshot.items | Where-Object { $_.answerId -eq $answerId }) |
+                Select-Object -First 1
+              if ($item) {
+                Write-Output ('Causal opportunity snapshot (count|outcome|current qualified|current turn|render outcome|comparable|clock equal|render after upload|session/turn/probe present): ' +
+                  "$($snapshot.recordedCount)|$($item.outcome)|$($item.currentQualified)|$($item.currentTurn)|$($item.renderOutcome)|$($item.browserMeasurementComparable)|" +
+                  "$($item.browserUploadReceiptMs -eq $item.browserUploadConfirmedMs)|" +
+                  "$($item.browserRenderedMs -ge $item.browserUploadReceiptMs)|" +
+                  "$([bool]$item.sessionId)/$([bool]$item.turnId)/$([bool]$item.probeId)")
+              }
+            } catch {
+              Write-Output "Causal snapshot diagnostic unavailable: $($_.Exception.GetType().Name)"
+            }
+          }
+          $stageLog = Join-Path $target 'causal-web.log'
+          if (Test-Path -LiteralPath $stageLog -PathType Leaf) {
+            $stages = @(Get-Content -LiteralPath $stageLog |
+              Where-Object { $_ -match '^fictional-probe-(rpc|provider|worker) [A-Za-z0-9_ -]+$' })
+            Write-Output "Causal local worker stages (no text): $($stages -join ';')"
           }
           $eventRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
             list-events --limit 20 --raw 2>$null
