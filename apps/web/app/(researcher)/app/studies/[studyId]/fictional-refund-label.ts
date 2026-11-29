@@ -1,10 +1,15 @@
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+export function currentFictionalReceipt(value: unknown, studyId: string): boolean {
+  return record(value) && value.studyId === studyId
+    && value.simulationProvenance === "fictional";
+}
+
 /** A current receipt can describe fictional settlement without implying a Stripe refund. */
 export function fictionalRefundLabel(value: unknown, studyId: string): string | null {
-  if (!record(value) || value.studyId !== studyId
-    || value.simulationProvenance !== "fictional" || !record(value.refund)) return null;
+  if (!currentFictionalReceipt(value, studyId) || !record(value)
+    || !record(value.refund)) return null;
   const refund = value.refund;
   if (refund.simulationProvenance !== "fictional" || refund.status !== "succeeded"
     || !Number.isSafeInteger(refund.purchasedSlots)

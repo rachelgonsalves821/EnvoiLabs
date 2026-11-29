@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { fictionalRefundLabel } from "../../app/(researcher)/app/studies/[studyId]/fictional-refund-label";
+import { currentFictionalReceipt, fictionalRefundLabel } from
+  "../../app/(researcher)/app/studies/[studyId]/fictional-refund-label";
 
 const studyId = "a9700000-0000-4000-8000-000000000001";
 const receipt = { studyId, simulationProvenance: "fictional",
@@ -27,4 +28,10 @@ it("withholds the label without a matching current fictional settled receipt", (
     { ...receipt, refund: { ...receipt.refund, amountCents: 12000 } },
     { ...receipt, refund: null },
   ]) expect(fictionalRefundLabel(value, studyId)).toBeNull();
+  expect(currentFictionalReceipt(receipt, studyId)).toBe(true);
+  expect(currentFictionalReceipt({ ...receipt, simulationProvenance: "unverified" }, studyId))
+    .toBe(false);
+  expect(currentFictionalReceipt({ ...receipt, studyId: "another-study" }, studyId))
+    .toBe(false);
+  expect(currentFictionalReceipt(null, studyId)).toBe(false);
 });

@@ -4,7 +4,7 @@ import { StudyTrackingResponseSchema } from "@envoi-labs/contracts";
 import { Chip } from "@envoi-labs/ui";
 import { useEffect, useState } from "react";
 import { stateLabels, trackingCopy as copy } from "./copy";
-import { fictionalRefundLabel } from "./fictional-refund-label";
+import { currentFictionalReceipt, fictionalRefundLabel } from "./fictional-refund-label";
 import { StudyTranscriptsPanel } from "./study-transcripts-panel";
 import styles from "./tracking.module.css";
 
@@ -16,6 +16,7 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
 }) {
   const [snapshot, setSnapshot] = useState<Tracking | null>(initial);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [currentPayment, setCurrentPayment] = useState(false);
   const [refundLabel, setRefundLabel] = useState<string | null>(null);
   const { studyId } = initial;
 
@@ -72,12 +73,18 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
         });
         const directives = response.headers.get("cache-control")?.toLowerCase().split(",")
           .map((item) => item.trim()) ?? [];
-        const label = response.ok && directives.includes("private")
+        const verified = response.ok && directives.includes("private")
           && directives.includes("no-store")
-          ? fictionalRefundLabel(await response.json(), studyId) : null;
-        if (!lifetime.signal.aborted) setRefundLabel(label);
+          ? await response.json() as unknown : null;
+        if (!lifetime.signal.aborted) {
+          setCurrentPayment(currentFictionalReceipt(verified, studyId));
+          setRefundLabel(fictionalRefundLabel(verified, studyId));
+        }
       } catch {
-        if (!lifetime.signal.aborted) setRefundLabel(null);
+        if (!lifetime.signal.aborted) {
+          setCurrentPayment(false);
+          setRefundLabel(null);
+        }
       } finally { reading = false; }
     }
     void refreshRefund();
@@ -97,11 +104,11 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
         <div className={styles.heading}>
           <h2 id="tracking-heading">{copy.title}</h2>
           <Chip tone={snapshot.state === "fielding" ? "tide" : "neutral"}>{stateLabels[snapshot.state]}</Chip>
-          {fictionalPayment && <p data-testid="gate5-simulated-payment-inline"
+          {fictionalPayment && currentPayment && <p data-testid="gate5-simulated-payment-inline"
             className={styles.simulatedMoney}>
             Fictional product test · Payment simulated. No card charged.
           </p>}
-          {fictionalPayment && refundLabel && <p data-testid="gate3-fictional-refund-inline"
+          {fictionalPayment && currentPayment && refundLabel && <p data-testid="gate3-fictional-refund-inline"
             className={styles.simulatedMoney} role="status">{refundLabel}</p>}
         </div>
         <p className={styles.progress} aria-live="polite">
