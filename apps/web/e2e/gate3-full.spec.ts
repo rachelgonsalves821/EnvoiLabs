@@ -246,6 +246,9 @@ test("saved qualified answer reaches registered fixture worker and browser shown
     "Requires a fresh fictional current-question seed and the registered local fixture worker.");
     test.skip(process.env.ENVOI_GATE3_CAUSAL_EXPECTED_PROBE !== "What stood out most?",
       "The current local fixture provider must produce the pinned probe text.");
+    test.skip(process.env.ENVOI_GATE3_CAUSAL_OUTCOME !== "probe"
+      || process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME !== "probe",
+    "The browser selector and local fixture provider must both select probe.");
     test.setTimeout(120_000);
     const origin = loopbackOrigin(baseURL);
     const respondent = await respondentPage(browser, origin,
@@ -311,6 +314,7 @@ test(`registered fixture ${terminalOutcome} advances without a shown probe`,
     test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
       || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
       || process.env.ENVOI_GATE3_CAUSAL_OUTCOME !== terminalOutcome
+      || process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME !== terminalOutcome
       || !process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL
       || !process.env.ENVOI_GATE3_CAUSAL_INVITE_ID
       || !process.env.ENVOI_GATE3_CAUSAL_NEXT_QUESTION,
