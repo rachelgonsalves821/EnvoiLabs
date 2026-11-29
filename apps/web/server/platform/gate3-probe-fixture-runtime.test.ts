@@ -107,7 +107,7 @@ describe("local-only probe fixture assembly", () => {
       .toHaveLength(1);
   });
 
-  it("registers a local terminal timer and persists a due timeout without a model", async () => {
+  it("registers a local timer and persists decision and render timeouts without a model", async () => {
     localFixture();
     const timer = gate3ProbeTerminalFunction(new Inngest({ id: "fictional-probe" }));
     expect(timer.opts.triggers).toEqual([{ cron: "* * * * *" }]);
@@ -120,16 +120,19 @@ describe("local-only probe fixture assembly", () => {
     const call = vi.fn(async (name: string) => ({ error: null, data:
       name === "list_gate3_probe_due" ? [{ answerId, authUserId }]
         : name === "record_gate3_probe_timeout" ? { status: "committed", value }
-          : name === "list_gate3_probe_render_due" ? [] : null }));
+          : name === "list_gate3_probe_render_due" ? [{ turnId, authUserId }]
+            : name === "record_gate3_probe_render_terminal"
+              ? { status: "resolved", turnId, outcome: "timeout" } : null }));
     const result = await runGate3ProbeFixtureTerminalSweep(call);
     expect(result).toMatchObject({ timeouts: { scanned: 1, timedOut: 1,
-      unavailable: 0 }, renders: { scanned: 0 } });
+      unavailable: 0 }, renders: { scanned: 1, timedOut: 1,
+      unavailable: 0 } });
     expect(call.mock.calls.map(([name]) => name)).toEqual([
       "list_gate3_probe_due", "record_gate3_probe_timeout",
-      "list_gate3_probe_render_due",
+      "list_gate3_probe_render_due", "record_gate3_probe_render_terminal",
     ]);
     vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "0");
     expect(await runGate3ProbeFixtureTerminalSweep(call)).toBe("disabled");
-    expect(call).toHaveBeenCalledTimes(3);
+    expect(call).toHaveBeenCalledTimes(4);
   });
 });
