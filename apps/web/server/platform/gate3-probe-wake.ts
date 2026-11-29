@@ -28,6 +28,14 @@ export function uploadReceiptWorkerEvents(answerId: string) {
   return [{ ...saved, id: `gate1-answer-clock-receipted:${answerId}` }, probe] as const;
 }
 
+export async function sendUploadReceiptWorkerEvents(answerId: string,
+  send: (events: NonNullable<ReturnType<typeof uploadReceiptWorkerEvents>>) =>
+    Promise<unknown>) {
+  const events = uploadReceiptWorkerEvents(answerId);
+  if (!events) throw new Error("fictional answer ID unavailable");
+  await send(events);
+}
+
 export async function scheduleUploadReceiptWake(answerId: string,
   send: (event: NonNullable<ReturnType<typeof uploadReceiptWakeEvent>>,
     signal: AbortSignal) => Promise<unknown>, budgetMs = 500) {

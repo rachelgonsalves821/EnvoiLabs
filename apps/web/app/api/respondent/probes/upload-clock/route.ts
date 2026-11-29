@@ -6,7 +6,7 @@ import { gate3ProbeFixtureConfig,
 } from "../../../../../server/platform/gate3-probe-fixture-runtime";
 import { gate1SavedAnswerFixtureConfig } from
   "../../../../../server/platform/gate1-saved-answer-fixture-runtime";
-import { uploadReceiptWorkerEvents } from
+import { sendUploadReceiptWorkerEvents } from
   "../../../../../server/platform/gate3-probe-wake";
 import { awaitGate3ProbeAfterReceipt, awaitGate3ProbeAfterSend,
 } from "../../../../../server/platform/gate3-probe-race-fixture";
@@ -18,9 +18,8 @@ const client = fixture && savedAnswerFixture
 const record = createRecordProbeUploadClockHandler(client
   ? async (event, signal) => {
     if (signal.aborted) throw new Error("fictional probe wake cancelled");
-    const events = uploadReceiptWorkerEvents(event.data.answerId);
-    if (!events) throw new Error("fictional answer ID unavailable");
-    await client.send([...events]);
+    await sendUploadReceiptWorkerEvents(event.data.answerId,
+      (events) => client.send([...events]));
     await awaitGate3ProbeAfterSend(event.data.answerId);
   } : undefined, fixture ? awaitGate3ProbeAfterReceipt : undefined);
 

@@ -13,6 +13,8 @@ vi.mock("../auth/supabase", () => ({
 }));
 
 import { createRecordProbeUploadClockHandler } from "./probe-prompt";
+import { sendUploadReceiptWorkerEvents } from
+  "../platform/gate3-probe-wake";
 import { armNextGate3ProbeHold, awaitGate3ProbeAfterSend,
   gate3ProbeHoldStatus, noteGate3ProbeWorkerOutcome,
   releaseGate3ProbeHold } from "../platform/gate3-probe-race-fixture";
@@ -30,6 +32,27 @@ const request = () => new Request("http://localhost/api/respondent/probes/upload
 afterEach(() => { vi.unstubAllEnvs(); fixture.rpc.mockReset(); });
 
 describe("clock receipt to fictional probe wake", () => {
+  it("sends both stable local worker identities after the durable receipt", async () => {
+    vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
+    fixture.rpc.mockResolvedValue({ data: "recorded", error: null });
+    const batch = vi.fn(async (_events: unknown) => {
+      expect(fixture.rpc).toHaveBeenCalledTimes(batch.mock.calls.length);
+      expect(fixture.rpc.mock.calls.at(-1)?.[0])
+        .toBe("record_gate3_probe_upload_clock");
+    });
+    const handler = createRecordProbeUploadClockHandler((event) =>
+      sendUploadReceiptWorkerEvents(event.data.answerId, batch));
+    expect((await handler(request())).status).toBe(200);
+    expect((await handler(request())).status).toBe(200);
+    expect(batch).toHaveBeenCalledTimes(2);
+    expect(batch.mock.calls[0]?.[0]).toEqual(batch.mock.calls[1]?.[0]);
+    expect(batch.mock.calls[0]?.[0]).toEqual([
+      { id: `gate1-answer-clock-receipted:${answerId}`,
+        name: "envoi/gate1.answer-saved", data: { answerId } },
+      { id: `gate3-probe-upload-receipted:${answerId}`,
+        name: "envoi/gate3.probe-upload-receipted", data: { answerId } },
+    ]);
+  });
   it("retries one saved clock and event ID after enqueue failure, then closes a late retry", async () => {
     vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
     fixture.rpc.mockResolvedValueOnce({ data: "recorded", error: null })
