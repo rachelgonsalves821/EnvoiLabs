@@ -1,0 +1,230 @@
+import { randomUUID } from "node:crypto";
+import { text } from "node:stream/consumers";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { deliveredEmail, localService, loopbackOrigin, totp } from "./support/disposable-auth";
+
+const studyId = "90600000-0000-4000-8000-000000000001";
+const organizationId = "90100000-0000-4000-8000-000000000001";
+const reportRespondentId = "90500000-0000-4000-8000-000000000001";
+const sessionId = "a97a0000-0000-4000-8000-000000000001";
+const inviteId = "a97a0000-0000-4000-8000-000000000002";
+const questionId = "a97a0000-0000-4000-8000-000000000003";
+const turnId = "a97a0000-0000-4000-8000-000000000004";
+const probeId = "a97a0000-0000-4000-8000-000000000005";
+const nextQuestion = { id: questionId, text: "What would you change next time?" };
+const probe = { turnId, probeId, text: "What made the wait matter?" };
+
+function session(probePending: boolean, currentProbe: typeof probe | null) {
+  return { sessionId, progress: { sessionId, currentQuestion: 2,
+    coreQuestionCount: 4, rewardCents: 400 }, nextQuestion, probePending,
+  currentProbe, expiresAt: new Date(Date.now() + 60_000).toISOString() };
+}
+
+async function respondentPage(browser: Browser, origin: string) {
+  const context = await browser.newContext({ baseURL: origin });
+  const page = await context.newPage();
+  const email = `gate3-full-respondent-${randomUUID()}@example.test`;
+  await page.goto("/r/signup");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("checkbox", { name: /18 or older/ }).check();
+  await page.getByRole("button", { name: "Email me a sign-in link" }).click();
+  const link = await deliveredEmail(page, email, origin, "/api/respondent/auth/callback");
+  await page.goto(link.href);
+  await expect(page).toHaveURL(origin + "/r/status");
+  return { context, page };
+}
+
+async function researcherPage(browser: Browser, origin: string) {
+  const service = localService();
+  const email = `gate3-full-researcher-${randomUUID()}@example.test`;
+  const created = await service.auth.admin.createUser({ email, email_confirm: true });
+  if (created.error || !created.data.user) throw new Error("Fictional researcher creation failed.");
+  const membership = await service.from("researchers").insert({
+    auth_user_id: created.data.user.id, organization_id: organizationId,
+    terms_version: "synthetic-test", terms_accepted_at: new Date().toISOString(),
+  });
+  expect(membership.error).toBeNull();
+  const context = await browser.newContext({ baseURL: origin, acceptDownloads: true });
+  const page = await context.newPage();
+  await page.goto("/app/sign-in");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send sign-in link" }).click();
+  const link = await deliveredEmail(page, email, origin, "/api/researcher/auth/callback");
+  await page.goto(link.href);
+  await expect(page).toHaveURL(/\/app\/mfa$/);
+  return { context, page, service };
+}
+
+async function completeMfa(page: Page) {
+  await page.getByRole("button", { name: "Show setup key" }).click();
+  const secret = (await page.locator("main code").textContent())?.trim();
+  if (!secret) throw new Error("Fictional authenticator key missing.");
+  await page.getByLabel("Authenticator code").fill(totp(secret, Date.now()));
+  await page.getByRole("button", { name: "Verify and continue" }).click();
+  await expect(page).toHaveURL(/\/app$/);
+}
+
+test.describe("Gate 3 fictional signed-in journey", () => {
+  test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
+    || process.env.ENVOI_GATE3_FULL_FIXTURE !== "1"
+    || process.env.ENVOI_GATE5_REPORT_FIXTURE !== "1",
+  "Requires a fresh disposable Auth/database and qualified fictional report seed.");
+  test.skip(({ browserName }) => browserName !== "chromium",
+    "The disposable signed-in fixture currently runs in Chromium.");
+  test.describe.configure({ retries: 0 });
+
+  test("probe shown, no-probe next, AAL2 report and revoked fresh CSV",
+    async ({ browser, baseURL }) => {
+      test.setTimeout(180_000);
+      const origin = loopbackOrigin(baseURL);
+      const respondent = await respondentPage(browser, origin);
+      try {
+        let reads = 0;
+        let answers = 0;
+        const shown: Array<Record<string, unknown>> = [];
+        await respondent.page.route("**/api/respondent/sessions/start", async (route) => {
+          reads++;
+          const state = answers === 0
+            ? session(reads === 1, reads === 1 ? null : probe)
+            : session(reads === 3, null);
+          await route.fulfill({ status: 200, json: state });
+        });
+        await respondent.page.route("**/api/respondent/probes/shown", async (route) => {
+          const posted = route.request().postDataJSON() as Record<string, unknown>;
+          shown.push(posted);
+          await route.fulfill({ status: 200, json: { status: "recorded" } });
+        });
+        await respondent.page.route("**/api/respondent/probes/answer", async (route) => {
+          const posted = route.request().postDataJSON() as { answerId: string };
+          answers++;
+          const now = new Date().toISOString();
+          await route.fulfill({ status: 200, json: { answer: {
+            id: posted.answerId, sessionId, guideQuestionId: questionId,
+            kind: "text", probeId, durationMs: null, sequence: 2,
+            createdAt: now, updatedAt: now,
+          } } });
+        });
+        await respondent.page.goto(`/r/interviews/${inviteId}`);
+        await expect(respondent.page.getByRole("heading", {
+          name: "Preparing this follow-up…" })).toBeVisible();
+        const probeHeading = respondent.page.getByRole("heading", { name: probe.text });
+        await expect(probeHeading).toBeVisible();
+        await expect(probeHeading).toBeFocused();
+        await expect.poll(() => shown.length).toBe(1);
+        expect(shown[0]).toMatchObject({ sessionId, turnId, probeId });
+        expect(shown[0]?.browserClockOriginId).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        expect(shown[0]?.browserRenderedAtMs).toEqual(expect.any(Number));
+        await expect(respondent.page.getByRole("button", { name: "Save answer" }))
+          .toBeEnabled();
+        await respondent.page.getByLabel("Type your answer").fill("A shorter wait mattered.");
+        await respondent.page.getByRole("button", { name: "Save answer" }).click();
+        await expect(respondent.page.getByRole("heading", {
+          name: nextQuestion.text })).toBeVisible();
+        await expect(probeHeading).toHaveCount(0);
+        expect(answers).toBe(1);
+        expect(reads).toBeGreaterThanOrEqual(4);
+        expect(shown).toHaveLength(1);
+      } finally { await respondent.context.close(); }
+
+      const researcher = await researcherPage(browser, origin);
+      try {
+        const reportPath = `/api/researcher/studies/${studyId}/report`;
+        const preMfa = await researcher.page.request.get(reportPath);
+        expect(preMfa.status()).toBe(403);
+        expect(preMfa.headers()["cache-control"]).toBe("private, no-store");
+        await completeMfa(researcher.page);
+        const current = await researcher.page.request.get(reportPath);
+        expect(current.status()).toBe(200);
+        expect(current.headers()["cache-control"]).toBe("private, no-store");
+        const report = await current.json();
+        expect(report.studyId).toBe(studyId);
+        expect(report.summary.version).toBe(2);
+        const quote = report.summary.themes[0].supportingQuotes[0];
+        expect(report.summary.themes[0]).toMatchObject({ count: 1, total: 10,
+          confidence: "low" });
+        expect(quote).toMatchObject({ studyId, exactText: "ordered soup",
+          startChar: 4, endChar: 16 });
+        expect(quote.sourceVersion).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        await researcher.page.goto(`/app/studies/${studyId}`);
+        const panel = researcher.page.getByRole("region", { name: "Research report" });
+        await expect(panel.locator("blockquote").filter({ hasText: "ordered soup" }))
+          .toBeVisible();
+        const action = panel.getByRole("button", {
+          name: "Download themes and quotes CSV" });
+        const download = researcher.page.waitForEvent("download");
+        await action.click();
+        const stream = await (await download).createReadStream();
+        expect(stream).not.toBeNull();
+        const csv = await text(stream!);
+        expect(csv).toContain("ordered soup");
+        expect(csv).toContain('"1","10","low","supporting","ordered soup"');
+        expect(csv).toContain(quote.transcriptId);
+        expect(csv).toContain(quote.sourceVersion);
+        expect(csv).not.toMatch(/private model|private fictional reason|raw audio/i);
+        const withdrawal = await researcher.service.from("consents").insert({
+          respondent_id: reportRespondentId, study_id: studyId,
+          purpose: "researcher_access", granted: false,
+          text_version: "fictional-gate3-full-withdrawal-v1",
+          created_at: new Date(Date.now() + 2000).toISOString(),
+        });
+        expect(withdrawal.error).toBeNull();
+        const denied = await researcher.page.request.get(reportPath);
+        expect(denied.status()).toBe(404);
+        expect(denied.headers()["cache-control"]).toBe("private, no-store");
+        expect(await denied.text()).not.toContain("ordered soup");
+        const staleDownload = researcher.page.waitForEvent("download", { timeout: 1500 })
+          .then(() => true, () => false);
+        await action.click();
+        await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
+        expect(await staleDownload).toBe(false);
+      } finally { await researcher.context.close(); }
+    });
+
+  test("an aborted old-turn read cannot show or acknowledge a stale probe",
+    async ({ browser, baseURL }) => {
+      test.setTimeout(90_000);
+      const respondent = await respondentPage(browser, loopbackOrigin(baseURL));
+      try {
+        let reads = 0;
+        let releaseOld: () => void = () => {};
+        let oldReadStarted: () => void = () => {};
+        let oldReadFinished: () => void = () => {};
+        const oldGate = new Promise<void>((resolve) => { releaseOld = resolve; });
+        const oldStarted = new Promise<void>((resolve) => { oldReadStarted = resolve; });
+        const oldFinished = new Promise<void>((resolve) => { oldReadFinished = resolve; });
+        let shownCalls = 0;
+        await respondent.page.route("**/api/respondent/sessions/start", async (route) => {
+          reads++;
+          if (reads === 2) {
+            oldReadStarted();
+            await oldGate;
+            try { await route.fulfill({ status: 200, json: session(false, probe) }); }
+            catch { /* The browser has aborted this obsolete read. */ }
+            oldReadFinished();
+            return;
+          }
+          await route.fulfill({ status: 200, json: session(reads === 1, null) });
+        });
+        await respondent.page.route("**/api/respondent/probes/shown", async (route) => {
+          shownCalls++;
+          await route.fulfill({ status: 409, json: { ok: false } });
+        });
+        await respondent.page.goto(`/r/interviews/${inviteId}`);
+        await expect(respondent.page.getByRole("heading", {
+          name: "Preparing this follow-up…" })).toBeVisible();
+        await oldStarted;
+        await respondent.page.evaluate(() =>
+          document.dispatchEvent(new Event("visibilitychange")));
+        await expect(respondent.page.getByRole("heading", {
+          name: nextQuestion.text })).toBeVisible();
+        releaseOld();
+        await oldFinished;
+        await expect(respondent.page.getByRole("heading", { name: probe.text }))
+          .toHaveCount(0);
+        expect(shownCalls).toBe(0);
+        expect(reads).toBeGreaterThanOrEqual(3);
+      } finally { await respondent.context.close(); }
+    });
+});
