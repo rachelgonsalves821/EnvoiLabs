@@ -236,8 +236,8 @@ test.describe("Gate 3 fictional signed-in journey", () => {
 });
 
 test("saved qualified answer reaches registered fixture worker and browser shown receipt",
-  async ({ browser, baseURL }) => {
-    test.skip(({ browserName }) => browserName !== "chromium",
+  async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium",
       "The disposable causal fixture currently runs in Chromium.");
     test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
       || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
@@ -323,8 +323,8 @@ test("saved qualified answer reaches registered fixture worker and browser shown
 
 for (const terminalOutcome of ["no_probe", "error", "timeout"] as const)
 test(`registered fixture ${terminalOutcome} advances without a shown probe`,
-  async ({ browser, baseURL }) => {
-    test.skip(({ browserName }) => browserName !== "chromium",
+  async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium",
       "The disposable causal fixture currently runs in Chromium.");
     test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
       || process.env.ENVOI_GATE3_CAUSAL_FIXTURE !== "1"
