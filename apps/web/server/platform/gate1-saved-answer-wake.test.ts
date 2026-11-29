@@ -1,8 +1,4 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("./gate3-probe-fixture-runtime", async (importOriginal) => ({
-  ...await importOriginal<typeof import("./gate3-probe-fixture-runtime")>(),
-  gate3ProbeFixtureConfig: () => ({ client: { isDev: true } }),
-}));
 import { gate1SavedAnswerEvent, scheduleGate1SavedAnswer } from
   "./gate1-saved-answer-wake";
 import { createGate1FixtureQualifiedWake,
@@ -15,6 +11,19 @@ import { fictionalProbeProvider, runGate3ProbeFixtureEvent } from
 const answerId = "a9720000-0000-4000-8000-000000000005";
 
 afterEach(() => vi.unstubAllEnvs());
+
+function localFixture() {
+  vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
+  vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "1");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("INNGEST_DEV", "1");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-only");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("INNGEST_BASE_URL", "");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("VERCEL_ENV", "");
+}
 
 describe("default-off saved-answer processing wake", () => {
   it("reuses one ID after a failed enqueue and never sends private answer text", async () => {
@@ -46,15 +55,7 @@ describe("default-off saved-answer processing wake", () => {
 
     // The delayed qualified wake can still reach Inngest after the HTTP
     // budget. Its consumer must re-read current authority before a provider.
-    vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
-    vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "1");
-    vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
-    vi.stubEnv("INNGEST_DEV", "1");
-    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-only");
-    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
-    vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
-    vi.stubEnv("NODE_ENV", "development");
-    vi.stubEnv("VERCEL_ENV", "");
+    localFixture();
     const provider = fictionalProbeProvider("probe");
     const generate = vi.spyOn(provider, "generate");
     const call = vi.fn().mockResolvedValue({ data: null, error: null });
@@ -80,13 +81,13 @@ describe("default-off saved-answer processing wake", () => {
   });
 
   it("does not construct a fictional processor with live transcriber keys", () => {
-    const base = { NODE_ENV: "development",
-      ENVOI_GATE1_REDACTION_EXECUTABLE: "C:/fictional/redactor",
-      OPENAI_API_KEY: "provider-secret" } as NodeJS.ProcessEnv;
-    expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
-    delete base.OPENAI_API_KEY;
-    base.GROQ_API_KEY = "provider-secret";
-    expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
+    localFixture();
+    vi.stubEnv("ENVOI_GATE1_REDACTION_EXECUTABLE", "C:/fictional/redactor");
+    vi.stubEnv("OPENAI_API_KEY", "provider-secret");
+    expect(gate1SavedAnswerFixtureConfig(process.env)).toBeNull();
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("GROQ_API_KEY", "provider-secret");
+    expect(gate1SavedAnswerFixtureConfig(process.env)).toBeNull();
   });
 
   it("uses Gate 1's reviewed post-commit wake with current ID-only authority", async () => {
