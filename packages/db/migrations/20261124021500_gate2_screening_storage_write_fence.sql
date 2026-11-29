@@ -1,6 +1,43 @@
 -- A signed Storage URL is not a consent receipt. Recheck the captured voice
 -- revision and reservation at the durable object insert, including after a
 -- withdrawal/regrant or after the application lease expires.
+-- Migration 210's shared consent-write trigger missed recording. Restore it
+-- in both OLD and NEW branches so a recording withdrawal serializes with the
+-- study/ respondent locks held by this final Storage write.
+create or replace function internal.gate2_lock_screening_consent_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+    study_ids uuid[] := array[]::uuid[];
+    respondent_ids uuid[] := array[]::uuid[];
+    locked_id uuid;
+begin
+    if tg_op in ('UPDATE', 'DELETE') then
+        if old.purpose in ('ai_screening', 'retention', 'recording',
+            'transcription_vendor', 'researcher_access') then
+            study_ids := array_append(study_ids, old.study_id);
+            respondent_ids := array_append(respondent_ids, old.respondent_id);
+        end if;
+    end if;
+    if tg_op in ('INSERT', 'UPDATE') then
+        if new.purpose in ('ai_screening', 'retention', 'recording',
+            'transcription_vendor', 'researcher_access') then
+            study_ids := array_append(study_ids, new.study_id);
+            respondent_ids := array_append(respondent_ids, new.respondent_id);
+        end if;
+    end if;
+    for locked_id in select distinct id from unnest(study_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.studies where id = locked_id for update;
+    end loop;
+    for locked_id in select distinct id from unnest(respondent_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.respondents where id = locked_id for update;
+    end loop;
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+end;
+$$;
+
 alter table internal.gate2_screening_audio_uploads
     add column voice_revision bigint;
 
@@ -151,6 +188,19 @@ create trigger gate2_screening_storage_write_fence
     before insert on storage.objects
     for each row execute function internal.gate2_screening_storage_write_fence();
 
+create function internal.gate2_reject_screening_storage_replace()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+    if old.bucket_id = 'gate2-screening-audio'
+        or new.bucket_id = 'gate2-screening-audio'
+    then raise insufficient_privilege; end if;
+    return new;
+end;
+$$;
+create trigger gate2_reject_screening_storage_replace
+    before update on storage.objects
+    for each row execute function internal.gate2_reject_screening_storage_replace();
+
 -- The provider's preliminary permission probe must never become a committed
 -- object even if a caller bypasses its normal rolled-back transaction.
 create function internal.gate2_reject_durable_screening_probe()
@@ -169,5 +219,6 @@ create constraint trigger gate2_reject_durable_screening_probe
 
 revoke all on function internal.gate2_capture_screening_voice_revision(),
     internal.gate2_screening_storage_write_fence(),
+    internal.gate2_reject_screening_storage_replace(),
     internal.gate2_reject_durable_screening_probe()
     from public, anon, authenticated, service_role;
