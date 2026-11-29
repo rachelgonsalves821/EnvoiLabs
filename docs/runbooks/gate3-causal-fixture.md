@@ -92,6 +92,13 @@ prints only the decision action, qualification latency, remaining server
 decision budget and currentness booleans; it never prints the qualified text.
 Capture it before the disposable stack is torn down. A turn count alone does
 not show whether a decision was written or is still readable.
+For a fresh local rerun, set `ENVOI_GATE3_PROBE_TRACE=1` only on the loopback
+app. Its fixture worker logs RPC names from a fixed allowlist, presence/error
+status, elapsed time, provider entry/return and terminal worker status. It
+never logs IDs, RPC arguments, source text, model input or error messages.
+Keep the app log until the result is diagnosed, then remove it with the
+disposable stack. An `unavailable` or `stale` worker needs the matching
+per-answer SQL receipt before assigning a cause.
 After a durable upload-clock receipt, the local route now sends two events in
 one queue request: `gate1-answer-clock-receipted:<answerId>` for a second
 current saved-answer attempt, then `gate3-probe-upload-receipted:<answerId>`.

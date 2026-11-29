@@ -3,7 +3,8 @@ import { Inngest } from "inngest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gate3ProbeTerminalFunction } from
   "../../inngest/platform/gate3-probe-terminal";
-import { fictionalProbeProvider, gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
+import { createFictionalProbeDiagnosticRpc, fictionalProbeProvider,
+  gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
   runGate3ProbeFixtureTerminalSweep } from "./gate3-probe-fixture-runtime";
 import { uploadReceiptEvent } from "./gate3-probe-wake";
 import { armNextGate3ProbeHold, gate3ProbeHoldStatus,
@@ -29,6 +30,26 @@ function localFixture() {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("local-only probe fixture assembly", () => {
+  it("reports only safe RPC stage and presence, never source or error text", async () => {
+    const reports: unknown[][] = [];
+    const call = createFictionalProbeDiagnosticRpc(async () => ({
+      data: { sourceText: "PRIVATE FICTIONAL SENTINEL" }, error: null,
+    }), (...items) => { reports.push(items); });
+    expect((await call("read_gate3_ready_probe_turn", {
+      supplied_answer_id: "PRIVATE ARG SENTINEL",
+    })).data).toEqual({ sourceText: "PRIVATE FICTIONAL SENTINEL" });
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.slice(0, 2)).toEqual([
+      "read_gate3_ready_probe_turn", "value",
+    ]);
+    expect(JSON.stringify(reports)).not.toContain("PRIVATE");
+    const unknown = createFictionalProbeDiagnosticRpc(async () => ({
+      data: null, error: new Error("PRIVATE ERROR SENTINEL"),
+    }), (...items) => { reports.push(items); });
+    await unknown("private_unknown_rpc", {});
+    expect(reports[1]?.slice(0, 2)).toEqual(["other_rpc", "error"]);
+    expect(JSON.stringify(reports)).not.toContain("PRIVATE");
+  });
   it("rejects preview, production and partial flag combinations", () => {
     localFixture();
     expect(gate3ProbeFixtureConfig(process.env)).not.toBeNull();

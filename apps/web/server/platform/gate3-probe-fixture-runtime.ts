@@ -12,6 +12,32 @@ import { dispatchGate3ProbeWake, qualifiedAnswerEvent, uploadReceiptEvent,
 
 export { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
 
+const diagnosticRpcNames = new Set([
+  "read_gate3_probe_ready_answer", "begin_gate3_probe_turn_with_clock",
+  "read_gate3_committed_probe", "read_gate3_ready_probe_turn",
+  "commit_gate3_probe_decision",
+]);
+
+/** Local queue diagnostics expose only stage and result presence, never RPC
+ * arguments, returned source, model input, IDs or error messages. */
+export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
+  report: (stage: string, result: "value" | "missing" | "error" | "threw",
+    elapsedMs: number) => void): ProbeRpc {
+  return async (name, args) => {
+    const started = Date.now();
+    const stage = diagnosticRpcNames.has(name) ? name : "other_rpc";
+    try {
+      const result = await call(name, args);
+      report(stage, result.error ? "error" : result.data == null ? "missing" : "value",
+        Date.now() - started);
+      return result;
+    } catch {
+      report(stage, "threw", Date.now() - started);
+      throw new Error("fictional probe RPC unavailable");
+    }
+  };
+}
+
 export function fictionalProbeProvider(mode: "probe" | "no_probe" | "error" | "timeout"):
 LLMProvider { return {
   async generate(_request, signal) {
@@ -38,26 +64,34 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
     return "unavailable" as const;
   }
   const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
+  const trace = process.env.ENVOI_GATE3_PROBE_TRACE === "1";
+  const observedRpc = trace ? createFictionalProbeDiagnosticRpc(rpc,
+    (stage, result, elapsedMs) => console.info(
+      `fictional-probe-rpc ${stage} ${result} ${elapsedMs}ms`)) : rpc;
   if (answerId) await awaitGate3ProbeBeforeDispatch(answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;
   const selected = provider ?? fictionalProbeProvider(mode ?? "probe");
   const heldProvider: LLMProvider = answerId ? { async generate(request, signal) {
+    if (trace) console.info("fictional-probe-provider start");
     const result = await selected.generate(request, signal);
+    if (trace) console.info("fictional-probe-provider returned");
     await awaitGate3ProbeAfterProvider(answerId);
     return result;
   } } : selected;
   try {
-    const outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: rpc,
+    const outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: observedRpc,
       buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
         promptVersion: "fictional-probe-replay-v1", system: source.questionText,
         messages: [{ role: "user", content: source.sourceText }] }),
       runSaved: createSavedProbeDispatchRunner(heldProvider),
     });
     if (answerId) noteGate3ProbeWorkerOutcome(answerId, outcome);
+    if (trace) console.info(`fictional-probe-worker ${outcome}`);
     return outcome;
   } catch (error) {
     if (answerId) noteGate3ProbeWorkerOutcome(answerId, "error");
+    if (trace) console.info("fictional-probe-worker threw");
     throw error;
   }
 }
