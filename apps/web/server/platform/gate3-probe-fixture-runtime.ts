@@ -22,14 +22,38 @@ const diagnosticRpcNames = new Set([
  * arguments, returned source, model input, IDs or error messages. */
 export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
   report: (stage: string, result: "value" | "missing" | "error" | "threw",
-    elapsedMs: number) => void): ProbeRpc {
+    elapsedMs: number, timing?: { deadlineStartMs: number | null;
+      deadlineEndMs: number | null; commitStatus?: "committed" | "stale" | "other" }) => void): ProbeRpc {
+  let deadlineAtMs: number | null = null;
+  const remaining = () => deadlineAtMs === null ? null :
+    Math.max(-10_000, Math.min(10_000, Math.trunc(deadlineAtMs - Date.now())));
   return async (name, args) => {
     const started = Date.now();
     const stage = diagnosticRpcNames.has(name) ? name : "other_rpc";
+    const deadlineStartMs = name === "commit_gate3_probe_decision"
+      ? remaining() : null;
     try {
       const result = await call(name, args);
+      if (name === "read_gate3_ready_probe_turn" && result.data &&
+        typeof result.data === "object" && !Array.isArray(result.data)) {
+        const value = result.data as Record<string, unknown>;
+        deadlineAtMs = typeof value.decisionDeadlineAtMs === "number" &&
+          Number.isFinite(value.decisionDeadlineAtMs)
+          ? value.decisionDeadlineAtMs : null;
+      }
+      const commitStatus = name === "commit_gate3_probe_decision"
+        && result.data && typeof result.data === "object" &&
+        !Array.isArray(result.data)
+        ? (result.data as Record<string, unknown>).status : null;
       report(stage, result.error ? "error" : result.data == null ? "missing" : "value",
-        Date.now() - started);
+        Date.now() - started,
+        name === "commit_gate3_probe_decision" ? {
+          deadlineStartMs, deadlineEndMs: remaining(),
+          commitStatus: commitStatus === "committed" || commitStatus === "stale"
+            ? commitStatus : "other",
+        } : name === "read_gate3_ready_probe_turn" ? {
+          deadlineStartMs: remaining(), deadlineEndMs: remaining(),
+        } : undefined);
       return result;
     } catch {
       report(stage, "threw", Date.now() - started);
@@ -66,8 +90,11 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
   const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
   const trace = process.env.ENVOI_GATE3_PROBE_TRACE === "1";
   const observedRpc = trace ? createFictionalProbeDiagnosticRpc(rpc,
-    (stage, result, elapsedMs) => console.info(
-      `fictional-probe-rpc ${stage} ${result} ${elapsedMs}ms`)) : rpc;
+    (stage, result, elapsedMs, timing) => console.info(
+      `fictional-probe-rpc ${stage} ${result} ${elapsedMs}ms` +
+      (timing ? ` deadline_start_ms=${timing.deadlineStartMs}` +
+        ` deadline_end_ms=${timing.deadlineEndMs}` +
+        (timing.commitStatus ? ` commit_status=${timing.commitStatus}` : "") : ""))) : rpc;
   if (answerId) await awaitGate3ProbeBeforeDispatch(answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;

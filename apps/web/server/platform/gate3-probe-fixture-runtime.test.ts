@@ -50,6 +50,34 @@ describe("local-only probe fixture assembly", () => {
     expect(reports[1]?.slice(0, 2)).toEqual(["other_rpc", "error"]);
     expect(JSON.stringify(reports)).not.toContain("PRIVATE");
   });
+  it("bounds deadline headroom and allowlists the commit result without private data", async () => {
+    const reports: unknown[][] = [];
+    const deadline = Date.now() + 900;
+    const rpc = createFictionalProbeDiagnosticRpc(async (name) => ({
+      data: name === "read_gate3_ready_probe_turn"
+        ? { decisionDeadlineAtMs: deadline,
+          sourceText: "PRIVATE READY SENTINEL" }
+        : { status: "stale", reason: "PRIVATE COMMIT SENTINEL" },
+      error: null,
+    }), (...items) => { reports.push(items); });
+    await rpc("read_gate3_ready_probe_turn", {});
+    await rpc("commit_gate3_probe_decision", {});
+    expect(reports[1]?.[3]).toMatchObject({
+      commitStatus: "stale",
+      deadlineStartMs: expect.any(Number),
+      deadlineEndMs: expect.any(Number),
+    });
+    expect(JSON.stringify(reports)).not.toContain("PRIVATE");
+
+    const malicious: unknown[][] = [];
+    const unexpected = createFictionalProbeDiagnosticRpc(async () => ({
+      data: { status: "PRIVATE STATUS SENTINEL" }, error: null,
+    }), (...items) => { malicious.push(items); });
+    await unexpected("commit_gate3_probe_decision", {});
+    expect(malicious[0]?.[3]).toMatchObject({ commitStatus: "other",
+      deadlineStartMs: null, deadlineEndMs: null });
+    expect(JSON.stringify(malicious)).not.toContain("PRIVATE");
+  });
   it("rejects preview, production and partial flag combinations", () => {
     localFixture();
     expect(gate3ProbeFixtureConfig(process.env)).not.toBeNull();
