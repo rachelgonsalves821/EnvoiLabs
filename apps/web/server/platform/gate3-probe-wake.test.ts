@@ -4,7 +4,8 @@ import { gate3ProbeWakeFunction, runGate3ProbeWakeUntilQualified,
   runGate3ProbeWakeWithRetry,
 } from "../../inngest/platform/gate3-probe-wake";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent,
-  scheduleUploadReceiptWake, uploadReceiptEvent, uploadReceiptWakeEvent } from "./gate3-probe-wake";
+  scheduleUploadReceiptWake, uploadReceiptEvent, uploadReceiptWakeEvent,
+  uploadReceiptWorkerEvents } from "./gate3-probe-wake";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
 const candidate = { answerId,
@@ -54,6 +55,14 @@ describe("default-off targeted probe wake", () => {
       id: `gate3-probe-upload-receipted:${answerId}`,
       name: uploadReceiptEvent, data: { answerId } });
     expect(uploadReceiptWakeEvent("bad")).toBeNull();
+    expect(uploadReceiptWorkerEvents(answerId)).toEqual([
+      { id: `gate1-answer-clock-receipted:${answerId}`,
+        name: "envoi/gate1.answer-saved", data: { answerId } },
+      uploadReceiptWakeEvent(answerId),
+    ]);
+    expect(uploadReceiptWorkerEvents("bad")).toBeNull();
+    expect(uploadReceiptWorkerEvents(answerId)?.[0].id)
+      .not.toBe(`gate1-answer-saved:${answerId}`);
     expect(`gate1-answer-qualified:${answerId}`)
       .not.toBe(uploadReceiptWakeEvent(answerId)?.id);
     const send = vi.fn().mockResolvedValue(undefined);

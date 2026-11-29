@@ -1,6 +1,7 @@
 import { createProbeDecisionPort, dispatchReadyProbeAnswer,
   type ProbeReadyCandidate, type ProbeRpc, type ReadyProbeTurn,
 } from "@envoi-labs/services/probe-turn";
+import { gate1SavedAnswerEvent } from "./gate1-saved-answer-wake";
 
 export const qualifiedAnswerEvent = "envoi/gate1.answer-qualified";
 export const uploadReceiptEvent = "envoi/gate3.probe-upload-receipted";
@@ -15,6 +16,16 @@ export function uploadReceiptWakeEvent(answerId: string) {
   if (!uuid.test(answerId)) return null;
   return { id: `gate3-probe-upload-receipted:${answerId}`,
     name: uploadReceiptEvent, data: { answerId } } as const;
+}
+
+/** The first saved-answer event may have run before the clock created an
+ * opportunity. A distinct, stable ID retries that same current answer only
+ * after the receipt is durable; the Gate 1 claim remains authoritative. */
+export function uploadReceiptWorkerEvents(answerId: string) {
+  const saved = gate1SavedAnswerEvent(answerId);
+  const probe = uploadReceiptWakeEvent(answerId);
+  if (!saved || !probe) return null;
+  return [{ ...saved, id: `gate1-answer-clock-receipted:${answerId}` }, probe] as const;
 }
 
 export async function scheduleUploadReceiptWake(answerId: string,

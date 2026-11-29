@@ -84,6 +84,15 @@ before teardown. Its output contains only job, qualification, clock, consent,
 opportunity and decision state; it does not print answer or transcript text.
 Preserve the app and queue function-run status alongside it so a missing
 qualified job can be separated from a missing registered-worker dispatch.
+
+After a durable upload-clock receipt, the local route now sends two events in
+one queue request: `gate1-answer-clock-receipted:<answerId>` for a second
+current saved-answer attempt, then `gate3-probe-upload-receipted:<answerId>`.
+This covers the order in which the first saved-answer worker ran before the
+clock created an opportunity. Both IDs stay stable on retry. The Gate 1
+deadline, current consent and job claim still decide whether either attempt
+may process. Verify both event receipts and the qualified job in the Dev
+Server before attributing a missing turn to probe dispatch.
 The runner must fail before seeding if the binary or hash check fails; it must
 not fetch a new executable implicitly during the rehearsal.
 Do not start an external model provider.
