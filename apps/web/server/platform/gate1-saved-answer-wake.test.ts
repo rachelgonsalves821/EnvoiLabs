@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+vi.mock("./gate3-probe-fixture-runtime", () => ({
+  gate3ProbeFixtureConfig: () => ({ client: { isDev: true } }),
+}));
 import { gate1SavedAnswerEvent, scheduleGate1SavedAnswer } from
   "./gate1-saved-answer-wake";
-import { processGate1SavedAnswerFixture } from
+import { gate1SavedAnswerFixtureConfig, processGate1SavedAnswerFixture } from
   "./gate1-saved-answer-fixture-runtime";
 import { runGate1SavedAnswerEvent } from
   "../../inngest/platform/gate1-saved-answer";
@@ -22,32 +25,22 @@ describe("default-off saved-answer processing wake", () => {
     expect(gate1SavedAnswerEvent("wrong")).toBeNull();
   });
 
-  it("replays a completed job through current authority without processing twice", async () => {
+  it("never sends a qualified event from a duplicate completion", async () => {
     const runJob = vi.fn().mockResolvedValueOnce("published")
       .mockResolvedValueOnce("alreadyCompleted");
-    const checkCurrent = vi.fn().mockResolvedValueOnce(true)
-      .mockResolvedValueOnce(false);
-    const sendQualified = vi.fn().mockResolvedValue(undefined);
-    const ports = { runJob, checkCurrent, sendQualified };
-    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("sent");
-    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("ineligible");
-    expect(sendQualified).toHaveBeenCalledTimes(1);
-    expect(sendQualified).toHaveBeenCalledWith({
-      id: `gate1-answer-qualified:${answerId}`,
-      name: "envoi/gate1.answer-qualified", data: { answerId },
-    });
+    const ports = { runJob };
+    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("published");
+    expect(await processGate1SavedAnswerFixture(answerId, ports)).toBe("alreadyCompleted");
+    expect(runJob).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps stale/private source and a failed qualified send out of the probe", async () => {
-    const sendQualified = vi.fn().mockRejectedValue(new Error("fictional send outage"));
-    const checkCurrent = vi.fn().mockResolvedValue(true);
+  it("keeps stale and private source terminal", async () => {
     expect(await processGate1SavedAnswerFixture(answerId, {
-      runJob: async () => "stale", checkCurrent, sendQualified,
-    })).toBe("ineligible");
-    expect(checkCurrent).not.toHaveBeenCalled();
-    await expect(processGate1SavedAnswerFixture(answerId, {
-      runJob: async () => "alreadyCompleted", checkCurrent, sendQualified,
-    })).rejects.toThrow("fictional send outage");
+      runJob: async () => "stale",
+    })).toBe("stale");
+    expect(await processGate1SavedAnswerFixture(answerId, {
+      runJob: async () => "private",
+    })).toBe("private");
   });
 
   it("rejects malformed events and retries an unavailable targeted job", async () => {
@@ -59,5 +52,14 @@ describe("default-off saved-answer processing wake", () => {
     expect(run).not.toHaveBeenCalled();
     await expect(runGate1SavedAnswerEvent({ name: "envoi/gate1.answer-saved",
       data: { answerId } }, run)).rejects.toThrow("fictional answer processing unavailable");
+  });
+
+  it("does not construct a fictional processor with live transcriber keys", () => {
+    const base = { ENVOI_GATE1_REDACTION_EXECUTABLE: "C:/fictional/redactor",
+      OPENAI_API_KEY: "provider-secret" } as NodeJS.ProcessEnv;
+    expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
+    delete base.OPENAI_API_KEY;
+    base.GROQ_API_KEY = "provider-secret";
+    expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
   });
 });
