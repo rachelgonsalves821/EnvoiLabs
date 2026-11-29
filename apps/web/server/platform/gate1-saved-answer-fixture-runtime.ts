@@ -42,9 +42,7 @@ export async function runGate1SavedAnswerFixture(answerId: string) {
   const redactor = fixture.redactor;
   try {
     return await processGate1SavedAnswerFixture(answerId, {
-      runJob: (id) => (runConfiguredGate1AnswerJob as unknown as (
-        env: NodeJS.ProcessEnv, id: string, redactor: typeof redactor,
-      ) => Promise<string>)(process.env, id, redactor),
+      runJob: (id) => runConfiguredGate1AnswerJob(process.env, id, redactor),
     });
   } catch { return "unavailable" as const; }
 }
