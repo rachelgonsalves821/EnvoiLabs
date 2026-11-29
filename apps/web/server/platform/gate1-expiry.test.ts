@@ -15,7 +15,8 @@ const local: NodeJS.ProcessEnv = {
 describe("scheduled Gate 1 expiry configuration", () => {
   it("requires explicit opt-in and a signing key in the intended Vercel environments", () => {
     expect(gate1InngestConfig(hosted)).toEqual({
-      client: { isDev: false, signingKey: "fixture-signing" }, expiryEnabled: true, privateAnswersEnabled: false,
+      client: { isDev: false, signingKey: "fixture-signing" }, expiryEnabled: true,
+      privateAnswersEnabled: false, confirmedAudioRetentionEnabled: false,
     });
     expect(gate1InngestConfig({ ...hosted, VERCEL_ENV: "production" })?.client.isDev).toBe(false);
     expect(gate1InngestConfig({ ...hosted, ENVOI_GATE1_EXPIRY_ENABLED: "0" })).toBeNull();
@@ -26,10 +27,28 @@ describe("scheduled Gate 1 expiry configuration", () => {
   });
 
   it("permits unsigned Dev Server registration only against a loopback database", () => {
-    expect(gate1InngestConfig(local)).toEqual({ client: { isDev: true }, expiryEnabled: true, privateAnswersEnabled: false });
+    expect(gate1InngestConfig(local)).toEqual({ client: { isDev: true }, expiryEnabled: true,
+      privateAnswersEnabled: false, confirmedAudioRetentionEnabled: false });
     expect(gate1InngestConfig({ ...local, NODE_ENV: "production" })).toBeNull();
     expect(gate1InngestConfig({ ...local, SUPABASE_URL: "https://hosted.example.test" })).toBeNull();
     expect(gate1InngestConfig({ ...local, SUPABASE_URL: "http://127.0.0.1:54321/path" })).toBeNull();
+  });
+
+  it("registers retention alone only for the matched preview or local loopback", () => {
+    const retention = { ...hosted, ENVOI_GATE1_EXPIRY_ENABLED: "0",
+      ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED: "1",
+      ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_PREVIEW_PROJECT_REF: "abcdefghijklmnopqrst",
+      SUPABASE_URL: "https://abcdefghijklmnopqrst.supabase.co" };
+    expect(gate1InngestConfig(retention)).toMatchObject({ expiryEnabled: false,
+      privateAnswersEnabled: false, confirmedAudioRetentionEnabled: true });
+    expect(gate1InngestConfig({ ...retention,
+      SUPABASE_URL: "https://tsrqponmlkjihgfedcba.supabase.co" })).toBeNull();
+    expect(gate1InngestConfig({ ...retention, VERCEL_ENV: "production" })).toBeNull();
+    expect(gate1InngestConfig({ ...retention, INNGEST_SIGNING_KEY: undefined })).toBeNull();
+    expect(gate1InngestConfig({ ...local, ENVOI_GATE1_EXPIRY_ENABLED: "0",
+      ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED: "1" }))
+      .toMatchObject({ client: { isDev: true }, expiryEnabled: false,
+        privateAnswersEnabled: false, confirmedAudioRetentionEnabled: true });
   });
 });
 

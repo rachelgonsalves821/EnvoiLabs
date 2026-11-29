@@ -2,8 +2,13 @@ import { Inngest } from "inngest";
 import { serve } from "inngest/next";
 import { gate1ExpiryFunction } from "../../../inngest/platform/gate1-expiry";
 import { gate1PrivateAnswersFunction } from "../../../inngest/platform/gate1-private-answers";
+import { gate1ConfirmedAudioRetentionFunction } from "../../../inngest/platform/gate1-confirmed-audio-retention";
 import { gate3ProbeWakeFunction } from "../../../inngest/platform/gate3-probe-wake";
+import { trustedClient } from "../../../server/auth/supabase";
 import { gate1InngestConfig } from "../../../server/platform/gate1-inngest-config";
+import { createGate1ConfirmedAudioCleanupDb } from "../../../server/platform/gate1-confirmed-audio-cleanup-db";
+import { createGate1ConfirmedAudioStoragePorts } from "../../../server/platform/gate1-confirmed-audio-cleanup";
+import { audioBucket } from "../../../server/respondent/private-audio";
 import { gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
 } from "../../../server/platform/gate3-probe-fixture-runtime";
 
@@ -20,11 +25,19 @@ function handlers() {
   }
   const client = new Inngest({ id: "envoi-labs",
     ...(gate1?.client ?? probeFixture!.client) });
+  const retention = gate1?.confirmedAudioRetentionEnabled
+    ? gate1ConfirmedAudioRetentionFunction(client, process.env, () => {
+      const database = trustedClient();
+      if (!database) throw new Error("Confirmed audio cleanup database unavailable.");
+      return { ...createGate1ConfirmedAudioCleanupDb(database),
+        ...createGate1ConfirmedAudioStoragePorts(database.storage.from(audioBucket)) };
+    }) : null;
   const functions = [
     ...(gate1?.expiryEnabled ? [gate1ExpiryFunction(client)] : []),
     ...(gate1?.privateAnswersEnabled ? [gate1PrivateAnswersFunction(client)] : []),
     ...(probeFixture ? [gate3ProbeWakeFunction(client,
       runGate3ProbeFixtureEvent)] : []),
+    ...(retention ? [retention] : []),
   ];
   return serve({ client, functions });
 }
