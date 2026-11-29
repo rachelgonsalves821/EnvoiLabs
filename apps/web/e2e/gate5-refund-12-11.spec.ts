@@ -173,9 +173,11 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
       if (!secret) throw new Error("Disposable MFA setup key is missing.");
       await page.getByLabel("Authenticator code").fill(totp(secret, Date.now()));
       await page.getByRole("button", { name: "Verify and continue" }).click();
+      await expect(page.getByRole("heading", { name: "New study" })).toBeVisible();
       await page.goto(`/app/studies/${studyId}`);
       await expect(page.getByRole("region", { name: "Study tracking" }))
         .toContainText("11 of 12 completed interviews");
+      await expect(page.getByText("Payment simulated")).toBeVisible();
       const response = await page.request.get(`/api/researcher/studies/${studyId}/receipt`);
       expect(response.status()).toBe(200);
       expect(response.headers()["cache-control"]).toContain("no-store");
