@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { text } from "node:stream/consumers";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { deliveredEmail, localService, loopbackOrigin, totp } from "./support/disposable-auth";
+import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
+  "./support/disposable-auth";
 
 const studyId = "90600000-0000-4000-8000-000000000001";
 const organizationId = "90100000-0000-4000-8000-000000000001";
@@ -37,7 +38,8 @@ async function respondentPage(browser: Browser, origin: string,
 async function researcherPage(browser: Browser, origin: string) {
   const service = localService();
   const email = `gate3-full-researcher-${randomUUID()}@example.test`;
-  const created = await service.auth.admin.createUser({ email, email_confirm: true });
+  const created = await service.auth.admin.createUser({ email,
+    email_confirm: !useDefaultTemplate });
   if (created.error || !created.data.user) throw new Error("Fictional researcher creation failed.");
   const membership = await service.from("researchers").insert({
     auth_user_id: created.data.user.id, organization_id: organizationId,
