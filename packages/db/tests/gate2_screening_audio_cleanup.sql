@@ -32,6 +32,12 @@ values ('a9e10000-0000-4000-8000-000000000003',
     '90600000-0000-4000-8000-000000000001',
     '90500000-0000-4000-8000-000000000001', 'screening', 200,
     now() + interval '1 day');
+update public.studies set state = 'fielding'
+where id = '90600000-0000-4000-8000-000000000001';
+insert into public.consents (respondent_id, study_id, purpose, granted, text_version)
+select '90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', purpose, true, 'cleanup-fixture'
+from unnest(array['retention', 'recording', 'transcription_vendor']) as purpose;
 insert into storage.buckets (id, name, public)
 values ('gate2-screening-other-test', 'gate2-screening-other-test', false);
 insert into internal.gate2_screening_audio_uploads
@@ -42,20 +48,28 @@ select format('a9e10000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
     '90600000-0000-4000-8000-000000000001',
     '90500000-0000-4000-8000-000000000001',
     'a9e10000-0000-4000-8000-000000000002', 1, 1024, 'audio/webm',
-    now() + case when n = 1 then interval '1 hour' else interval '-1 minute' end,
-    case when n = 4 then 5000 end, case when n = 4 then repeat('a', 64) end,
-    case when n = 4 then now() - interval '2 minutes' end
+    now() + interval '1 hour', null::integer, null::text, null::timestamptz
 from generate_series(1, 5) as fixture(n);
--- Emulate objects left by the earlier signed-URL path. New writes are fenced;
--- the cleanup reader must still find old expired, unconfirmed objects.
-alter table storage.objects disable trigger gate2_screening_storage_write_fence;
-insert into storage.objects (bucket_id, name)
+create temp table cleanup_objects as
 select case when right(id::text, 1) = '5' then 'gate2-screening-other-test'
-    else 'gate2-screening-audio' end,
-    'screening/' || invite_id || '/' || id
+    else 'gate2-screening-audio' end as bucket_id,
+    'screening/' || invite_id || '/' || id as name,
+    jsonb_build_object('size', 1024, 'mimetype', 'audio/webm') as metadata
 from internal.gate2_screening_audio_uploads
 where id <> 'a9e10000-0000-4000-8000-000000000003';
-alter table storage.objects enable trigger gate2_screening_storage_write_fence;
+grant select on cleanup_objects to service_role;
+set local role service_role;
+insert into storage.objects (bucket_id, name, metadata)
+select bucket_id, name, metadata from cleanup_objects;
+reset role;
+-- The objects were admitted while current; only then does one lease expire
+-- and a separate object become confirmed.
+update internal.gate2_screening_audio_uploads
+set expires_at = now() - interval '1 minute'
+where id = 'a9e10000-0000-4000-8000-000000000002';
+update internal.gate2_screening_audio_uploads
+set confirmed_at = now(), duration_ms = 5000, sha256 = repeat('a', 64)
+where id = 'a9e10000-0000-4000-8000-000000000004';
 
 set local role service_role;
 select results_eq($$select storage_path from public.list_gate2_expired_screening_audio(50)$$,
