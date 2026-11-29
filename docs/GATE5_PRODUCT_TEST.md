@@ -58,6 +58,20 @@ Preview money display is fail-closed at the page and HTTP route layers: when the
 | Separate private Storage bucket and fictional recipient check | Unrun |
 | Reviewer and observed time | Unrun |
 
+### Protected-preview TEST Visa order gate — disabled
+
+This is the single-order review checklist, not authorization to invoke the provider. All rows remain **unrun** until the preview owner attaches non-secret receipts. An injected fictional order or a `TEST_` string alone is insufficient. Keep `ENVOI_GATE5_VISA_TEST_ENABLED` and `ENVOI_GATE5_VISA_TEST_OPERATOR_ENABLED` off.
+
+| Required receipt before one operator call | Status |
+| --- | --- |
+| Exact protected deployment SHA, owner, review time, access controls and rollback deployment; actual preview Supabase project ref/host and private Storage bucket compared with actual production, with a different project and only invented users/media | Unrun |
+| Separate preview Auth sender and controlled test inbox; frozen fictional respondent, verified test recipient and no participant address/contact | Unrun |
+| Actual Tremendous TEST account key scope, account-available prepaid Visa product/SKU, USD and recipient-country support, allowed denomination and funding/balance state; record only catalog IDs and non-secret checks | Unrun |
+| One reviewed approved-answer batch or immutable referral vesting ID pinned in route and caller settings, frozen recipient/SKU/amount, annual cap, minimum threshold and Gate 2 `test_provider` issuer authority; no fictional-origin marker on this path | Unrun |
+| Operator reviews exact origin, intent, flags and bearer handling, then records a single `--execute` attempt. On 503/unconfirmed, preserve pending and reconcile only the same payout key; no new intent or second create | Unrun |
+| Record provider order ID, external payout key, matched recipient/product/denomination, observed order and reward-delivery statuses, one-create count and private/no-store route response. Do not call it delivered from a create acknowledgement | Unrun |
+| Turn both invocation flags off, retain non-secret receipt and named rollback owner, and verify Earnings/report copy remains explicitly TEST or mocked as appropriate | Unrun |
+
 For each row below, record **pass**, **fail**, or **unrun**, the exact browser/API receipt and source revision. `Unrun` never counts as pass. The overall walkthrough passes only if every required fictional step passes. A payout or payment can be labelled simulated where specified; the label must be visible to Rachel.
 
 | Step | Fictional action | Required observation |
