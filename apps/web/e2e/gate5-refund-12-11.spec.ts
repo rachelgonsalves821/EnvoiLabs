@@ -104,6 +104,10 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
       expect(result.error).toBeNull();
       expect(result.data).toMatchObject({ decision: "approve", sessionId });
     }
+    // Fielding has ended, so the reviewed removal cannot open a replacement wave.
+    expect((await db.from("studies").update({
+      deadline_at: new Date(Date.now() - 1_000).toISOString(),
+    }).eq("id", studyId)).error).toBeNull();
     const removal = await db.rpc("decide_gate2_marketplace_quality", {
       supplied_study_id: studyId, supplied_quote_id: quoteId,
       supplied_session_id: removed, supplied_actor_auth_id: authUserId,
