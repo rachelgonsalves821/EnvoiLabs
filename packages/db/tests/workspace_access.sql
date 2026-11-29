@@ -45,6 +45,11 @@ from (values
     ('public.gate2_screening_rules'), ('public.gate2_screening_events'),
     ('pii.gate2_screener_answers'),
     ('pii.gate2_screening_transcription_receipts'),
+    ('pii.gate3_evidence_proposals'),
+    ('pii.gate3_evidence_decisions'),
+    ('pii.gate3_report_publications'),
+    ('pii.gate3_reviewed_support_manifests'),
+    ('pii.gate3_public_text_qualifications'),
     ('pii.gate3_private_analysis_proposals')
 ) as service_only(relation);
 grant select on access_matrix to authenticated, anon;
@@ -295,3 +300,4 @@ select is_empty(
 reset role;
 select * from finish();
 rollback;
+

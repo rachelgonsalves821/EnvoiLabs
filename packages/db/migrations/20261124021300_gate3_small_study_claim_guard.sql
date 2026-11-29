@@ -10,7 +10,7 @@ declare theme jsonb;
     claim text;
     small_study boolean := false;
     numeric_percent constant text :=
-        '(^|[^[:alnum:]_])[0-9]+([.,][0-9]+)?[[:space:]]*(%|percent(age)?|per[[:space:]]+cent)';
+        '(^|[^[:alnum:]_])[0-9]+([.,][0-9]+)?[[:space:]]*(%|percent(age)?|per[[:space:]]+cent|pct[.]?)';
 begin
     if jsonb_typeof(supplied_summary) <> 'object'
         or jsonb_typeof(supplied_summary -> 'themes') <> 'array'

@@ -439,6 +439,11 @@ select is(internal.gate3_small_study_claims_safe(
         '"70 percent ordered soup"'::jsonb) from expected_report_summary),
     '{"a9700000-0000-4000-8000-000000000007":"70 percent ordered soup"}'::jsonb),
     false, 'ten-person theme percentage is unsafe before publication');
+select is(internal.gate3_small_study_claims_safe(
+    (select jsonb_set(payload, '{executiveAnswer}',
+        '"70 pct. ordered soup"'::jsonb) from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb),
+    false, 'abbreviated numeric percentage is unsafe before publication');
 select ok(internal.gate3_small_study_claims_safe(
     (select jsonb_set(payload, '{executiveAnswer}',
         '"One of ten ordered soup for $2"'::jsonb) from expected_report_summary),
