@@ -15,11 +15,18 @@ the disposable database. The one-shot script uses seeded respondent 60,
 creates four core questions and an accepted current offer, and inserts the
 matching synthetic redaction policy. It aborts if the study already has guide
 questions or the offer exists.
-The same one-shot script links only seeded respondent 60 to a fictional email
-Auth identity. The base seed has an `auth.users` row but no `auth.identities`
-row for it, which makes GoTrue's local magic-link sign-in fail with a duplicate
-email. Reset the whole disposable database after the run; this fixture does
-not provision a hosted account or change the normal Auth seed.
+The base seed's `auth.users` row for respondent 60 is not a usable GoTrue email
+account. Directly adding an identity row did not fix local sign-in. After the
+one-shot SQL seed, run `node packages/db/scripts/bind-gate3-causal-auth.mjs`
+with `ENVOI_GATE3_CAUSAL_AUTH_SETUP=1`, the fictional probe flags below,
+loopback `SUPABASE_URL` and `ENVOI_APP_ORIGIN`, and the disposable service key.
+The helper first verifies the one seeded respondent, has local Auth Admin
+create `gate3-causal-respondent60@example.test`, and changes only that
+respondent's Auth binding to the returned user ID. It rejects hosted origins,
+preview mode, missing flags and reruns; a failed binding requires a full
+disposable database reset. Run the browser only after it prints one confirmed
+respondent/Auth/email binding. The helper does not provision a hosted account
+or change the normal Auth seed.
 
 Configure the app's local worker with these values:
 
@@ -71,7 +78,7 @@ For Gate 3's opt-in browser case, use:
 | Environment variable | Fictional value |
 | --- | --- |
 | `ENVOI_GATE3_CAUSAL_FIXTURE` | `1` |
-| `ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL` | `respondent60@example.invalid` |
+| `ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL` | `gate3-causal-respondent60@example.test` after the guarded Auth binding |
 | `ENVOI_GATE3_CAUSAL_INVITE_ID` | `a9740000-0000-4000-8000-000000000002` |
 | `ENVOI_GATE3_CAUSAL_EXPECTED_PROBE` | `What stood out most?` for the probe case |
 | `ENVOI_GATE3_CAUSAL_NEXT_QUESTION` | `What did you compare?` for terminal cases |
