@@ -424,6 +424,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             expect(createHash("sha256").update(downloaded).digest("hex"))
               .toBe(createHash("sha256").update(bytes!).digest("hex"));
           } else {
+            if (voiceCompletion) {
+              await respondent.getByRole("button", { name: "Type instead" }).click();
+            }
             await respondent.getByRole("textbox", { name: "Type your answer" })
               .fill(index === 0 ? fictionalPrivateSource
                 : `Synthetic answer ${index + 1} about a meal decision`);
