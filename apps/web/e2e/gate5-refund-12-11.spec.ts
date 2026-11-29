@@ -73,6 +73,8 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
         provider_observed_at: new Date().toISOString() },
     ]);
     expect(events.error).toBeNull();
+    expect((await db.from("studies").update({ state: "fielding" })
+      .eq("id", studyId)).error).toBeNull();
     const invites = await db.from("invites").insert(Array.from({ length: 12 }, (_, index) => ({
       study_id: studyId,
       respondent_id: `90500000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
@@ -92,17 +94,25 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
     const removedSession = sessions.data![11];
     if (!removedSession) throw new Error("The twelfth fictional session is missing.");
     const removed = removedSession.id;
-    expect((await db.from("quality_scores").insert(approved.map((session_id) => ({
-      session_id, score: 80, components_json: { synthetic: true },
-      decision: "approve", decided_by: membership.data.id,
-    })))).error).toBeNull();
-    expect((await db.from("sessions").update({ state: "approved" })
-      .in("id", approved)).error).toBeNull();
-    expect((await db.from("quality_scores").insert({ session_id: removed,
-      score: 20, components_json: { synthetic: true }, decision: "remove",
-      decided_by: membership.data.id })).error).toBeNull();
-    expect((await db.from("sessions").update({ state: "removed" })
-      .eq("id", removed)).error).toBeNull();
+    for (const sessionId of approved) {
+      const result = await db.rpc("decide_gate2_marketplace_quality", {
+        supplied_study_id: studyId, supplied_quote_id: quoteId,
+        supplied_session_id: sessionId, supplied_actor_auth_id: authUserId,
+        supplied_decision: "approve", supplied_score: 80,
+        supplied_components: { synthetic: true }, supplied_reason: null,
+      });
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({ decision: "approve", sessionId });
+    }
+    const removal = await db.rpc("decide_gate2_marketplace_quality", {
+      supplied_study_id: studyId, supplied_quote_id: quoteId,
+      supplied_session_id: removed, supplied_actor_auth_id: authUserId,
+      supplied_decision: "remove", supplied_score: 20,
+      supplied_components: { synthetic: true },
+      supplied_reason: "Invented reviewed removal for unfilled-slot rehearsal",
+    });
+    expect(removal.error).toBeNull();
+    expect(removal.data).toMatchObject({ decision: "remove", sessionId: removed });
     expect((await db.from("studies").update({ state: "closed" })
       .eq("id", studyId)).error).toBeNull();
 
