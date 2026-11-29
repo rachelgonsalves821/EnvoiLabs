@@ -1,6 +1,6 @@
 # Rules for every coding agent on Envoi Labs
 
-You are one of three coding agents building Envoi Labs, a voice-first AI market research product. Read this file first in every session.
+You are a coding agent building Envoi Labs, a voice-first AI market research product. Read this file first in every session. Current Gate 1–5 branch ownership and handoffs are recorded in the shared parallel-coordination files; Gate 1–4 acceptance remains sequential.
 
 ## Start of every session
 1. Read `docs/PRD.md` (what and why).
@@ -19,7 +19,7 @@ You are one of three coding agents building Envoi Labs, a voice-first AI market 
 - Money is integer cents. Time is UTC.
 - Use fakes from `packages/testing/fakes` for anything not built yet, and log each one in `docs/DEBT.md`.
 - Tag PR titles `[MONEY]` for pricing, payouts or Stripe, `[PRIVACY]` for redaction, consent, PII or RLS, and `[COPY]` for user-facing claims. Codex may review and merge under Rachel’s standing delegation once the relevant checks pass. Record consequential decisions as delegated.
-- Price is $1 per core question per respondent (PRD section 11). Never hard-code it. Read it from `pricing_configs`.
+- The current marketplace quote is $2 per core question per purchased respondent, with at least ten purchased completes (PRD section 11). Never hard-code the price; read it from `pricing_configs` and preserve the quote's config version.
 - For every UI task, follow the design system and the workflow in [UI resource registry](docs/UI_RESOURCES.md). List the references used and the resulting design decisions in the PR.
 
 ## Keep the PRD alive
