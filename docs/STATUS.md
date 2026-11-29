@@ -944,3 +944,8 @@ Needs from others. The dedicated free-tier hosted preview and verified project i
 Contract or schema changes. None.
 
 Risks. The new committed runner was not itself used for the successful browser run; the earlier temporary adaptation was. Report publication and payout remain off.
+### 2026-11-28 — Gate 5 official exact-130 retired supporter repeat
+
+Done. Gate 5 successor `c227776` tightened the default-off runner to name migration 213 beside 212/214. On detached exact coordinator `fa1abde` with original-font build `XnbLbVL69ne4AokHOn3Vw`, that committed runner's selected signed-in Chromium report case passed 1/1 in 25.8 seconds on a fresh 130-migration fictional stack. JSON, panel and CSV remained current after fictional raw-row retirement, then fresh JSON and CSV were denied after the voice manifest-only supporter's consent withdrawal. Auth, named containers and loopback ports cleaned. This supersedes the earlier runner-only verification limitation, while the temporary adaptation pass remains a separate receipt.
+
+Open. Protected preview isolation and the full marketplace run on this exact source remain unproved. Physical Storage deletion, a real TEST Visa order, physical mobile performance and Gate 1–4 acceptance remain separate.
