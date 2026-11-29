@@ -122,6 +122,13 @@ test.describe("Gate 2 private screening Storage", () => {
         data: replacement, headers: { "content-type": "audio/webm" },
       });
       expect(reused.ok()).toBe(false);
+      const serviceReplace = await db.storage.from(bucket).upload(path, replacement, {
+        contentType: "audio/webm", upsert: true,
+      });
+      expect(serviceReplace.error).not.toBeNull();
+      const afterReplace = await db.storage.from(bucket).download(path);
+      expect(afterReplace.error).toBeNull();
+      expect(Buffer.from(await afterReplace.data!.arrayBuffer())).toEqual(media);
 
       const direct = `${api}/storage/v1/object/${bucket}/${path}`;
       const publicUrl = `${api}/storage/v1/object/public/${bucket}/${path}`;

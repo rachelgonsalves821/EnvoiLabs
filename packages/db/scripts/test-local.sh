@@ -43,6 +43,8 @@ bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
 supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate2-screening-storage-consent-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-retired-supporter-fixture.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
