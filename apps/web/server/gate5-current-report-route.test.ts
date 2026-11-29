@@ -86,6 +86,33 @@ describe("Gate 5 current-qualified report route", () => {
     expect(await response.json()).toEqual({ ok: false });
     expect(commit).toHaveBeenCalledOnce();
   });
+  it("withholds percentage prose below 30 completes while preserving exact quote and price text", async () => {
+    authorized();
+    const quote = { studyId, transcriptId: reportId, sourceVersion: reportId,
+      startChar: 0, endChar: 18, exactText: "I saw 70% on a sign", confidence: 0.9 };
+    const theme = { claim: "1 of 10 mentioned the $2 offer", count: 1, total: 10,
+      confidence: "low", supportingQuotes: [quote], contradictingQuotes: [] };
+    const responseFor = async (executiveAnswer: string, claim = theme.claim) => {
+      rpc.mockResolvedValueOnce({ data: { report: { id: reportId, studyId,
+        summary: { ...summary, executiveAnswer,
+          themes: [{ ...theme, claim }] } } }, error: null });
+      return request();
+    };
+    const safe = await responseFor("1 of 10 people mentioned the $2 offer.");
+    expect(safe.status).toBe(200);
+    expect((await safe.json()).summary.themes[0].supportingQuotes[0].exactText)
+      .toBe("I saw 70% on a sign");
+    const unsafe = [
+      await responseFor("70% of people preferred the offer."),
+      await responseFor("1 of 10 mentioned the $2 offer", "70 percent preferred the offer."),
+    ];
+    expect(unsafe.map((response) => response.status)).toEqual([404, 404]);
+    for (const response of unsafe) {
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("content-disposition")).toBeNull();
+      expect(await response.json()).toEqual({ ok: false });
+    }
+  });
   it("fails closed on malformed request, wrong study, private summary or outage", async () => {
     authorized();
     expect((await request("bad")).status).toBe(404);
