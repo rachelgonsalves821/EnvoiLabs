@@ -158,3 +158,31 @@ In that pinned build, the three largest home/interview shared chunks are 71,726,
 The interview's `answer-composer.tsx` dynamically loads `voice-answer.tsx`, and that lazy module imports `Echo`. An Echo-only subtraction is allowed only after the final build manifests prove renderer exclusivity and the browser resource list identifies the requested chunk. The next runnable handoff is a new clean integrated source SHA and matching BUILD_ID, followed by the file-only entry/strict Echo inspectors, a cold signed-in home and interview browser waterfall, and the guarded 20 voice plus 20 typed mobile protocol in an approved isolated environment. Preserve individual failures, first-question timing, p75 strictly under 2,500 ms in **each** mode, and total requested encoded JS strictly below 200,000 bytes after only a proven Echo-exclusive subtraction. No current-source JS or LCP pass follows from this import audit.
 
 The first matching 132-migration production artifact is source `2a211fa6f632a06437f3526b8a2c05fafb817a2e`, BUILD_ID `pP4OJ4Rks1Wq7aOdI5UBi`. The file-only entry checker reports **190,280 gzip bytes** associated with home and **194,821** with interview. The strict Echo checker fails closed because Turbopack emitted no root `react-loadable-manifest.json`; its route-level loadable manifest has one numeric module ID without the `voice-answer`/`echo-webgl` keys needed to prove an exclusive renderer chunk. The shader-bearing file found on disk does not establish request timing or ownership. Keep Echo bytes in the browser-requested total until a verified graph proves exclusion. These build estimates alone do not establish the 200 KB browser budget or mobile LCP.
+
+### Final-source command handoff, 2026-11-29
+
+After Gate 5 releases its local stack, the build owner must record a clean final source SHA, lockfile hash, build flags and matching `.next/BUILD_ID`. The following **file-only preflight** runs from the clean integrated checkout and does not start an app or browser:
+
+```powershell
+Set-Location 'C:\Users\Rachel\Downloads\Agents\Labs\EnvoiLabs-coordinator-integration-20261127'
+git status --short
+$sourceSha = (git rev-parse HEAD).Trim()
+$buildDir = (Resolve-Path -LiteralPath 'apps/web/.next').Path
+$buildId = (Get-Content -LiteralPath 'apps/web/.next/BUILD_ID' -Raw).Trim()
+Get-FileHash -LiteralPath 'pnpm-lock.yaml' -Algorithm SHA256
+node tools/gate4/check-respondent-entry-bundles.mjs --build-dir $buildDir
+node tools/gate4/check-interview-bundle.mjs --build-dir $buildDir --source-sha $sourceSha --build-id $buildId
+```
+
+Stop at any nonzero inspector result. The current Turbopack build fails the strict Echo inspector because it lacks the required root loadable manifest. Resolve that manifest identity gap with an owned, tested inspector adaptation or use a clean final build format that provides verifiable `voice-answer` and `echo-webgl` module keys; do not guess the Echo filename from shader text. A `BUILD_ID` file alone does not prove it was built from `$sourceSha`: retain the build command/output and source/lockfile receipt. Gate 5's single fictional mobile trace is a diagnostic and cannot substitute for the 40 cold navigations.
+
+Only after the strict inspector passes and an approved isolated loopback Auth/app stack is running, supply its service key through that stack's protected environment and run the existing guarded browser fixture from the **same clean integrated checkout**:
+
+```powershell
+$env:ENVOI_TEST_LOCAL_SUPABASE = '1'
+$env:SUPABASE_URL = 'http://127.0.0.1:54321'
+$env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/gate4/run-mobile-lcp.ps1 -Run
+```
+
+The harness pins SHA/BUILD_ID, obtains the inspector-proven Echo-exclusive path, runs **20 cold voice and 20 cold typed** interview navigations with fresh cache, and retains individual requested JS resources, LCP/first-question timing, failures and traces in `.next/gate4-perf/`. Inspect `verdict.json`, both JSONL sample files and traces; a `candidate_pass_pending_trace_review` is still not launch acceptance. Require p75 <2,500 ms and requested encoded non-Echo JS <200,000 bytes in each mode, with typed Echo request count zero. Report physical-device behavior and three consecutive complete final-source suites separately. These browser commands are prepared, **not run** by Gate 4 under the current file-only boundary.
