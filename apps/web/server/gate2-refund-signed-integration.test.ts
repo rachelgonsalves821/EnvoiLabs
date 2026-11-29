@@ -79,6 +79,10 @@ function signedWebhook() {
 function setup() {
   vi.stubEnv("ENVOI_GATE2_TEST_REFUND_ENABLED", "true");
   vi.stubEnv("ENVOI_GATE2_TEST_WEBHOOK_ENABLED", "true");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("VERCEL_ENV", undefined);
   vi.stubEnv("STRIPE_TEST_SECRET_KEY", "sk_test_fixture");
   vi.stubEnv("STRIPE_TEST_WEBHOOK_SECRET", secret);
   getClaims.mockResolvedValue({ data: { claims: { aal: "aal2",

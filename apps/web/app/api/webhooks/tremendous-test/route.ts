@@ -11,9 +11,12 @@ import { verifyTremendousSandboxHint } from
 import { createTremendousSandboxOrderResolver,
   reconcileTremendousSandboxHint } from
   "../../../../server/platform/gate2-tremendous-webhook-process";
+import { gate2TestProviderIsolated } from
+  "../../../../server/platform/gate2-test-provider-isolation";
 
 export async function POST(request: NextRequest) {
   if (process.env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const signingSecret = process.env.TREMENDOUS_TEST_WEBHOOK_SECRET;
   const apiKey = process.env.TREMENDOUS_TEST_API_KEY;
   if (!signingSecret || !apiKey?.startsWith("TEST_")) return failure(503);

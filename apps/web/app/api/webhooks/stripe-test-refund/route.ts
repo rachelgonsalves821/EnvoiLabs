@@ -11,9 +11,12 @@ import { createStripeTestRefundProvider } from
   "../../../../server/platform/gate2-stripe-refund-test";
 import { verifyStripeTestRefundHint } from
   "../../../../server/platform/gate2-stripe-webhook";
+import { gate2TestProviderIsolated } from
+  "../../../../server/platform/gate2-test-provider-isolation";
 
 export async function POST(request: NextRequest) {
   if (process.env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const signingSecret = process.env.STRIPE_TEST_WEBHOOK_SECRET;
   const secretKey = process.env.STRIPE_TEST_SECRET_KEY;
   if (!signingSecret?.startsWith("whsec_") || !secretKey?.startsWith("sk_test_"))

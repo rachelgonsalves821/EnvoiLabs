@@ -44,6 +44,10 @@ const request = () => new NextRequest("https://labs.example.test/api/webhooks/st
 });
 function enabled() {
   vi.stubEnv("ENVOI_GATE2_TEST_WEBHOOK_ENABLED", "true");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("VERCEL_ENV", undefined);
   vi.stubEnv("STRIPE_TEST_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("STRIPE_TEST_SECRET_KEY", "sk_test_fixture");
   verify.mockReturnValue(hint);
@@ -56,6 +60,20 @@ function enabled() {
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("signed test refund webhook route", () => {
+  it("rejects production and wrong preview before signed hint or provider work", async () => {
+    enabled();
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect((await POST(request())).status).toBe(503);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("SUPABASE_URL", "https://otherref1234.supabase.co");
+    vi.stubEnv("ENVOI_GATE2_TEST_PREVIEW_PROJECT_REF", "previewref1234");
+    vi.stubEnv("ENVOI_GATE2_TEST_PRODUCTION_PROJECT_REF", "productionref1234");
+    vi.stubEnv("ENVOI_GATE2_TEST_ISOLATION_APPROVED", "true");
+    expect((await POST(request())).status).toBe(503);
+    expect(verify).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(getRefund).not.toHaveBeenCalled();
+  });
   it("stays off, rejects bad signatures and live keys", async () => {
     expect((await POST(request())).status).toBe(404);
     enabled(); verify.mockReturnValueOnce(null);
