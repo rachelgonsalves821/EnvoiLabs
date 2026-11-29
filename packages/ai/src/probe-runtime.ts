@@ -151,6 +151,10 @@ export async function presentProbeIfCurrent(decision: ProbeDecision, currentTurn
   now: () => number, wait: ProbePaintWait = {}): Promise<ProbeOutcome> {
   if (decision.action === "next") return recordProbeRender(decision, currentTurnId(), 0);
   if (currentTurnId() !== decision.turnId) return { outcome: "superseded" };
+  // An expired probe must not flash on screen before the paint timer rejects it.
+  const remaining = Math.min(wait.timeoutMs ?? 6000,
+    decision.uploadConfirmedAtMs + 6000 - now());
+  if (!Number.isFinite(remaining) || remaining <= 0) return { outcome: "timeout", stage: "render" };
   try {
     mount(decision.text);
   } catch {

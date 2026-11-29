@@ -116,6 +116,21 @@ describe("probe decision and render ports", () => {
       probeId: "probe-1", browserClockOriginId: clockOriginId, browserRenderedAtMs: 650 });
   });
 
+  it("does not show or record a committed probe after the browser paint budget", async () => {
+    const { port } = setup();
+    const saved = await runProbeDecision(port, provider(async () => response({ action: "probe",
+      text: "What happened next?" })), "session-1", "turn-1", 500, () => 300);
+    expect(saved.status).toBe("committed");
+    if (saved.status !== "committed") return;
+    const mount = vi.fn();
+    const frame = vi.fn();
+    expect(await presentCommittedProbe(port, saved.value, () => "turn-1", mount,
+      frame, () => 6050, clockOriginId)).toEqual({ outcome: "timeout", stage: "render" });
+    expect(mount).not.toHaveBeenCalled();
+    expect(frame).not.toHaveBeenCalled();
+    expect(port.markShown).not.toHaveBeenCalled();
+  });
+
   it("commits static-guide fallback on provider error, timeout and exhausted probe cap", async () => {
     const { port, setCurrent, setCommitted } = setup();
     const failed = await runProbeDecision(port, provider(async () => { throw Error("offline"); }),

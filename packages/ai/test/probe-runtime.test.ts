@@ -129,6 +129,19 @@ describe("probe runtime", () => {
     expect(outcome).toEqual({ outcome: "rendered", uploadConfirmedAtMs: 100, renderedAtMs: 650 });
   });
 
+  it("never mounts a probe after its six-second paint window has expired", async () => {
+    const decision = { action: "probe" as const, turnId: attempt.turnId,
+      text: "What changed?", uploadConfirmedAtMs: 100 };
+    for (const renderedAtMs of [6100, 6101]) {
+      const mount = vi.fn();
+      const frame = vi.fn();
+      expect(await presentProbeIfCurrent(decision, () => attempt.turnId,
+        mount, frame, () => renderedAtMs)).toEqual({ outcome: "timeout", stage: "render" });
+      expect(mount).not.toHaveBeenCalled();
+      expect(frame).not.toHaveBeenCalled();
+    }
+  });
+
   it("times out an unpainted probe when browser frames stop", async () => {
     vi.useFakeTimers();
     try {
