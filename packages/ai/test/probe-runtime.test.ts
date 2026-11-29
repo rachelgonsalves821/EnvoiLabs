@@ -129,10 +129,13 @@ describe("probe runtime", () => {
     expect(outcome).toEqual({ outcome: "rendered", uploadConfirmedAtMs: 100, renderedAtMs: 650 });
   });
 
-  it("never mounts a probe after its six-second paint window has expired", async () => {
+  it("measures a slow paint but never mounts after the eight-second advance window", async () => {
     const decision = { action: "probe" as const, turnId: attempt.turnId,
       text: "What changed?", uploadConfirmedAtMs: 100 };
-    for (const renderedAtMs of [6100, 6101]) {
+    expect(await presentProbeIfCurrent(decision, () => attempt.turnId,
+      vi.fn(), (callback) => callback(), () => 6200)).toEqual({ outcome: "rendered",
+      uploadConfirmedAtMs: 100, renderedAtMs: 6200 });
+    for (const renderedAtMs of [8100, 8101]) {
       const mount = vi.fn();
       const frame = vi.fn();
       expect(await presentProbeIfCurrent(decision, () => attempt.turnId,
@@ -152,11 +155,11 @@ describe("probe runtime", () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(await pending).toEqual({ outcome: "timeout", stage: "render" });
       expect(await recordProbeAfterPaint(decision, () => "answer-1",
-        () => undefined, () => 6100)).toEqual({ outcome: "timeout", stage: "render" });
+        () => undefined, () => 8100)).toEqual({ outcome: "timeout", stage: "render" });
       expect(await recordProbeAfterPaint(decision, () => "answer-1",
         (frame) => frame(), (() => {
           let calls = 0;
-          return () => ++calls === 1 ? 200 : 6101;
+          return () => ++calls === 1 ? 200 : 8101;
         })())).toEqual({ outcome: "timeout", stage: "render" });
     } finally { vi.useRealTimers(); }
   });

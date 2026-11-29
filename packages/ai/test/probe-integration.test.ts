@@ -116,19 +116,32 @@ describe("probe decision and render ports", () => {
       probeId: "probe-1", browserClockOriginId: clockOriginId, browserRenderedAtMs: 650 });
   });
 
-  it("does not show or record a committed probe after the browser paint budget", async () => {
+  it("records a 6100 ms paint for p95, then refuses a new mount at eight seconds", async () => {
     const { port } = setup();
     const saved = await runProbeDecision(port, provider(async () => response({ action: "probe",
       text: "What happened next?" })), "session-1", "turn-1", 500, () => 300);
     expect(saved.status).toBe("committed");
     if (saved.status !== "committed") return;
+    const slowMount = vi.fn();
+    expect(await presentCommittedProbe(port, saved.value, () => "turn-1", slowMount,
+      (callback) => callback(), () => 6150, clockOriginId)).toEqual({ outcome: "rendered",
+        uploadConfirmedAtMs: 50, renderedAtMs: 6150 });
+    expect(slowMount).toHaveBeenCalledTimes(1);
+    expect(port.markShown).toHaveBeenCalledWith(expect.objectContaining({
+      browserRenderedAtMs: 6150 }));
+    const late = setup();
+    const lateSaved = await runProbeDecision(late.port,
+      provider(async () => response({ action: "probe", text: "Too late?" })),
+      "session-1", "turn-1", 500, () => 300);
+    expect(lateSaved.status).toBe("committed");
+    if (lateSaved.status !== "committed") return;
     const mount = vi.fn();
     const frame = vi.fn();
-    expect(await presentCommittedProbe(port, saved.value, () => "turn-1", mount,
-      frame, () => 6050, clockOriginId)).toEqual({ outcome: "timeout", stage: "render" });
+    expect(await presentCommittedProbe(late.port, lateSaved.value, () => "turn-1", mount,
+      frame, () => 8050, clockOriginId)).toEqual({ outcome: "timeout", stage: "render" });
     expect(mount).not.toHaveBeenCalled();
     expect(frame).not.toHaveBeenCalled();
-    expect(port.markShown).not.toHaveBeenCalled();
+    expect(late.port.markShown).not.toHaveBeenCalled();
   });
 
   it("commits static-guide fallback on provider error, timeout and exhausted probe cap", async () => {

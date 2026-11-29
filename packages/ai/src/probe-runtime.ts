@@ -26,7 +26,7 @@ export interface ProbeRuntime {
 }
 
 export interface ProbePaintWait {
-  /** Maximum additional wait; the six-second upload-to-paint deadline is still enforced. */
+  /** Maximum additional wait; the eight-second next-question deadline still applies. */
   readonly timeoutMs?: number;
   readonly schedule?: typeof setTimeout;
   readonly cancel?: typeof clearTimeout;
@@ -110,8 +110,8 @@ export async function recordProbeAfterPaint(decision: ProbeDecision, currentTurn
   frame: (callback: () => void) => void, now: () => number,
   wait: ProbePaintWait = {}): Promise<ProbeOutcome> {
   if (decision.action === "next") return recordProbeRender(decision, currentTurnId(), 0);
-  const remaining = Math.min(wait.timeoutMs ?? 6000,
-    decision.uploadConfirmedAtMs + 6000 - now());
+  const remaining = Math.min(wait.timeoutMs ?? 8000,
+    decision.uploadConfirmedAtMs + 8000 - now());
   if (!Number.isFinite(remaining) || remaining <= 0) return currentTurnId() === decision.turnId
     ? { outcome: "timeout", stage: "render" } : { outcome: "superseded" };
   const schedule = wait.schedule ?? setTimeout;
@@ -140,7 +140,7 @@ export async function recordProbeAfterPaint(decision: ProbeDecision, currentTurn
   const current = currentTurnId();
   if (current !== decision.turnId) return { outcome: "superseded" };
   const renderedAt = now();
-  if (renderedAt > decision.uploadConfirmedAtMs + 6000)
+  if (renderedAt >= decision.uploadConfirmedAtMs + 8000)
     return { outcome: "timeout", stage: "render" };
   return recordProbeRender(decision, current, renderedAt);
 }
@@ -152,8 +152,8 @@ export async function presentProbeIfCurrent(decision: ProbeDecision, currentTurn
   if (decision.action === "next") return recordProbeRender(decision, currentTurnId(), 0);
   if (currentTurnId() !== decision.turnId) return { outcome: "superseded" };
   // An expired probe must not flash on screen before the paint timer rejects it.
-  const remaining = Math.min(wait.timeoutMs ?? 6000,
-    decision.uploadConfirmedAtMs + 6000 - now());
+  const remaining = Math.min(wait.timeoutMs ?? 8000,
+    decision.uploadConfirmedAtMs + 8000 - now());
   if (!Number.isFinite(remaining) || remaining <= 0) return { outcome: "timeout", stage: "render" };
   try {
     mount(decision.text);
