@@ -425,6 +425,98 @@ reset role;
 -- The test connection gets temporary membership only inside this rolled-back fixture.
 grant gate3_report_qualifier to postgres;
 grant usage on schema extensions to gate3_report_qualifier;
+create temp table percent_summary as
+select jsonb_set(payload, '{executiveAnswer}',
+    '"70% of respondents ordered soup"'::jsonb) as payload
+from expected_report_summary;
+grant select on percent_summary to gate3_report_qualifier, service_role;
+select is(internal.gate3_small_study_claims_safe(
+    (select payload from percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb),
+    false, 'ten-person executive percentage is unsafe before publication');
+select is(internal.gate3_small_study_claims_safe(
+    (select jsonb_set(payload, '{themes,0,claim}',
+        '"70 percent ordered soup"'::jsonb) from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"70 percent ordered soup"}'::jsonb),
+    false, 'ten-person theme percentage is unsafe before publication');
+select is(internal.gate3_small_study_claims_safe(
+    (select jsonb_set(payload, '{executiveAnswer}',
+        '"70 pct. ordered soup"'::jsonb) from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb),
+    false, 'abbreviated numeric percentage is unsafe before publication');
+select ok(internal.gate3_small_study_claims_safe(
+    (select jsonb_set(payload, '{executiveAnswer}',
+        '"One of ten ordered soup for $2"'::jsonb) from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb),
+    'price and sample count remain valid qualitative wording');
+select ok(internal.gate3_small_study_claims_safe(
+    (select jsonb_set(jsonb_set(payload, '{themes,0,total}', '30'::jsonb),
+        '{executiveAnswer}', '"70% ordered soup"'::jsonb)
+        from expected_report_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb),
+    'thirty-person public total permits an authored percentage');
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64),
+    'a9700000-0000-4000-8000-000000000054'), true,
+    'independent fictional qualifier binds exact unsafe percentage text');
+reset role;
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select payload from expected_report_quotes), repeat('a',64), repeat('b',64),
+    (select payload from expected_reviews),
+    '{"a9700000-0000-4000-8000-000000000007":1}'), false,
+    'direct qualified RPC still denies a ten-person percentage claim');
+reset role;
+-- The rolled-back fixture permits only one exact text receipt per report.
+-- Remove this denied candidate before the independent opposed-side case.
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
+create temp table inflated_percent_summary as
+select jsonb_set(payload, '{themes,0,total}', '30'::jsonb) as payload
+from percent_summary;
+grant select on inflated_percent_summary to service_role, gate3_report_qualifier;
+select ok(not internal.gate3_summary_matches_findings(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb,
+    (select payload from expected_report_quotes)),
+    'ten approved completes cannot be inflated to thirty in public summary');
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    repeat('a',64), repeat('b',64),
+    'a9700000-0000-4000-8000-000000000055'), true,
+    'independent qualifier can attest an exact but population-inflated candidate');
+reset role;
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000006',
+    (select payload from inflated_percent_summary),
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
+    (select payload from expected_report_quotes), repeat('a',64), repeat('b',64),
+    (select payload from expected_reviews),
+    '{"a9700000-0000-4000-8000-000000000007":1}'), false,
+    'locked publisher denies claimed thirty with ten actual completes');
+reset role;
+alter table pii.gate3_public_text_qualifications
+    disable trigger immutable_gate3_public_text_qualification;
+delete from pii.gate3_public_text_qualifications
+where report_id = 'a9700000-0000-4000-8000-000000000006';
+alter table pii.gate3_public_text_qualifications
+    enable trigger immutable_gate3_public_text_qualification;
 -- A direct service caller gets two separately stored rows for one source span,
 -- two distinct reviewer decisions, and an independently issued text receipt.
 -- The publisher itself must reject the opposite-side use before any write.
@@ -1103,4 +1195,3 @@ reset role;
 set local role authenticated;
 select * from finish();
 rollback;
-

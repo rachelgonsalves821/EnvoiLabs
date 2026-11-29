@@ -43,7 +43,9 @@ export async function publishReviewedReport(
   reviews: ReviewedEvidenceDecision[],
 ): Promise<boolean> {
   const parsed = PublishedThemeSetV2Schema.safeParse(content);
-  if (!parsed.success || findingIds.length !== parsed.data.themes.length ||
+  if (!parsed.success || parsed.data.hypotheses.length !== 0 ||
+    !safeSmallStudyClaims(parsed.data) ||
+    findingIds.length !== parsed.data.themes.length ||
     new Set(findingIds).size !== findingIds.length || reviews.length === 0) return false;
   const claims = Object.fromEntries(parsed.data.themes.map((theme, index) =>
     [findingIds[index]!, theme.claim]));
@@ -106,6 +108,17 @@ type QualifiedReportReader = {
   }): PromiseLike<{ data: unknown; error: unknown }>;
 };
 
+const numericPercentage = /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b|pct\.?)/iu;
+
+function safeSmallStudyClaims(summary: PublishedThemeSetV2): boolean {
+  if (summary.themes.length > 0 && summary.themes.every(theme => theme.total >= 30))
+    return true;
+  return ![summary.executiveAnswer,
+    ...summary.themes.map(theme => theme.claim),
+    ...summary.hypotheses.map(entry => entry.hypothesis),
+  ].some(text => numericPercentage.test(text));
+}
+
 // Use the request's authenticated client for every report or export read. The
 // database rechecks the current source, receipt, consent and tenant in one
 // statement snapshot, so a prior successful read cannot authorize a later one.
@@ -122,7 +135,8 @@ export async function loadQualifiedReport(
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
   const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
   return scoped.id === reportId && scoped.studyId === studyId &&
-    summary.success && summary.data.hypotheses.length === 0 ? data : null;
+    summary.success && summary.data.hypotheses.length === 0 &&
+    safeSmallStudyClaims(summary.data) ? data : null;
 }
 
 type CurrentQualifiedReportReader = {
@@ -146,7 +160,7 @@ export async function loadCurrentQualifiedReport(
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
   const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
   return typeof scoped.id === "string" && scoped.studyId === studyId && summary.success &&
-    summary.data.hypotheses.length === 0
+    summary.data.hypotheses.length === 0 && safeSmallStudyClaims(summary.data)
     ? { reportId: scoped.id, studyId, summary: summary.data } : null;
 }
 
@@ -191,4 +205,3 @@ export async function loadReviewedSupportSnapshot(db: SupportDatabase,
         || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)))) return null;
   return value as ReviewedSupportSnapshot;
 }
-
