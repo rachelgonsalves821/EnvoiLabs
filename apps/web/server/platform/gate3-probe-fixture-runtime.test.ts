@@ -147,6 +147,49 @@ describe("local-only probe fixture assembly", () => {
       .toHaveLength(1);
   });
 
+  it("withholds a fictional provider result invalidated before the locked save", async () => {
+    localFixture();
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_SECRET",
+      "fictional_local_race_secret_32_chars_only");
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const sourceVersion = "a9720000-0000-4000-8000-000000000009";
+    const ready = { sessionId, questionId: "a9720000-0000-4000-8000-000000000008",
+      answerId, turnId, sourceVersion, transcriptRevision: "original-source",
+      sourceText: "Fictional current answer", questionText: "Why?",
+      probesUsed: 0, maxProbes: 1, decisionDeadlineAtMs: Date.now() + 5_000,
+      serverUploadConfirmedAtMs: Date.now() - 1_000,
+      transcriptReadyAtMs: Date.now() - 500, browserUploadConfirmedAtMs: 1_200 };
+    let sourceRotated = false;
+    const call = vi.fn(async (name: string) => {
+      if (name === "read_gate3_probe_ready_answer")
+        return { data: { answerId, sessionId, authUserId }, error: null };
+      if (name === "begin_gate3_probe_turn_with_clock")
+        return { data: turnId, error: null };
+      if (name === "read_gate3_committed_probe") return { data: null, error: null };
+      if (name === "read_gate3_ready_probe_turn") return { data: ready, error: null };
+      if (name === "commit_gate3_probe_decision") return {
+        data: { status: sourceRotated ? "stale" : "committed" }, error: null };
+      return { data: null, error: new Error("unexpected fictional RPC") };
+    });
+    const generate = vi.fn(async () => ({ output: { action: "probe",
+      text: "What stood out most?" }, model: "fictional", inputTokens: 0,
+    outputTokens: 0, latencyMs: 0, costMicros: 0 }));
+    const token = armNextGate3ProbeHold("afterProvider")!;
+    const pending = runGate3ProbeFixtureEvent({ name: uploadReceiptEvent,
+      data: { answerId } }, call, { generate } as LLMProvider);
+    await vi.waitFor(() => expect(gate3ProbeHoldStatus(token)).toEqual({
+      state: "held", stage: "afterProvider", answerId }));
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
+      .toHaveLength(0);
+    sourceRotated = true;
+    expect(releaseGate3ProbeHold(token, answerId)).toBe(true);
+    expect(await pending).toBe("stale");
+    expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
+      .toHaveLength(1);
+  });
+
   it("registers a local timer and persists decision and render timeouts without a model", async () => {
     localFixture();
     const timer = gate3ProbeTerminalFunction(new Inngest({ id: "fictional-probe" }));
