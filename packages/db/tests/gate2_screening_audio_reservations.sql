@@ -48,6 +48,15 @@ insert into screening_audio_fixture select public.reserve_gate2_screening_audio(
     'a9d10000-0000-4000-8000-000000000002', 1, 4096, 'audio/webm');
 select ok((select (payload ->> 'audioObjectId')::uuid is not null
     from screening_audio_fixture), 'owner gets a private audio reservation');
+reset role;
+select is((select voice_revision from internal.gate2_screening_audio_uploads
+    where id = (select (payload ->> 'audioObjectId')::uuid
+        from screening_audio_fixture)),
+    internal.gate1_audio_voice_revision(
+        '90500000-0000-4000-8000-000000000001',
+        '90600000-0000-4000-8000-000000000001'),
+    'reservation captures the current voice consent revision');
+set local role authenticated;
 select is(public.read_gate2_screening_audio_reservation(
     'a9d10000-0000-4000-8000-000000000003',
     (select (payload ->> 'audioObjectId')::uuid from screening_audio_fixture)) ->> 'mime',
@@ -226,5 +235,24 @@ select is(public.complete_gate2_screening_audio(
     (select (payload ->> 'leaseId')::uuid from claimed_screening_audio),
     'I worked as a hospital nurse this year.', 'synthetic', 'fixture') ->> 'status',
     'stale', 'withdrawal blocks completion replay from exposing old receipt');
+reset role;
+insert into public.consents (respondent_id, study_id, purpose, granted, text_version)
+values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001',
+    'transcription_vendor', true, 'fixture');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"90300000-0000-4000-8000-000000000001","role":"authenticated"}';
+select throws_ok($$select public.read_gate2_screening_audio_reservation(
+    'a9d10000-0000-4000-8000-000000000003',
+    (select (payload ->> 'audioObjectId')::uuid from screening_audio_fixture))$$,
+    '42501', null, 'regrant cannot revive an old signed audio reservation');
+reset role;
+set local role service_role;
+select throws_ok($$select public.confirm_gate2_screening_audio(
+    '90500000-0000-4000-8000-000000000001',
+    'a9d10000-0000-4000-8000-000000000003',
+    (select (payload ->> 'audioObjectId')::uuid from screening_audio_fixture),
+    5000, repeat('a',64))$$, '23514', null,
+    'regrant cannot confirm an object captured under the old consent revision');
 select * from finish();
 rollback;
