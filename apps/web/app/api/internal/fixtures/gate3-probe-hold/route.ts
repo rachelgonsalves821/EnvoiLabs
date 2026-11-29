@@ -28,8 +28,10 @@ export async function POST(request: NextRequest) {
   if (!body || typeof body !== "object" || Array.isArray(body))
     return new Response(null, { status: 400, headers });
   const input = body as Record<string, unknown>;
-  if (input.action === "arm" && Object.keys(input).length === 1) {
-    const token = armNextGate3ProbeHold();
+  if (input.action === "arm" && (Object.keys(input).length === 1
+    || Object.keys(input).length === 2 && input.stage === "afterProvider")) {
+    const token = armNextGate3ProbeHold(input.stage === "afterProvider"
+      ? "afterProvider" : "beforeDispatch");
     return token ? Response.json({ token }, { headers })
       : new Response(null, { status: 409, headers });
   }

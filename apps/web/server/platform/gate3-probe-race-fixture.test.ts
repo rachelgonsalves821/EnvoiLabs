@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../../app/api/internal/fixtures/gate3-probe-hold/route";
-import { awaitGate3ProbeAfterReceipt, awaitGate3ProbeBeforeDispatch,
+import { awaitGate3ProbeAfterProvider, awaitGate3ProbeAfterReceipt,
+  awaitGate3ProbeBeforeDispatch,
   gate3ProbeHoldStatus } from "./gate3-probe-race-fixture";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
@@ -52,10 +53,12 @@ describe("fictional post-receipt probe hold", () => {
     const armed = await POST(request({ action: "arm" }));
     expect(armed.status).toBe(200);
     const { token } = await armed.json() as { token: string };
-    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "armed", answerId: null });
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "armed",
+      stage: "beforeDispatch", answerId: null });
     const receipt = awaitGate3ProbeAfterReceipt(answerId);
     const worker = awaitGate3ProbeBeforeDispatch(answerId);
-    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held", answerId });
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held",
+      stage: "beforeDispatch", answerId });
     expect((await GET(new Request(`${path}?token=${token}`, { headers: {
       "x-envoi-fictional-race-secret": secret },
     }) as NextRequest)).status).toBe(200);
@@ -65,7 +68,20 @@ describe("fictional post-receipt probe hold", () => {
     expect((await POST(request({ action: "release", token, answerId }))).status).toBe(200);
     await expect(receipt).resolves.toBeUndefined();
     await expect(worker).resolves.toBeUndefined();
-    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "released", answerId });
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "released",
+      stage: "beforeDispatch", answerId });
+  });
+
+  it("holds a returned fictional provider result before its decision save", async () => {
+    localFixture();
+    const armed = await POST(request({ action: "arm", stage: "afterProvider" }));
+    const { token } = await armed.json() as { token: string };
+    await expect(awaitGate3ProbeBeforeDispatch(answerId)).resolves.toBeUndefined();
+    const pending = awaitGate3ProbeAfterProvider(answerId);
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held",
+      stage: "afterProvider", answerId });
+    expect((await POST(request({ action: "release", token, answerId }))).status).toBe(200);
+    await expect(pending).resolves.toBeUndefined();
   });
 
   it("fails closed after a bounded abandoned hold", async () => {
@@ -77,7 +93,8 @@ describe("fictional post-receipt probe hold", () => {
     const denial = expect(pending).rejects.toThrow("Fictional probe hold expired");
     await vi.advanceTimersByTimeAsync(9_000);
     await denial;
-    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "expired", answerId });
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "expired",
+      stage: "beforeDispatch", answerId });
     await expect(awaitGate3ProbeBeforeDispatch(answerId))
       .rejects.toThrow("Fictional probe hold expired");
   });

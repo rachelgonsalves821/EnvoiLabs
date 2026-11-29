@@ -88,7 +88,8 @@ in `x-envoi-fictional-race-secret` to
 `/api/internal/fixtures/gate3-probe-hold`; never put it in the URL or logs.
 
 Before saving the fictional answer, POST `{ "action": "arm" }` and retain the
-returned opaque token. The first matching answer clock receipt binds that hold
+returned opaque token. This defaults to the `beforeDispatch` stage. The first
+matching answer clock receipt binds that hold
 to its answer ID. GET `?token=<token>` until it reports `held` and the exact
 saved answer ID. The upload-clock route has already committed its receipt but
 has not sent its wake; a qualified wake racing it is also held before the
@@ -98,3 +99,11 @@ An incorrect answer ID cannot release the hold. The hold expires after nine
 seconds and fails the upload-clock request closed. This process-local fixture
 does not prove a cross-process worker race; the runner must verify a single
 app process and capture the worker completion plus private opportunity status.
+
+For a separate post-provider, pre-commit race, arm with
+`{ "action": "arm", "stage": "afterProvider" }`. The current-source reader
+and fictional provider run first. The holder then pauses the returned result
+before the restricted decision writer. Wait for `held` with the saved answer
+ID, change consent or the source version, release the exact token and answer
+ID, and require a stale/withheld terminal result with no displayed probe. Run
+this as a separate freshly reset case; the token holds only one stage.

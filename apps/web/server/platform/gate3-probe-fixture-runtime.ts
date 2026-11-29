@@ -4,7 +4,8 @@ import { sweepDueProbeRenders, sweepDueProbeTimeouts,
 } from "@envoi-labs/services/probe-turn";
 import { trustedClient } from "../auth/supabase";
 import { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
-import { awaitGate3ProbeBeforeDispatch } from "./gate3-probe-race-fixture";
+import { awaitGate3ProbeAfterProvider, awaitGate3ProbeBeforeDispatch,
+} from "./gate3-probe-race-fixture";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent, uploadReceiptEvent,
 } from "./gate3-probe-wake";
 
@@ -29,17 +30,24 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
   const service = call ? null : trustedClient();
   if (!call && !service) return "unavailable" as const;
   const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
-  if ((event.name === qualifiedAnswerEvent || event.name === uploadReceiptEvent)
+  const answerId = (event.name === qualifiedAnswerEvent || event.name === uploadReceiptEvent)
     && event.data && typeof event.data === "object" && !Array.isArray(event.data)
-    && "answerId" in event.data && typeof event.data.answerId === "string")
-    await awaitGate3ProbeBeforeDispatch(event.data.answerId);
+    && "answerId" in event.data && typeof event.data.answerId === "string"
+    ? event.data.answerId : null;
+  if (answerId) await awaitGate3ProbeBeforeDispatch(answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;
+  const selected = provider ?? fictionalProbeProvider(mode ?? "probe");
+  const heldProvider: LLMProvider = answerId ? { async generate(request, signal) {
+    const result = await selected.generate(request, signal);
+    await awaitGate3ProbeAfterProvider(answerId);
+    return result;
+  } } : selected;
   return dispatchGate3ProbeWake(event, { enabled: true, call: rpc,
     buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
       promptVersion: "fictional-probe-replay-v1", system: source.questionText,
       messages: [{ role: "user", content: source.sourceText }] }),
-    runSaved: createSavedProbeDispatchRunner(provider ?? fictionalProbeProvider(mode ?? "probe")),
+    runSaved: createSavedProbeDispatchRunner(heldProvider),
   });
 }
 

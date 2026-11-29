@@ -6,6 +6,8 @@ import { gate3ProbeTerminalFunction } from
 import { fictionalProbeProvider, gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
   runGate3ProbeFixtureTerminalSweep } from "./gate3-probe-fixture-runtime";
 import { uploadReceiptEvent } from "./gate3-probe-wake";
+import { armNextGate3ProbeHold, gate3ProbeHoldStatus,
+  releaseGate3ProbeHold } from "./gate3-probe-race-fixture";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
 const sessionId = "a9720000-0000-4000-8000-000000000004";
@@ -96,6 +98,9 @@ describe("local-only probe fixture assembly", () => {
 
   it("commits one fictional turn and replays it without a second provider call", async () => {
     localFixture();
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_SECRET",
+      "fictional_local_race_secret_32_chars_only");
     const turnId = "a9720000-0000-4000-8000-000000000006";
     const questionId = "a9720000-0000-4000-8000-000000000008";
     const sourceVersion = "a9720000-0000-4000-8000-000000000009";
@@ -127,7 +132,15 @@ describe("local-only probe fixture assembly", () => {
     });
     const event = { name: uploadReceiptEvent, data: { answerId } };
     const provider = { generate } as LLMProvider;
-    expect(await runGate3ProbeFixtureEvent(event, call, provider)).toBe("committed");
+    const token = armNextGate3ProbeHold("afterProvider");
+    expect(token).toEqual(expect.any(String));
+    const pending = runGate3ProbeFixtureEvent(event, call, provider);
+    await vi.waitFor(() => expect(gate3ProbeHoldStatus(token!)).toEqual({
+      state: "held", stage: "afterProvider", answerId }));
+    expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
+      .toHaveLength(0);
+    expect(releaseGate3ProbeHold(token!, answerId)).toBe(true);
+    expect(await pending).toBe("committed");
     expect(await runGate3ProbeFixtureEvent(event, call, provider)).toBe("committed");
     expect(generate).toHaveBeenCalledTimes(1);
     expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
