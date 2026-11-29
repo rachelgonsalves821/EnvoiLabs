@@ -178,6 +178,10 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
       await expect(page.getByRole("region", { name: "Study tracking" }))
         .toContainText("11 of 12 completed interviews");
       await expect(page.getByText("Payment simulated")).toBeVisible();
+      const refundLabel = page.getByTestId("gate3-fictional-refund-inline");
+      await expect(refundLabel).toHaveText(
+        "Fictional refund recorded: $10.00 for 1 unfilled respondent slot.");
+      await expect(refundLabel).not.toContainText(/Stripe|TEST refund|card refunded/i);
       const response = await page.request.get(`/api/researcher/studies/${studyId}/receipt`);
       expect(response.status()).toBe(200);
       expect(response.headers()["cache-control"]).toContain("no-store");

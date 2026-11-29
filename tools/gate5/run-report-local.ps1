@@ -65,15 +65,19 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
 }
 if ($RequireIntegrated132) { $RequireIntegrated131 = $true }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
-if ($RequireIntegrated132 -and ($Spec -ne 'gate3-full.spec.ts' -or
-    $CausalOutcome -eq 'none' -or $Project -ne 'desktop-chromium' -or
+$causalMode = $RequireIntegrated132 -and $Spec -eq 'gate3-full.spec.ts'
+$refund132Mode = $RequireIntegrated132 -and $Spec -eq 'gate5-refund-12-11.spec.ts'
+if ($RequireIntegrated132 -and (-not ($causalMode -or $refund132Mode) -or
+    ($causalMode -and $CausalOutcome -eq 'none') -or
+    ($refund132Mode -and ($CausalOutcome -ne 'none' -or -not $RefundRehearsal)) -or
+    $Project -ne 'desktop-chromium' -or
     $PortBase -ne 54321 -or $FullWalkthrough -or $VoiceCompletion -or
-    $RefundRehearsal -or $DualQuote -or $RetiredSupporter -or
+    ($causalMode -and $RefundRehearsal) -or $DualQuote -or $RetiredSupporter -or
     $RetiredSupporterReredaction -or $MoneyTransition -or $IssuerRecovery -or
     $Gate4Recovery -or $MobileTrace)) {
-  throw 'Exact 132 causal mode requires one local registered-worker desktop case'
+  throw 'Exact 132 mode requires one selected causal or fictional refund desktop case'
 }
-if ($CausalOutcome -ne 'none' -and -not $RequireIntegrated132) {
+if ($CausalOutcome -ne 'none' -and -not $causalMode) {
   throw 'Causal mode requires the exact 132 migration guard'
 }
 if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
@@ -258,10 +262,11 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
       'apps\web\e2e\fixtures\gate5-same-study-report.sql') -PathType Leaf)) {
   throw 'Same-study fictional report fixture is absent from this combined source'
 }
-if ($RequireIntegrated132) {
+if ($causalMode) {
   foreach ($required in @(
       'packages\db\migrations\20261124021600_gate1_probe_processing_deadline.sql',
       'packages\db\scripts\seed-gate3-causal-probe.sql',
+      'packages\db\scripts\bind-gate3-causal-auth.mjs',
       'packages\db\scripts\gate3-causal-redactor.py',
       'apps\web\e2e\gate3-full.spec.ts',
       'docs\runbooks\gate3-causal-fixture.md')) {
@@ -270,8 +275,36 @@ if ($RequireIntegrated132) {
     }
   }
   if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'true' -or
-      $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV) {
+      $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
+      $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or $env:INNGEST_ENV) {
     throw 'Causal runner requires a clock-enabled local build and no model or hosted keys'
+  }
+  $buildRoot = Join-Path $repo 'apps\web\.next'
+  $buildReceiptPath = Join-Path $buildRoot 'gate5-causal-build-receipt.json'
+  if (-not (Test-Path -LiteralPath $buildReceiptPath -PathType Leaf)) {
+    throw 'Causal runner requires a source-bound build receipt before service startup'
+  }
+  $buildReceipt = Get-Content -LiteralPath $buildReceiptPath -Raw | ConvertFrom-Json
+  $sourceCommit = (& git -C $repo rev-parse HEAD).Trim()
+  $buildId = (Get-Content -LiteralPath (Join-Path $buildRoot 'BUILD_ID') -Raw).Trim()
+  $lockHash = (Get-FileHash -LiteralPath (Join-Path $repo 'pnpm-lock.yaml') -Algorithm SHA256).Hash
+  $chunkPath = if ($buildReceipt.chunkPath -match '^static[/\\][^:]+\.js$' -and
+      $buildReceipt.chunkPath -notmatch '(^|[/\\])\.\.([/\\]|$)') {
+    [IO.Path]::GetFullPath((Join-Path $buildRoot $buildReceipt.chunkPath))
+  } else { '' }
+  if ($LASTEXITCODE -ne 0 -or $buildReceipt.sourceCommit -ne $sourceCommit -or
+      $buildReceipt.lockHash -ne $lockHash -or $buildReceipt.buildId -ne $buildId -or
+      $buildReceipt.clockEnabled -ne $true -or -not $chunkPath -or
+      -not $chunkPath.StartsWith((Join-Path $buildRoot 'static') + [IO.Path]::DirectorySeparatorChar) -or
+      -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
+      $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash) {
+    throw 'Causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
+  }
+  $dirtyRuntime = @(& git -C $repo status --porcelain -- apps/web/app apps/web/components `
+    apps/web/server packages/contracts/src packages/core/src packages/db/src `
+    packages/services/src packages/ai/src pnpm-lock.yaml)
+  if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
+    throw 'Causal app runtime source is dirty after the recorded build'
   }
   $inngestCli = 'C:\Users\Rachel\Downloads\Agents\Labs\envoilabs-expiry-smoke\inngest.exe'
   if (-not (Test-Path -LiteralPath $inngestCli -PathType Leaf) -or
@@ -417,7 +450,7 @@ if ($DualQuote) {
   }
 }
 $shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
-$causalPorts = if ($RequireIntegrated132) { @(8288, 8289, 50052, 50053) } else { @() }
+$causalPorts = if ($causalMode) { @(8288, 8289, 50052, 50053) } else { @() }
 foreach ($port in @(@(3100, $shadowPort, $PortBase, ($PortBase + 1),
     ($PortBase + 2), $mailPort, ($PortBase + 4)) + $causalPorts) | Select-Object -Unique) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
@@ -444,6 +477,10 @@ try {
   $excludedServices = if ($Spec -eq 'gate2-screening-storage.spec.ts' -or
       $VoiceCompletion) {
     'imgproxy,vector,logflare'
+  } elseif ($causalMode) {
+    # The registered worker lives in the built Next app. The disposable Auth
+    # fixture does not use Supabase Edge Functions, whose boot fetches Deno.
+    'storage-api,imgproxy,vector,logflare,edge-runtime'
   } else { 'storage-api,imgproxy,vector,logflare' }
   & $supabaseCli start --workdir $target --exclude $excludedServices *> (Join-Path $target 'start.log')
   $ErrorActionPreference = 'Stop'
@@ -603,7 +640,7 @@ try {
       Write-Output "Private analyst attempts present, direct service SELECT denied, authenticated reserve denied, service reserve granted: $analystReceipt"
     }
   }
-  if ($RequireIntegrated132) {
+  if ($causalMode) {
     $causalSeed = Join-Path $repo 'packages\db\scripts\seed-gate3-causal-probe.sql'
     & docker cp $causalSeed "$($dbContainer):/tmp/gate3-causal-seed.sql" `
       *> (Join-Path $target 'causal-seed.log')
@@ -616,6 +653,23 @@ try {
       throw 'Fictional causal seed failed'
     }
     Write-Output "One-shot fictional current-question seed applied; redactor SHA-256 $redactorDigest"
+    $env:SUPABASE_URL = $values['API_URL']
+    $env:SUPABASE_SERVICE_ROLE_KEY = $service
+    $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
+    $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
+    $env:ENVOI_GATE3_PROBE_FIXTURE_REPLAY = '1'
+    $env:ENVOI_GATE3_CAUSAL_AUTH_SETUP = '1'
+    try {
+      $bindingRaw = & node (Join-Path $repo 'packages\db\scripts\bind-gate3-causal-auth.mjs')
+      if ($LASTEXITCODE -ne 0) { throw 'Disposable causal Auth binding failed' }
+      $binding = $bindingRaw | ConvertFrom-Json
+      if ($binding.respondentId -ne '90500000-0000-4000-8000-000000000060' -or
+          $binding.authUserId -notmatch '^[0-9a-f-]{36}$' -or
+          $binding.email -ne 'gate3-causal-respondent60@example.test') {
+        throw 'Disposable causal Auth binding returned an unexpected identity'
+      }
+      Write-Output 'Disposable causal respondent Auth binding confirmed by Gate 2 helper'
+    } finally { Remove-Item Env:ENVOI_GATE3_CAUSAL_AUTH_SETUP -ErrorAction SilentlyContinue }
   } else {
   $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
   if (-not (Test-Path -LiteralPath $receiptHelper -PathType Leaf)) {
@@ -697,9 +751,9 @@ try {
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
   if ($Spec -eq 'gate3-full.spec.ts') {
     $env:ENVOI_GATE3_FULL_FIXTURE = '1'
-    if ($RequireIntegrated132) {
+    if ($causalMode) {
       $env:ENVOI_GATE3_CAUSAL_FIXTURE = '1'
-      $env:ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL = 'respondent60@example.invalid'
+      $env:ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL = 'gate3-causal-respondent60@example.test'
       $env:ENVOI_GATE3_CAUSAL_INVITE_ID = 'a9740000-0000-4000-8000-000000000002'
       $env:ENVOI_GATE3_CAUSAL_EXPECTED_PROBE = 'What stood out most?'
       $env:ENVOI_GATE3_CAUSAL_NEXT_QUESTION = 'What did you compare?'
@@ -770,7 +824,7 @@ try {
       $env:ENVOI_GATE3_MOUNTED_PRIVATE_SENTINELS = '1'
     }
   }
-  if ($RequireIntegrated132) {
+  if ($causalMode) {
     $nextCli = Join-Path $repo 'apps\web\node_modules\next\dist\bin\next'
     $buildId = Join-Path $repo 'apps\web\.next\BUILD_ID'
     if (-not (Test-Path -LiteralPath $nextCli -PathType Leaf) -or
@@ -795,6 +849,12 @@ try {
       Start-Sleep -Seconds 1
     }
     if (-not $webReady) { throw 'Registered causal app endpoint did not become ready' }
+    $sdkDiagnostic = (Invoke-WebRequest -Uri 'http://127.0.0.1:3100/api/inngest' `
+      -TimeoutSec 3 -UseBasicParsing).Content | ConvertFrom-Json
+    if ($sdkDiagnostic.mode -ne 'dev' -or $sdkDiagnostic.function_count -ne 3) {
+      throw 'Built causal app did not advertise all three local worker functions'
+    }
+    Write-Output 'Built causal app SDK advertised three local worker functions'
     $queueProcess = Start-Process -FilePath $inngestCli -PassThru -WindowStyle Hidden `
       -WorkingDirectory $repo `
       -ArgumentList @('dev', '-u', 'http://127.0.0.1:3100/api/inngest',
@@ -812,6 +872,27 @@ try {
       Start-Sleep -Seconds 1
     }
     if (-not $queueReady) { throw 'Local causal queue did not become ready' }
+    $functionsReady = $false
+    for ($attempt = 0; $attempt -lt 20; $attempt++) {
+      if ($queueProcess.HasExited) { throw 'Local causal queue exited during function sync' }
+      $registered = @()
+      foreach ($functionId in @('gate1-process-saved-answer-fixture',
+          'gate3-dispatch-qualified-probe-answer')) {
+        $raw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
+          get-function envoi-labs $functionId --raw 2>$null
+        if ($LASTEXITCODE -ne 0) { break }
+        try { $function = ($raw -join '') | ConvertFrom-Json } catch { break }
+        if ($function.data.id -ne $functionId -or
+            $function.data.app.id -ne 'envoi-labs') { break }
+        $registered += $functionId
+      }
+      if ($registered.Count -eq 2) { $functionsReady = $true; break }
+      Start-Sleep -Seconds 1
+    }
+    if (-not $functionsReady) {
+      throw 'Local queue did not register both causal worker functions'
+    }
+    Write-Output 'Local queue registered saved-answer and qualified-probe worker functions'
     Write-Output "Built causal app ready; Inngest CLI hash verified; local queue ready; outcome $CausalOutcome"
   }
   Push-Location $repo
@@ -826,7 +907,7 @@ try {
       }
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
         --grep $selectedRetiredCase $Spec
-    } elseif ($RequireIntegrated132) {
+    } elseif ($causalMode) {
       $selectedCausalCase = if ($CausalOutcome -eq 'probe') {
         'saved qualified answer reaches registered fixture worker and browser shown receipt'
       } else { "registered fixture $CausalOutcome advances without a shown probe" }
@@ -835,7 +916,37 @@ try {
     } else {
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
     }
-    if ($LASTEXITCODE -ne 0) { throw "Disposable browser test failed: $Spec" }
+    if ($LASTEXITCODE -ne 0) {
+      if ($causalMode) {
+        try {
+          $counts = & docker exec $dbContainer psql -U postgres -d postgres -tAc `
+            'select (select count(*) from internal.gate3_probe_opportunities), (select count(*) from internal.gate3_probe_turns)' 2>$null
+          if ($LASTEXITCODE -eq 0 -and $counts -match '^\s*\d+\|\d+\s*$') {
+            Write-Output "Causal private opportunity/turn counts (no text): $($counts.Trim())"
+          }
+          $eventRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
+            list-events --limit 20 --raw 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $eventPage = ($eventRaw -join '') | ConvertFrom-Json
+            $eventNames = @($eventPage.data | ForEach-Object { $_.name }) |
+              Where-Object { $_ -match '^envoi/' }
+            Write-Output "Causal local queue event names (no payload): $($eventNames -join ',')"
+          }
+          $runRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
+            get-function-runs --app-id envoi-labs --limit 20 --raw 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $runPage = ($runRaw -join '') | ConvertFrom-Json
+            $runStates = @($runPage.data | ForEach-Object {
+                "$($_.functionId):$($_.status)"
+              })
+            Write-Output "Causal local worker run states (no content): $($runStates -join ',')"
+          }
+        } catch {
+          Write-Output "Causal byte-free diagnostics unavailable: $($_.Exception.GetType().Name)"
+        }
+      }
+      throw "Disposable browser test failed: $Spec"
+    }
     if ($MoneyTransition) {
       $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3100)
       try { $listener.Start() } catch {
@@ -922,7 +1033,7 @@ try {
     $cleanupIssues += "Disposable Auth directory removal failed: $($_.Exception.Message)"
   }
   Write-Output "Disposable Auth directory remains: $(Test-Path -LiteralPath $target)"
-  if ($RequireIntegrated132) {
+  if ($causalMode) {
     foreach ($port in @(3100, 8288, 8289, 50052, 50053)) {
       if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
         $cleanupIssues += "Owned causal listener remains on port $port"
