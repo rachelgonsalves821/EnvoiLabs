@@ -257,10 +257,15 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       if (dualQuote) await expect(visibleContrary).toHaveCount(0);
     });
 
-  test("retired voice manifest supporter stays current until consent revocation",
+  for (const terminalChange of ["withdrawal", "manifest-reredaction"] as const)
+  test(`retired voice manifest supporter withholds after ${terminalChange}`,
     async ({ page, baseURL }) => {
       test.skip(process.env.ENVOI_GATE3_RETIRED_SUPPORTER_FIXTURE !== "1",
         "Requires Gate 2's committed two-source fictional report fixture on a fresh stack.");
+      test.skip(terminalChange === "manifest-reredaction"
+        ? process.env.ENVOI_GATE3_RETIRED_SUPPORTER_MUTATION !== terminalChange
+        : process.env.ENVOI_GATE3_RETIRED_SUPPORTER_MUTATION === "manifest-reredaction",
+      "Select one retired-supporter mutation per freshly seeded stack.");
       test.setTimeout(120_000);
       const service = localService();
       const origin = loopbackOrigin(baseURL);
@@ -367,13 +372,25 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await downloadCurrent();
       expect(publicBodies).toHaveLength(2);
 
-      const withdrawal = await service.from("consents").insert({
-        respondent_id: "90500000-0000-4000-8000-000000000003",
-        study_id: studyId, purpose: "researcher_access", granted: false,
-        text_version: "fictional-retired-withdrawal-v1",
-        created_at: new Date(Date.now() + 2000).toISOString(),
-      });
-      expect(withdrawal.error).toBeNull();
+      if (terminalChange === "withdrawal") {
+        const withdrawal = await service.from("consents").insert({
+          respondent_id: "90500000-0000-4000-8000-000000000003",
+          study_id: studyId, purpose: "researcher_access", granted: false,
+          text_version: "fictional-retired-withdrawal-v1",
+          created_at: new Date(Date.now() + 2000).toISOString(),
+        });
+        expect(withdrawal.error).toBeNull();
+      } else {
+        // Only the unshown voice supporter changes; the displayed typed quote stays valid.
+        mutateDisposableReport("update public.transcripts set redacted_text = " +
+          "'Fictional revised voice answer' " +
+          `where answer_id = '${voiceAnswerId}'`);
+        expect(runDisposableSql("select count(*) from " +
+          `internal.gate1_published_source_receipt('${voiceAnswerId}')`)).toBe("0");
+        expect(runDisposableSql("select count(*) from " +
+          `internal.gate1_published_source_receipt('a9700000-0000-4000-8000-000000000004')`))
+          .toBe("1");
+      }
       const denied = await page.request.get(reportPath);
       expect(denied.status()).toBe(404);
       expect(denied.headers()["cache-control"]).toBe("private, no-store");
