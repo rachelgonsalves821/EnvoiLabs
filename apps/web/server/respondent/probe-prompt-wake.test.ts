@@ -3,6 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("../auth/supabase", () => ({
+  appOrigin: () => "http://localhost",
+  privateHeaders: { "Cache-Control": "private, no-store",
+    "Referrer-Policy": "no-referrer" },
   requestSession: () => ({ client: { auth: { getClaims: async () => ({
     data: { claims: { sub: "90300000-0000-4000-8000-000000000001" } }, error: null,
   }) } }, commit: (response: Response) => response }),
@@ -16,7 +19,8 @@ const body = { answerId,
   browserClockOriginId: "a9720000-0000-4000-8000-000000000007",
   browserUploadConfirmedAtMs: 1200, browserUploadKind: "text_save_response" };
 const request = () => new Request("http://localhost/api/respondent/probes/upload-clock", {
-  method: "POST", headers: { "content-type": "application/json" },
+  method: "POST", headers: { "content-type": "application/json",
+    origin: "http://localhost" },
   body: JSON.stringify(body),
 }) as NextRequest;
 

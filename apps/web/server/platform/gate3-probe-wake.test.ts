@@ -47,6 +47,25 @@ describe("default-off targeted probe wake", () => {
     expect(await scheduleUploadReceiptWake(answerId, hung, 1)).toBe("unavailable");
   });
 
+  it("reuses one event identity when an enqueue completes after the route timed out", async () => {
+    let finishFirst: (() => void) | undefined;
+    const lateSend = vi.fn((_event: NonNullable<ReturnType<typeof uploadReceiptWakeEvent>>,
+      _signal: AbortSignal) => new Promise<void>((resolve) => {
+      finishFirst = resolve;
+    }));
+    expect(await scheduleUploadReceiptWake(answerId, lateSend, 1)).toBe("unavailable");
+    // The transport does not promise cancellation. The first send may land
+    // after its HTTP caller has already received 503.
+    finishFirst?.();
+    await Promise.resolve();
+    const retrySend = vi.fn(async (_event: NonNullable<ReturnType<typeof uploadReceiptWakeEvent>>,
+      _signal: AbortSignal) => undefined);
+    expect(await scheduleUploadReceiptWake(answerId, retrySend)).toBe("sent");
+    expect(lateSend.mock.calls[0]?.[0]).toEqual(retrySend.mock.calls[0]?.[0]);
+    expect(retrySend.mock.calls[0]?.[0].id)
+      .toBe(`gate3-probe-upload-receipted:${answerId}`);
+  });
+
   it("rejects disabled, unknown or source-bearing events before any database or runner call", async () => {
     const call = vi.fn();
     const buildRequest = vi.fn(() => request);
