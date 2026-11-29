@@ -1,6 +1,7 @@
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
-import { gate3ProbeWakeFunction } from "../../inngest/platform/gate3-probe-wake";
+import { gate3ProbeWakeFunction, runGate3ProbeWakeWithRetry,
+} from "../../inngest/platform/gate3-probe-wake";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent,
   scheduleUploadReceiptWake, uploadReceiptEvent, uploadReceiptWakeEvent } from "./gate3-probe-wake";
 
@@ -12,6 +13,15 @@ const request = { purpose: "ai_followup", promptVersion: "fixture-1",
   system: "Synthetic only", messages: [{ role: "user" as const, content: "Fixture" }] };
 
 describe("default-off targeted probe wake", () => {
+  it("retries unavailable worker results but closes stale turns", async () => {
+    const event = { name: uploadReceiptEvent, data: { answerId } };
+    await expect(runGate3ProbeWakeWithRetry(event,
+      async () => "unavailable")).rejects.toThrow("probe dispatch unavailable");
+    expect(await runGate3ProbeWakeWithRetry(event, async () => "stale"))
+      .toBe("stale");
+    expect(await runGate3ProbeWakeWithRetry(event, async () => "committed"))
+      .toBe("committed");
+  });
   it("registers distinct event names without a live model caller", async () => {
     const worker = gate3ProbeWakeFunction(new Inngest({ id: "fixture" }),
       async () => "stale");

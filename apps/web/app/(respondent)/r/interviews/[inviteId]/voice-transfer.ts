@@ -89,10 +89,13 @@ async function confirm({ take, transfer, scope, signal }: VoiceTransferInput) {
     recorded.data.answer.kind === "voice" && recorded.data.answer.sessionId === scope.sessionId &&
     recorded.data.answer.guideQuestionId === scope.guideQuestionId;
   if (!valid) return 503;
-  if (reservation.uploadClock) await interviewRequest("/api/respondent/probes/upload-clock", {
-    answerId: take.answerId, browserClockOriginId: reservation.uploadClock.browserClockOriginId,
-    browserUploadConfirmedAtMs: reservation.uploadClock.atMs, browserUploadKind: "voice_object_put",
-  }, signal);
+  if (reservation.uploadClock) {
+    const clock = await interviewRequest("/api/respondent/probes/upload-clock", {
+      answerId: take.answerId, browserClockOriginId: reservation.uploadClock.browserClockOriginId,
+      browserUploadConfirmedAtMs: reservation.uploadClock.atMs, browserUploadKind: "voice_object_put",
+    }, signal);
+    if (clock.status !== 200 && clock.status !== 409) return clock.status;
+  }
   return 200;
 }
 

@@ -11,5 +11,15 @@ export function gate3ProbeWakeFunction(client: Inngest,
     id: "gate3-dispatch-qualified-probe-answer",
     triggers: [{ event: qualifiedAnswerEvent }, { event: uploadReceiptEvent }],
     concurrency: { limit: 8 }, retries: 1,
-  }, ({ event, step }) => step.run("dispatch-current-answer", () => run(event)));
+  }, ({ event, step }) => step.run("dispatch-current-answer",
+    () => runGate3ProbeWakeWithRetry(event, run)));
+}
+
+export async function runGate3ProbeWakeWithRetry(event: { name: string; data: unknown },
+  run: (event: { name: string; data: unknown }) => Promise<string>) {
+  const status = await run(event);
+  // A transient database/worker outage must use the bounded Inngest retry.
+  // A stale or denied turn is terminal and cannot trigger a provider call.
+  if (status === "unavailable") throw new Error("probe dispatch unavailable");
+  return status;
 }

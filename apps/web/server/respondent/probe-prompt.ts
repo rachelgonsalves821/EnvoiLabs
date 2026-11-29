@@ -43,6 +43,7 @@ export function createRecordProbeUploadClockHandler(schedule?:
     signal: AbortSignal) => Promise<unknown>) {
 return async function recordProbeUploadClock(request: NextRequest) {
   if (process.env.ENVOI_GATE3_PROBE_DISPATCH_ENABLED !== "true") return failure(404);
+  if (!schedule) return failure(503);
   const parsed = await input(request);
   if (parsed.error !== undefined) return failure(parsed.error);
   const receipt = RecordProbeUploadClockRequestSchema.safeParse(parsed.body);
@@ -60,7 +61,8 @@ return async function recordProbeUploadClock(request: NextRequest) {
   });
   if (error) return failure(503);
   if (data !== "recorded") return failure(409);
-  if (schedule) await scheduleUploadReceiptWake(receipt.data.answerId, schedule);
+  if (await scheduleUploadReceiptWake(receipt.data.answerId, schedule) !== "sent")
+    return actor.session.commit(failure(503));
   return actor.session.commit(reply(200, { status: "recorded" }));
 };
 }
