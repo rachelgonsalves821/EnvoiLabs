@@ -68,6 +68,9 @@ select is(public.complete_gate1_answer_job(
     supplied_qualification_digest => repeat('b', 64)) ->> 'status',
     'published', 'real synthetic qualification publishes before audio retirement');
 reset role;
+select is((select count(*) from internal.gate1_redacted_publication_receipts
+    where answer_id = 'a9b50000-0000-4000-8000-000000000001'), 1::bigint,
+    'successful qualified publication captures one immutable redacted fingerprint');
 set local role authenticated;
 set local request.jwt.claims =
     '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
@@ -81,6 +84,11 @@ reset role;
 update internal.gate1_answer_jobs set completed_at =
     clock_timestamp() - interval '62 days'
 where answer_id = 'a9b50000-0000-4000-8000-000000000001';
+select is((select count(*) from internal.gate1_redacted_publication_receipts as receipt
+    join public.transcripts as source on source.answer_id = receipt.answer_id
+        and source.redacted_source_version = receipt.source_version
+    where receipt.answer_id = 'a9b50000-0000-4000-8000-000000000001'),
+    1::bigint, 'revised job completion captures its rotated current source UUID');
 insert into public.quality_scores(session_id, score, components_json,
     decision, decided_by, created_at)
 values ('a9b30000-0000-4000-8000-000000000001', 85, '{}'::jsonb,
