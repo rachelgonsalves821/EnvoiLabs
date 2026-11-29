@@ -172,6 +172,50 @@ select ok(internal.gate3_source_current_for_publication(
     'a9b80000-0000-4000-8000-000000000001',
     repeat('a', 64), repeat('b', 64)),
     'retired-audio exact public quote source stays current without raw transcript');
+-- Make the retired voice a manifest-only supporter: a second respondent's
+-- current typed source occupies the sole displayed quote slot.
+insert into public.answers(id, session_id, study_id, guide_question_id,
+    kind, sequence)
+values ('a9be0000-0000-4000-8000-000000000001',
+    'a9bc0000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001',
+    'a9b10000-0000-4000-8000-000000000001', 'text', 1);
+insert into public.transcripts(id, answer_id, study_id, provider, model,
+    latency_ms, cost_micros)
+values ('a9bf0000-0000-4000-8000-000000000001',
+    'a9be0000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'typed', 'none', 0, 0);
+insert into pii.transcript_raw(transcript_id, raw_text)
+values ('a9bf0000-0000-4000-8000-000000000001',
+    'Fictional private typed answer');
+insert into internal.gate1_answer_jobs(answer_id)
+values ('a9be0000-0000-4000-8000-000000000001');
+create temp table claimed_typed as select null::jsonb as payload;
+grant select, update on claimed_typed to service_role;
+set local role service_role;
+update claimed_typed set payload = public.claim_gate1_answer_job(
+    'a9be0000-0000-4000-8000-000000000001');
+select is(public.complete_gate1_answer_job(
+    'a9be0000-0000-4000-8000-000000000001',
+    (select (payload ->> 'leaseId')::uuid from claimed_typed),
+    supplied_redacted_text => 'Fictional displayed typed answer',
+    supplied_redaction_passed => true,
+    supplied_policy_digest => repeat('a', 64),
+    supplied_qualification_digest => repeat('b', 64)) ->> 'status',
+    'published', 'second qualified source can occupy the displayed quote');
+reset role;
+delete from public.evidence_quotes
+where id = 'a9b80000-0000-4000-8000-000000000001';
+insert into public.evidence_quotes(id, finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version)
+select 'a9b80000-0000-4000-8000-000000000002',
+    'a9b70000-0000-4000-8000-000000000001', source.id,
+    source.study_id, 0, char_length(source.redacted_text),
+    source.redacted_text, source.redacted_source_version
+from public.transcripts as source
+where source.answer_id = 'a9be0000-0000-4000-8000-000000000001';
+update public.findings set count = 2
+where id = 'a9b70000-0000-4000-8000-000000000001';
 set local role authenticated;
 set local request.jwt.claims =
     '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
@@ -180,16 +224,30 @@ select ok(public.attest_gate3_reviewed_support(
     'a9b70000-0000-4000-8000-000000000001',
     '90200000-0000-4000-8000-000000000001',
     'a9bd0000-0000-4000-8000-000000000001',
-    (select jsonb_build_array(jsonb_build_object('transcriptId',
-        source.id, 'sourceVersion', source.redacted_source_version))
+    (select jsonb_agg(jsonb_build_object('transcriptId',
+        source.id, 'sourceVersion', source.redacted_source_version)
+        order by source.id)
         from public.transcripts as source
-        where source.answer_id = 'a9b50000-0000-4000-8000-000000000001')),
-    'MFA reviewer attests the qualified retired-audio supporter');
+        where source.answer_id in (
+            'a9b50000-0000-4000-8000-000000000001',
+            'a9be0000-0000-4000-8000-000000000001'))),
+    'MFA reviewer attests displayed text and manifest-only retired voice');
 reset role;
 select ok(internal.gate3_reviewed_support_current(
     'a9b60000-0000-4000-8000-000000000001',
     repeat('a', 64), repeat('b', 64)),
-    'reviewed supporter remains current with ten approved respondents');
+    'manifest-only retired voice remains current with ten approved respondents');
+set local role service_role;
+select ok((public.read_gate3_reviewed_support_snapshot(
+    'a9b60000-0000-4000-8000-000000000001') -> 'sourceRespondents')
+    @> (select jsonb_build_array(jsonb_build_object(
+        'transcriptId', source.id,
+        'sourceVersion', source.redacted_source_version,
+        'respondentId', '90500000-0000-4000-8000-000000000003'::uuid))
+        from public.transcripts as source
+        where source.answer_id = 'a9b50000-0000-4000-8000-000000000001'),
+    'private snapshot includes the nondisplayed retired voice source');
+reset role;
 set local role authenticated;
 set local request.jwt.claims =
     '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
