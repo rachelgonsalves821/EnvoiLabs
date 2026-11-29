@@ -2656,6 +2656,10 @@ export type Database = {
         }
         Returns: string
       }
+      reserve_gate2_test_webhook_provider_reads: {
+        Args: { supplied_provider: string; supplied_reads: number }
+        Returns: boolean
+      }
       reserve_gate2_unfilled_slot_refund: {
         Args: {
           supplied_auth_user_id: string

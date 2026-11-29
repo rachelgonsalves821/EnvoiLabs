@@ -31,6 +31,7 @@ bash "$db_dir/scripts/test-analyst-deadline-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-payout-retry-lease.sh" "$test_dir"
+bash "$db_dir/scripts/test-test-webhook-budget-concurrency.sh" "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" consent
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" study_consent

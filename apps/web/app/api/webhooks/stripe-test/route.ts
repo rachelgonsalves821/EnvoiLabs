@@ -10,6 +10,8 @@ import { verifyStripeTestCheckoutHint } from
   "../../../../server/platform/gate2-stripe-webhook";
 import { gate2TestProviderIsolated } from
   "../../../../server/platform/gate2-test-provider-isolation";
+import { reserveGate2TestWebhookReads } from
+  "../../../../server/platform/gate2-test-webhook-budget";
 
 export async function POST(request: NextRequest) {
   if (process.env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED !== "true") return failure(404);
@@ -33,6 +35,8 @@ export async function POST(request: NextRequest) {
   // A valid signed event from this Stripe account can belong to another
   // product. Only our stored Checkout identity may initiate reconciliation.
   if (!checkout) return reply(200, { status: "ignored" });
+  if (!await reserveGate2TestWebhookReads(trusted, "stripe", 3))
+    return failure(503);
   const db = createGate2PaidStudyDatabase(trusted);
   const provider = createStripeTestPaymentObserver({ secretKey });
   const success = hint.type === "checkout.session.completed" ||

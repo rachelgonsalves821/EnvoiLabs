@@ -2,16 +2,18 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/webhooks/stripe-test/route";
 
-const { verify, lookup, wave, reconcileLaunch, reconcileObservation,
+const { verify, lookup, wave, budget, reconcileLaunch, reconcileObservation,
   makeDb, makeProvider } = vi.hoisted(() => ({
-  verify: vi.fn(), lookup: vi.fn(), wave: vi.fn(), reconcileLaunch: vi.fn(),
+  verify: vi.fn(), lookup: vi.fn(), wave: vi.fn(), budget: vi.fn(), reconcileLaunch: vi.fn(),
   reconcileObservation: vi.fn(), makeDb: vi.fn(), makeProvider: vi.fn(),
 }));
 vi.mock("./platform/gate2-stripe-webhook", () =>
   ({ verifyStripeTestCheckoutHint: verify }));
 vi.mock("./auth/supabase", async (original) => ({
   ...await original<typeof import("./auth/supabase")>(),
-  trustedClient: () => ({ rpc: wave, from: () => {
+  trustedClient: () => ({ rpc: (name: string, args: unknown) =>
+    name === "reserve_gate2_test_webhook_provider_reads"
+      ? budget(name, args) : wave(name, args), from: () => {
     const query = { select: () => query, eq: () => query, maybeSingle: lookup };
     return query;
   } }),
@@ -46,6 +48,7 @@ function enabled() {
     error: null });
   makeDb.mockReturnValue({}); makeProvider.mockReturnValue({});
   wave.mockResolvedValue({ data: { created: 0, remaining: 0 }, error: null });
+  budget.mockResolvedValue({ data: true, error: null });
 }
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
@@ -80,6 +83,16 @@ describe("signed test Checkout webhook route", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "ignored" });
     expect(makeProvider).not.toHaveBeenCalled();
+  });
+  it("denies an exhausted provider-read budget before adapter construction", async () => {
+    enabled();
+    budget.mockResolvedValueOnce({ data: false, error: null });
+    expect((await POST(request())).status).toBe(503);
+    expect(budget).toHaveBeenCalledWith(
+      "reserve_gate2_test_webhook_provider_reads",
+      { supplied_provider: "stripe", supplied_reads: 3 });
+    expect(makeProvider).not.toHaveBeenCalled();
+    expect(reconcileLaunch).not.toHaveBeenCalled();
   });
   it("uses current provider state to launch and safely replay", async () => {
     enabled();

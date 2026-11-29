@@ -9,7 +9,9 @@ const { lookup, wave, makeDb, makeProvider } = vi.hoisted(() => ({
 }));
 vi.mock("./auth/supabase", async (original) => ({
   ...await original<typeof import("./auth/supabase")>(),
-  trustedClient: () => ({ rpc: wave, from: () => {
+  trustedClient: () => ({ rpc: (name: string, args: unknown) =>
+    name === "reserve_gate2_test_webhook_provider_reads"
+      ? Promise.resolve({ data: true, error: null }) : wave(name, args), from: () => {
     const query = { select: () => query, eq: () => query, maybeSingle: lookup };
     return query;
   } }),

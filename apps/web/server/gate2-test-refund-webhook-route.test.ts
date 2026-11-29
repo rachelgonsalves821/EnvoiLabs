@@ -2,9 +2,9 @@ import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/webhooks/stripe-test-refund/route";
 
-const { verify, lookup, makeRefundDb, getRefund, createRefund,
+const { verify, lookup, budget, makeRefundDb, getRefund, createRefund,
   makePaidDb, makePaymentObserver, reconcile } = vi.hoisted(() => ({
-  verify: vi.fn(), lookup: vi.fn(), makeRefundDb: vi.fn(),
+  verify: vi.fn(), lookup: vi.fn(), budget: vi.fn(), makeRefundDb: vi.fn(),
   getRefund: vi.fn(), createRefund: vi.fn(), makePaidDb: vi.fn(),
   makePaymentObserver: vi.fn(), reconcile: vi.fn(),
 }));
@@ -12,7 +12,9 @@ vi.mock("./platform/gate2-stripe-webhook", () =>
   ({ verifyStripeTestRefundHint: verify }));
 vi.mock("./auth/supabase", async (original) => ({
   ...await original<typeof import("./auth/supabase")>(),
-  trustedClient: () => ({}),
+  trustedClient: () => ({ rpc: async (name: string) =>
+    name === "reserve_gate2_test_webhook_provider_reads"
+      ? budget(name) : { data: null, error: { code: "42883" } } }),
 }));
 vi.mock("./platform/gate2-refund-db", () => ({
   readGate2RefundWebhookClaim: lookup,
@@ -56,6 +58,7 @@ function enabled() {
   makeRefundDb.mockReturnValue({ record: vi.fn().mockResolvedValue(true) });
   makePaidDb.mockReturnValue({}); makePaymentObserver.mockReturnValue({});
   reconcile.mockResolvedValue("refunded");
+  budget.mockResolvedValue({ data: true, error: null });
 }
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
@@ -86,6 +89,12 @@ describe("signed test refund webhook route", () => {
     enabled(); lookup.mockResolvedValueOnce(null);
     expect(await (await POST(request())).json()).toEqual({ status: "ignored" });
     expect(getRefund).not.toHaveBeenCalled();
+  });
+  it("denies an exhausted read budget before fetching the provider refund", async () => {
+    enabled(); budget.mockResolvedValueOnce({ data: false, error: null });
+    expect((await POST(request())).status).toBe(503);
+    expect(getRefund).not.toHaveBeenCalled();
+    expect(reconcile).not.toHaveBeenCalled();
   });
   it("re-fetches the exact provider refund and records one immutable state on replay", async () => {
     enabled();

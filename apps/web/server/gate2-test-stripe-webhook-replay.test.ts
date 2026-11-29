@@ -76,6 +76,8 @@ function fixture() {
       return query;
     },
     async rpc(name: string, args: Record<string, unknown>) {
+      if (name === "reserve_gate2_test_webhook_provider_reads")
+        return { data: true, error: null };
       if (args.supplied_study_id !== studyId || args.supplied_quote_id !== quoteId)
         return { data: null, error: { code: "23514" } };
       if (name === "launch_gate2_paid_study_checked") {

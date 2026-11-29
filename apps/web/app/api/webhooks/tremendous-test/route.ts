@@ -13,6 +13,8 @@ import { createTremendousSandboxOrderResolver,
   "../../../../server/platform/gate2-tremendous-webhook-process";
 import { gate2TestProviderIsolated } from
   "../../../../server/platform/gate2-test-provider-isolation";
+import { reserveGate2TestWebhookReads } from
+  "../../../../server/platform/gate2-test-webhook-budget";
 
 export async function POST(request: NextRequest) {
   if (process.env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED !== "true") return failure(404);
@@ -29,6 +31,8 @@ export async function POST(request: NextRequest) {
   if (!hint) return failure(400);
   const trusted = trustedClient();
   if (!trusted) return failure(503);
+  if (!await reserveGate2TestWebhookReads(trusted, "tremendous", 3))
+    return failure(503);
   const provider = createTremendousSandboxPayoutProvider({ apiKey,
     recipient: (payoutId) => readGate2SandboxPayoutRecipient(trusted, payoutId) });
   const result = await reconcileTremendousSandboxHint(hint, {
