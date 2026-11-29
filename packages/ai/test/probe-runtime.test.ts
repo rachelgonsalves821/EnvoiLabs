@@ -87,6 +87,36 @@ describe("probe runtime", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("aborts an in-flight fictional provider at the shared decision deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      let observedSignal: AbortSignal | undefined;
+      const receipts: unknown[] = [];
+      const generate = vi.fn((_request: ProbeAttempt["request"], signal?: AbortSignal) => {
+        observedSignal = signal;
+        return new Promise<LLMResponse>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("cancelled")),
+            { once: true });
+        });
+      });
+      const observed = observeAiCalls(provider(generate), (receipt) => receipts.push(receipt),
+        { nextAttempt: () => ({ operationId: "d7200000-0000-4000-8000-000000000810",
+          attemptId: "d7200000-0000-4000-8000-000000000811" }) });
+      const pending = decideProbe(attempt, { provider: observed,
+        currentTurnId: () => "answer-1", authorize, timeoutMs: 10 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(observedSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await pending).toEqual({ action: "next", turnId: "answer-1",
+        outcome: "timeout" });
+      expect(observedSignal?.aborted).toBe(true);
+      expect(receipts).toEqual([expect.objectContaining({ purpose: "ai_followup",
+        outcome: "timeout", costMicros: null })]);
+      expect(JSON.stringify(receipts)).not.toContain("Fictional answer");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("renders a valid probe and measures confirmation through browser paint", async () => {
     const decision = await decideProbe(attempt, { provider: provider(async () => response({ action: "probe",
       text: "What happened next?" })), currentTurnId: () => "answer-1", authorize, timeoutMs: 50 });

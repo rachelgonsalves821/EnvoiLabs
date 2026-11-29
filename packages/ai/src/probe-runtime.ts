@@ -55,10 +55,14 @@ export async function decideProbe(attempt: ProbeAttempt, runtime: ProbeRuntime):
   if (attempt.request.purpose !== "ai_followup") return next("error");
   const schedule = runtime.schedule ?? setTimeout;
   const cancel = runtime.cancel ?? clearTimeout;
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const deadline = new Promise<{ kind: "timeout" }>((resolve) => {
-      timer = schedule(() => resolve({ kind: "timeout" }), runtime.timeoutMs);
+      timer = schedule(() => {
+        resolve({ kind: "timeout" });
+        controller.abort();
+      }, runtime.timeoutMs);
     });
     const authorized = await Promise.race([
       runtime.authorize(attempt).then((value) => ({ kind: "authorized" as const, value }),
@@ -70,7 +74,8 @@ export async function decideProbe(attempt: ProbeAttempt, runtime: ProbeRuntime):
     if (runtime.currentTurnId() !== attempt.turnId) return next("superseded");
     if (authorized.kind === "error" || authorized.value !== true) return next("error");
     const result = await Promise.race([
-      runtime.provider.generate(attempt.request).then(({ output }) => ({ kind: "output" as const, output }),
+      runtime.provider.generate(attempt.request, controller.signal).then(
+        ({ output }) => ({ kind: "output" as const, output }),
         () => ({ kind: "error" as const })),
       deadline,
     ]);
