@@ -214,6 +214,10 @@ select 'a9b80000-0000-4000-8000-000000000002',
     source.redacted_text, source.redacted_source_version
 from public.transcripts as source
 where source.answer_id = 'a9be0000-0000-4000-8000-000000000001';
+select ok(internal.gate3_source_current_for_publication(
+    'a9b80000-0000-4000-8000-000000000002',
+    repeat('a', 64), repeat('b', 64)),
+    'the live displayed typed quote is current before policy revocation');
 update public.findings set count = 2
 where id = 'a9b70000-0000-4000-8000-000000000001';
 set local role authenticated;
@@ -274,7 +278,7 @@ select is((select count(*) from internal.gate1_published_source_receipt(
     'a9b50000-0000-4000-8000-000000000001')), 0::bigint,
     'revoked publication policy withholds the redacted receipt');
 select ok(not internal.gate3_source_current_for_publication(
-    'a9b80000-0000-4000-8000-000000000001',
+    'a9b80000-0000-4000-8000-000000000002',
     repeat('a', 64), repeat('b', 64)),
     'policy revocation also withholds the public quote source');
 select ok(not internal.gate3_reviewed_support_current(
