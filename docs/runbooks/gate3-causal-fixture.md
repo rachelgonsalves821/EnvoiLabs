@@ -92,6 +92,11 @@ prints only the decision action, qualification latency, remaining server
 decision budget and currentness booleans; it never prints the qualified text.
 Capture it before the disposable stack is torn down. A turn count alone does
 not show whether a decision was written or is still readable.
+The `targeted_answer_ready_now` and `turn_ready_now` fields describe only the
+instant of that query. Both can be false after the six-second deadline even
+if they were briefly true earlier; use the worker-stage trace to reconstruct
+the pre-deadline path and never treat a late false as proof of an earlier
+authorization failure.
 For a fresh local rerun, set `ENVOI_GATE3_PROBE_TRACE=1` only on the loopback
 app. Its fixture worker logs RPC names from a fixed allowlist, presence/error
 status, elapsed time, provider entry/return and terminal worker status. It
