@@ -30,9 +30,11 @@ param(
   [switch]$RetiredSupporter,
   [switch]$RetiredSupporterReredaction,
   [switch]$MoneyTransition,
-  [ValidateRange(10000, 60000)][int]$PortBase = 54321
+  [ValidateRange(10000, 60000)][int]$PortBase = 54321,
+  [ValidateRange(0, 60000)][int]$InbucketPort = 0
 )
 $ErrorActionPreference = 'Stop'
+$mailPort = if ($InbucketPort -eq 0) { $PortBase + 3 } else { $InbucketPort }
 $integrated130OrLater = $RequireIntegrated130 -or $RequireIntegrated131
 $report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or
   $RequireIntegrated127 -or $integrated130OrLater
@@ -113,6 +115,10 @@ if ($RetiredSupporterReredaction -and (-not $RequireIntegrated131 -or
     $MoneyTransition -or $RetiredSupporter -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321)) {
   throw 'Retired supporter re-redaction requires one mounted case on exact 131 fixed loopback'
+}
+if ($InbucketPort -ne 0 -and -not ($RequireIntegrated131 -and
+    $RetiredSupporterReredaction -and $InbucketPort -eq 54334)) {
+  throw 'Alternate disposable mail port is limited to the selected exact-131 re-redaction case'
 }
 if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
     $RetiredSupporterReredaction -or
@@ -345,7 +351,7 @@ if ($DualQuote) {
 }
 $shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
 foreach ($port in @(3100, $shadowPort, $PortBase, ($PortBase + 1),
-    ($PortBase + 2), ($PortBase + 3), ($PortBase + 4)) | Select-Object -Unique) {
+    ($PortBase + 2), $mailPort, ($PortBase + 4)) | Select-Object -Unique) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
   try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
   finally { $listener.Stop() }
@@ -357,10 +363,10 @@ try {
   if ($PortBase -ne 54321) {
     $config = $config.Replace('port = 54321', "port = $PortBase")
     $config = $config.Replace('port = 54322', "port = $($PortBase + 1)")
-    $config = $config.Replace('port = 54324', "port = $($PortBase + 3)")
     $config = $config.Replace('shadow_port = 54320', "shadow_port = $($PortBase + 4)")
     $config += "`n[studio]`nport = $($PortBase + 2)`n"
   }
+  $config = $config.Replace('port = 54324', "port = $mailPort")
   Set-Content -LiteralPath (Join-Path $target 'supabase\config.toml') -Value $config
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\migrations') -Destination (Join-Path $target 'supabase') -Recurse
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\templates') -Destination (Join-Path $target 'supabase') -Recurse
@@ -585,7 +591,7 @@ try {
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
-  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = "http://127.0.0.1:$($PortBase + 3)"
+  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = "http://127.0.0.1:$mailPort"
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
   if ($Spec -eq 'gate3-full.spec.ts') {
     $env:ENVOI_GATE3_FULL_FIXTURE = '1'
