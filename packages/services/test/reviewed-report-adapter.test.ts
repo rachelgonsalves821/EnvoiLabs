@@ -105,6 +105,35 @@ describe("reviewed report database adapter", () => {
     expect(db.rpc).toHaveBeenCalledTimes(2);
   });
 
+  it("withholds authored percentages below 30 from publish and fresh JSON reads", async () => {
+    const reportId = "a9700000-0000-4000-8000-000000000030";
+    const db = { rpc: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    for (const unsafe of [
+      { ...content, executiveAnswer: "70% ordered soup" },
+      { ...content, themes: [{ ...content.themes[0]!, claim: "70 percent ordered soup" }] },
+    ]) {
+      const payload = { report: { id: reportId, studyId: quote.studyId, summary: unsafe } };
+      db.rpc.mockResolvedValue({ data: payload, error: null });
+      expect(await publishReviewedReport(db, reportId, unsafe,
+        ["a9700000-0000-4000-8000-000000000007"], policy, reviews)).toBe(false);
+      expect(await loadCurrentQualifiedReport(db, quote.studyId)).toBeNull();
+      expect(await loadQualifiedReport(db, quote.studyId, reportId)).toBeNull();
+    }
+    expect(db.rpc).toHaveBeenCalledTimes(4);
+    const safe = { ...content, executiveAnswer: "One of ten ordered soup for $2",
+      themes: [{ ...content.themes[0]!, supportingQuotes: [
+        { ...content.themes[0]!.supportingQuotes[0]!, exactText: "70% quoted by a respondent" },
+      ] }] };
+    db.rpc.mockResolvedValue({ data: { report: { id: reportId,
+      studyId: quote.studyId, summary: safe } }, error: null });
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).not.toBeNull();
+    const larger = { ...content, executiveAnswer: "70% ordered soup",
+      themes: [{ ...content.themes[0]!, total: 30 }] };
+    db.rpc.mockResolvedValue({ data: { report: { id: reportId,
+      studyId: quote.studyId, summary: larger } }, error: null });
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).not.toBeNull();
+  });
+
   it("reads only a complete private reviewer-support identity snapshot", async () => {
     const reportId = "a9700000-0000-4000-8000-000000000006";
     const respondentId = "90500000-0000-4000-8000-000000000001";
