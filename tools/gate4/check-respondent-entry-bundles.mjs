@@ -20,15 +20,30 @@ function routeModules(next, route) {
   return manifest.clientModules;
 }
 
+export function decodeChunkFiles(chunks, suffix = "client module") {
+  if (!Array.isArray(chunks) || chunks.length === 0
+    || !chunks.every((chunk) => typeof chunk === "string")) {
+    throw new Error(`Incomplete chunks for ${suffix}.`);
+  }
+  // Next 16 webpack emits [chunk id, relative file] pairs. Turbopack emits
+  // absolute /_next/ URLs. Reject a mixed or unknown shape rather than count
+  // only part of the route.
+  if (chunks.every((chunk) => chunk.startsWith("/_next/static/chunks/"))) {
+    return chunks.map((chunk) => chunk.slice("/_next/".length));
+  }
+  if (chunks.length % 2 === 0
+    && chunks.every((chunk, index) => index % 2 === 0
+      ? !chunk.includes("/") : chunk.startsWith("static/chunks/"))) {
+    return chunks.filter((_, index) => index % 2 === 1);
+  }
+  throw new Error(`Unknown chunk layout for ${suffix}.`);
+}
+
 function moduleFiles(modules, suffix) {
   const entries = Object.entries(modules).filter(([key]) =>
     key.replaceAll("\\", "/").endsWith(suffix));
   if (entries.length !== 1) throw new Error(`Expected one ${suffix} client module; found ${entries.length}.`);
-  const chunks = entries[0][1]?.chunks;
-  if (!Array.isArray(chunks) || chunks.length < 2 || chunks.length % 2 !== 0) {
-    throw new Error(`Incomplete chunks for ${suffix}.`);
-  }
-  return chunks.filter((_, index) => index % 2 === 1);
+  return decodeChunkFiles(entries[0][1]?.chunks, suffix);
 }
 
 function measured(next, file) {
