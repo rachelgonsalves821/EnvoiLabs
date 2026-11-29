@@ -23,6 +23,30 @@ describe("researcher report display and export flow", () => {
     unsubscribe();
   });
 
+  it("keeps the directional label, counts, price and Unicode quote in a safe small-study CSV", async () => {
+    const safe = { ...current, summary: { ...current.summary,
+      executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",
+      themes: [{ ...current.summary.themes[0]!, claim: "1 of 10 mentioned the $2 fee",
+        total: 10, confidence: "low", supportingQuotes: [
+          { ...quote, endChar: 12, exactText: "I said 70% 🍲" },
+        ] }] } };
+    const controller = new ReportUiController({ readCurrent: async () => safe }, studyId);
+    expect((await controller.refresh()).kind).toBe("ready");
+    const csv = await controller.requestExport();
+    expect(csv).toContain('"Directional qualitative"');
+    expect(csv).toContain('"1","10","low","supporting","I said 70% 🍲"');
+    expect(csv).toContain('"1 of 10 mentioned the $2 fee"');
+  });
+
+  it("does not render or export an unreviewed percentage claim for ten respondents", async () => {
+    const unsafe = { ...current, summary: { ...current.summary,
+      themes: [{ ...current.summary.themes[0]!, claim: "70% liked the fee",
+        total: 10, confidence: "low" }] } };
+    const controller = new ReportUiController({ readCurrent: async () => unsafe }, studyId);
+    expect(await controller.refresh()).toEqual({ kind: "withheld", canExport: false });
+    expect(await controller.requestExport()).toBeNull();
+  });
+
   it("hands a renderer only the freshly rechecked, reviewed report", async () => {
     const changed = { ...current, summary: { ...current.summary,
       themes: [{ ...current.summary.themes[0]!, supportingQuotes: [

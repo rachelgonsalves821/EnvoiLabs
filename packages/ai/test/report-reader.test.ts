@@ -94,6 +94,51 @@ describe("qualified report view and export boundary", () => {
     }
   });
 
+  it("withholds numeric percentages in public findings below thirty completes", async () => {
+    for (const changed of [
+      { executiveAnswer: "70% preferred soup", claim: "A diner ordered soup" },
+      { executiveAnswer: "One order", claim: "70 percent preferred soup" },
+      { executiveAnswer: "One order", claim: "70 per cent preferred soup" },
+    ]) {
+      const candidate = { ...current, summary: { ...current.summary,
+        executiveAnswer: changed.executiveAnswer, themes: [
+          { ...current.summary.themes[0]!, claim: changed.claim, total: 10,
+            confidence: "low" },
+        ] } };
+      const port = { readCurrent: vi.fn().mockResolvedValue(candidate) };
+      expect(await readReportDisplay(port, studyId)).toMatchObject({ kind: "withheld" });
+      expect(await exportCurrentReport(port, studyId)).toBeNull();
+    }
+    const unknownPopulation = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [] } };
+    expect((await readReportDisplay({ readCurrent: async () => unknownPopulation }, studyId)).kind)
+      .toBe("withheld");
+    const mixedPopulation = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [
+        { ...current.summary.themes[0]!, count: 18, total: 30, confidence: "high" },
+        { ...current.summary.themes[0]!, count: 1, total: 10, confidence: "low" },
+      ] } };
+    expect((await readReportDisplay({ readCurrent: async () => mixedPopulation }, studyId)).kind)
+      .toBe("withheld");
+    const quoted = { ...current, summary: { ...current.summary,
+      executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",
+      themes: [{ ...current.summary.themes[0]!, claim: "1 of 10 mentioned the $2 fee",
+        total: 10, confidence: "low", supportingQuotes: [
+          { ...quote, endChar: 12, exactText: "I said 70% 🍲" },
+        ] }] } };
+    expect((await readReportDisplay({ readCurrent: async () => quoted }, studyId)).kind)
+      .toBe("ready");
+    expect(await exportCurrentReport({ readCurrent: async () => quoted }, studyId))
+      .toContain("I said 70% 🍲");
+    const larger = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [
+        { ...current.summary.themes[0]!, claim: "70 percent preferred soup",
+          count: 18, total: 30, confidence: "high" },
+      ] } };
+    expect((await readReportDisplay({ readCurrent: async () => larger }, studyId)).kind)
+      .toBe("ready");
+  });
+
   it("withholds a quote repeated or assigned to both evidence sides", async () => {
     for (const changed of [
       { supportingQuotes: [quote, quote], contradictingQuotes: [] },

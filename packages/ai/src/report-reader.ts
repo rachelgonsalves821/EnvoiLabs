@@ -47,6 +47,9 @@ const fields = (value: Record<string, unknown>, expected: readonly string[]) =>
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const nonblank = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+/** Qualitative reports below 30 completes must not display numeric percentages as findings. */
+const numericPercentage = (value: string): boolean =>
+  /\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b)/iu.test(value);
 
 function quote(value: unknown, studyId: string): value is PublicReportQuote {
   if (!record(value) || !fields(value, ["studyId", "transcriptId", "sourceVersion",
@@ -94,6 +97,11 @@ function snapshot(value: unknown, studyId: string): value is PublicReportSnapsho
   return fields(summary, ["version", "executiveAnswer", "themes", "hypotheses"])
     && summary.version === 2 && nonblank(summary.executiveAnswer)
     && Array.isArray(summary.themes) && summary.themes.every((item) => theme(item, studyId))
+    && (!numericPercentage(summary.executiveAnswer)
+      || (summary.themes.length > 0 && summary.themes.every((item) =>
+        (item as PublicReportTheme).total >= 30)))
+    && summary.themes.every((item) => (item as PublicReportTheme).total >= 30
+      || !numericPercentage((item as PublicReportTheme).claim))
     // Migration 189 withholds every nonempty hypothesis set until its
     // evidence-linked reviewer contract exists. Mirror that rule at display.
     && Array.isArray(summary.hypotheses) && summary.hypotheses.length === 0
