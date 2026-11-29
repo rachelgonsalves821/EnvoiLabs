@@ -54,4 +54,19 @@ describe("clock receipt to fictional probe wake", () => {
     expect((await createRecordProbeUploadClockHandler()(request())).status).toBe(503);
     expect(fixture.rpc).not.toHaveBeenCalled();
   });
+
+  it("waits after durable clock persistence before sending a fictional event", async () => {
+    vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
+    fixture.rpc.mockResolvedValue({ data: "recorded", error: null });
+    let release!: () => void;
+    const hold = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
+    const send = vi.fn().mockResolvedValue(undefined);
+    const pending = createRecordProbeUploadClockHandler(send, hold)(request());
+    await vi.waitFor(() => expect(hold).toHaveBeenCalledWith(answerId));
+    expect(fixture.rpc).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+    release();
+    expect((await pending).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 });

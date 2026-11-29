@@ -3,33 +3,12 @@ import type { ProbeRpc } from "@envoi-labs/services/probe-turn";
 import { sweepDueProbeRenders, sweepDueProbeTimeouts,
 } from "@envoi-labs/services/probe-turn";
 import { trustedClient } from "../auth/supabase";
-import { dispatchGate3ProbeWake } from "./gate3-probe-wake";
+import { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
+import { awaitGate3ProbeBeforeDispatch } from "./gate3-probe-race-fixture";
+import { dispatchGate3ProbeWake, qualifiedAnswerEvent, uploadReceiptEvent,
+} from "./gate3-probe-wake";
 
-/** The first causal wake can run only on a disposable local stack. This is not
- * an authorization path for an external model or a hosted preview. */
-export function gate3ProbeFixtureConfig(env: NodeJS.ProcessEnv) {
-  if (env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME
-    && !["probe", "no_probe", "error", "timeout"].includes(
-      env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME)) return null;
-  if (env.ENVOI_GATE3_PROBE_DISPATCH_ENABLED !== "true"
-    || env.ENVOI_GATE3_PROBE_FIXTURE_REPLAY !== "1"
-    || env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
-    || !["development", "production"].includes(env.NODE_ENV ?? "") || env.VERCEL_ENV
-    || env.INNGEST_DEV !== "1" || !env.SUPABASE_SERVICE_ROLE_KEY?.trim())
-    return null;
-  try {
-    const url = new URL(env.SUPABASE_URL ?? "");
-    const app = new URL(env.ENVOI_APP_ORIGIN ?? "");
-    const queue = env.INNGEST_BASE_URL ? new URL(env.INNGEST_BASE_URL) : null;
-    if (url.protocol !== "http:"
-      || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)
-      || app.protocol !== "http:"
-      || !["127.0.0.1", "localhost", "[::1]"].includes(app.hostname)
-      || (queue && (queue.protocol !== "http:"
-        || !["127.0.0.1", "localhost", "[::1]"].includes(queue.hostname)))) return null;
-  } catch { return null; }
-  return { client: { isDev: true } } as const;
-}
+export { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
 
 export function fictionalProbeProvider(mode: "probe" | "no_probe" | "error" | "timeout"):
 LLMProvider { return {
@@ -50,6 +29,10 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
   const service = call ? null : trustedClient();
   if (!call && !service) return "unavailable" as const;
   const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
+  if ((event.name === qualifiedAnswerEvent || event.name === uploadReceiptEvent)
+    && event.data && typeof event.data === "object" && !Array.isArray(event.data)
+    && "answerId" in event.data && typeof event.data.answerId === "string")
+    await awaitGate3ProbeBeforeDispatch(event.data.answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;
   return dispatchGate3ProbeWake(event, { enabled: true, call: rpc,

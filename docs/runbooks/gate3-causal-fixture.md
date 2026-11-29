@@ -77,3 +77,24 @@ answer ID, matching one-row opportunity/decision snapshot, displayed or
 terminal outcome, and the registered Inngest function result without logging
 the private answer or service key. Shut down the app, Inngest and disposable
 Supabase stack and verify their listeners and containers are gone.
+
+## Optional current-answer race rehearsal
+
+On a single-process loopback app only, set `ENVOI_GATE3_PROBE_RACE_FIXTURE=1`
+and a fresh 32-character-or-longer `ENVOI_GATE3_PROBE_RACE_SECRET` containing
+only letters, digits, underscores and hyphens. The route is unavailable unless
+the fictional probe configuration above is also current. Send the secret only
+in `x-envoi-fictional-race-secret` to
+`/api/internal/fixtures/gate3-probe-hold`; never put it in the URL or logs.
+
+Before saving the fictional answer, POST `{ "action": "arm" }` and retain the
+returned opaque token. The first matching answer clock receipt binds that hold
+to its answer ID. GET `?token=<token>` until it reports `held` and the exact
+saved answer ID. The upload-clock route has already committed its receipt but
+has not sent its wake; a qualified wake racing it is also held before the
+current-source read. After the test changes the answer, consent or source,
+POST `{ "action": "release", "token": "...", "answerId": "..." }`.
+An incorrect answer ID cannot release the hold. The hold expires after nine
+seconds and fails the upload-clock request closed. This process-local fixture
+does not prove a cross-process worker race; the runner must verify a single
+app process and capture the worker completion plus private opportunity status.

@@ -1,0 +1,84 @@
+import type { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GET, POST } from "../../app/api/internal/fixtures/gate3-probe-hold/route";
+import { awaitGate3ProbeAfterReceipt, awaitGate3ProbeBeforeDispatch,
+  gate3ProbeHoldStatus } from "./gate3-probe-race-fixture";
+
+const answerId = "a9720000-0000-4000-8000-000000000005";
+const otherAnswerId = "a9720000-0000-4000-8000-000000000006";
+const secret = "fictional_local_race_secret_32_chars_only";
+const path = "http://127.0.0.1:3100/api/internal/fixtures/gate3-probe-hold";
+
+function localFixture() {
+  vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
+  vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "1");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("INNGEST_DEV", "1");
+  vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-only");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("INNGEST_BASE_URL", "");
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("VERCEL_ENV", "");
+  vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
+  vi.stubEnv("ENVOI_GATE3_PROBE_RACE_SECRET", secret);
+}
+
+function request(body: unknown, headers: Record<string, string> = {}) {
+  return new Request(path, { method: "POST", headers: {
+    "content-type": "application/json", "x-envoi-fictional-race-secret": secret,
+    ...headers }, body: JSON.stringify(body) }) as NextRequest;
+}
+
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+
+describe("fictional post-receipt probe hold", () => {
+  it("is absent without the explicit local gate and secret", async () => {
+    expect((await POST(request({ action: "arm" }))).status).toBe(404);
+    localFixture();
+    expect((await POST(request({ action: "arm" }, {
+      "x-envoi-fictional-race-secret": "wrong" }))).status).toBe(404);
+    expect((await POST(new Request(path.replace("127.0.0.1", "example.test"), {
+      method: "POST", headers: { "content-type": "application/json",
+        "x-envoi-fictional-race-secret": secret },
+      body: JSON.stringify({ action: "arm" }),
+    }) as NextRequest)).status).toBe(404);
+    vi.stubEnv("VERCEL_ENV", "preview");
+    expect((await POST(request({ action: "arm" }))).status).toBe(404);
+  });
+
+  it("binds one answer ID and holds both receipt and worker until release", async () => {
+    localFixture();
+    const armed = await POST(request({ action: "arm" }));
+    expect(armed.status).toBe(200);
+    const { token } = await armed.json() as { token: string };
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "armed", answerId: null });
+    const receipt = awaitGate3ProbeAfterReceipt(answerId);
+    const worker = awaitGate3ProbeBeforeDispatch(answerId);
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held", answerId });
+    expect((await GET(new Request(`${path}?token=${token}`, { headers: {
+      "x-envoi-fictional-race-secret": secret },
+    }) as NextRequest)).status).toBe(200);
+    await expect(awaitGate3ProbeBeforeDispatch(otherAnswerId)).resolves.toBeUndefined();
+    expect((await POST(request({ action: "release", token,
+      answerId: otherAnswerId }))).status).toBe(409);
+    expect((await POST(request({ action: "release", token, answerId }))).status).toBe(200);
+    await expect(receipt).resolves.toBeUndefined();
+    await expect(worker).resolves.toBeUndefined();
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "released", answerId });
+  });
+
+  it("fails closed after a bounded abandoned hold", async () => {
+    localFixture();
+    vi.useFakeTimers();
+    const armed = await POST(request({ action: "arm" }));
+    const { token } = await armed.json() as { token: string };
+    const pending = awaitGate3ProbeAfterReceipt(answerId);
+    const denial = expect(pending).rejects.toThrow("Fictional probe hold expired");
+    await vi.advanceTimersByTimeAsync(9_000);
+    await denial;
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "expired", answerId });
+    await expect(awaitGate3ProbeBeforeDispatch(answerId))
+      .rejects.toThrow("Fictional probe hold expired");
+  });
+});

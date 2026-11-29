@@ -40,7 +40,8 @@ export async function markProbeShown(request: NextRequest) {
 
 export function createRecordProbeUploadClockHandler(schedule?:
   (event: NonNullable<ReturnType<typeof uploadReceiptWakeEvent>>,
-    signal: AbortSignal) => Promise<unknown>) {
+    signal: AbortSignal) => Promise<unknown>,
+  afterReceipt?: (answerId: string) => Promise<void>) {
 return async function recordProbeUploadClock(request: NextRequest) {
   if (process.env.ENVOI_GATE3_PROBE_DISPATCH_ENABLED !== "true") return failure(404);
   if (!schedule) return failure(503);
@@ -61,6 +62,8 @@ return async function recordProbeUploadClock(request: NextRequest) {
   });
   if (error) return failure(503);
   if (data !== "recorded") return failure(409);
+  try { await afterReceipt?.(receipt.data.answerId); }
+  catch { return actor.session.commit(failure(503)); }
   if (await scheduleUploadReceiptWake(receipt.data.answerId, schedule) !== "sent")
     return actor.session.commit(failure(503));
   return actor.session.commit(reply(200, { status: "recorded" }));
