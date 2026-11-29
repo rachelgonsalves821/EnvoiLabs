@@ -4,6 +4,7 @@ import { StudyTrackingResponseSchema } from "@envoi-labs/contracts";
 import { Chip } from "@envoi-labs/ui";
 import { useEffect, useState } from "react";
 import { stateLabels, trackingCopy as copy } from "./copy";
+import { fictionalRefundLabel } from "./fictional-refund-label";
 import { StudyTranscriptsPanel } from "./study-transcripts-panel";
 import styles from "./tracking.module.css";
 
@@ -15,6 +16,7 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
 }) {
   const [snapshot, setSnapshot] = useState<Tracking | null>(initial);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [refundLabel, setRefundLabel] = useState<string | null>(null);
   const { studyId } = initial;
 
   useEffect(() => {
@@ -56,6 +58,38 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
     };
   }, [studyId]);
 
+  useEffect(() => {
+    if (!fictionalPayment) return;
+    const lifetime = new AbortController();
+    let reading = false;
+    async function refreshRefund() {
+      if (document.hidden || reading) return;
+      reading = true;
+      try {
+        const response = await fetch(`/api/researcher/studies/${studyId}/receipt`, {
+          cache: "no-store", credentials: "same-origin", redirect: "error",
+          signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(10_000)]),
+        });
+        const directives = response.headers.get("cache-control")?.toLowerCase().split(",")
+          .map((item) => item.trim()) ?? [];
+        const label = response.ok && directives.includes("private")
+          && directives.includes("no-store")
+          ? fictionalRefundLabel(await response.json(), studyId) : null;
+        if (!lifetime.signal.aborted) setRefundLabel(label);
+      } catch {
+        if (!lifetime.signal.aborted) setRefundLabel(null);
+      } finally { reading = false; }
+    }
+    void refreshRefund();
+    const interval = window.setInterval(() => { void refreshRefund(); }, 5_000);
+    document.addEventListener("visibilitychange", refreshRefund);
+    return () => {
+      lifetime.abort();
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshRefund);
+    };
+  }, [fictionalPayment, studyId]);
+
   if (!snapshot) return <p role="status">{copy.accessEnded}</p>;
   return (
     <>
@@ -67,6 +101,8 @@ export function StudyTrackingPanel({ initial, targetCompletes, fictionalPayment 
             className={styles.simulatedMoney}>
             Fictional product test · Payment simulated. No card charged.
           </p>}
+          {fictionalPayment && refundLabel && <p data-testid="gate3-fictional-refund-inline"
+            className={styles.simulatedMoney} role="status">{refundLabel}</p>}
         </div>
         <p className={styles.progress} aria-live="polite">
           <strong>{snapshot.completed} of {targetCompletes}</strong> {copy.completes}
