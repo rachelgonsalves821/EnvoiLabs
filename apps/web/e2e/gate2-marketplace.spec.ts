@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -15,6 +15,8 @@ import { issueGate2SandboxVisaBatch } from "../server/platform/gate2-visa-batch-
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
 import { localFictionalIssuerClient } from "./support/local-fictional-issuer";
+import { installSyntheticMicrophone, submitSyntheticRecording } from
+  "./respondent/voice-fixture";
 
 const core = [
   "What made you look for a meal?", "What did you compare?",
@@ -42,6 +44,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
     const typedDb = db as unknown as SupabaseClient<Database>;
     const researcherEmail = `gate2-market-researcher-${randomUUID()}@example.test`;
     const fullWalkthrough = process.env.ENVOI_GATE5_FULL_WALKTHROUGH === "1";
+    const voiceCompletion = process.env.ENVOI_GATE5_VOICE_COMPLETION === "1";
     const org = fullWalkthrough
       ? await db.from("organizations").select("id")
         .eq("id", "90100000-0000-4000-8000-000000000001").single()
@@ -95,6 +98,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await profilePage.getByRole("button", { name: "Save and continue" }).click();
           await expect(profilePage.getByRole("heading", { name: "Choose what to share" }))
             .toBeVisible();
+          if (voiceCompletion) {
+            await profilePage.getByRole("checkbox", { name: /Record my voice answers/ }).check();
+            await profilePage.getByRole("checkbox", { name: /Turn my voice answers into text/ }).check();
+          }
           await profilePage.getByRole("checkbox", { name: /Keep my study answers/ }).check();
           await profilePage.getByRole("checkbox",
             { name: /Share my redacted answers with researchers/ }).check();
@@ -313,6 +320,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       const respondentContext = await browser.newContext({ baseURL: origin });
       try {
         const respondent = await respondentContext.newPage();
+        if (voiceCompletion) await installSyntheticMicrophone(respondent);
         await respondent.goto("/r/signup");
         await respondent.getByLabel("Email address").fill(respondentEmail);
         await respondent.getByRole("checkbox", { name: /18 or older/ }).check();
@@ -394,10 +402,33 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         }
         for (const [index, question] of core.entries()) {
           await expect(respondent.getByRole("heading", { name: question })).toBeVisible();
-          await respondent.getByRole("textbox", { name: "Type your answer" })
-            .fill(index === 0 ? fictionalPrivateSource
-              : `Synthetic answer ${index + 1} about a meal decision`);
-          await respondent.getByRole("button", { name: "Save answer" }).click();
+          if (voiceCompletion && index === core.length - 1) {
+            const putRequest = respondent.waitForRequest((request) =>
+              request.method() === "PUT" &&
+              new URL(request.url()).pathname.startsWith(
+                "/storage/v1/object/upload/sign/gate1-interview-audio/"));
+            const voice = await submitSyntheticRecording(respondent);
+            const bytes = (await putRequest).postDataBuffer();
+            expect(bytes?.length).toBeGreaterThan(0);
+            expect(voice.kind).toBe("voice");
+            const storedAnswer = await db.from("answers")
+              .select("audio_object_id,session_id,kind")
+              .eq("id", voice.id).single();
+            expect(storedAnswer.error).toBeNull();
+            expect(storedAnswer.data?.kind).toBe("voice");
+            expect(storedAnswer.data?.audio_object_id).toBeTruthy();
+            const stored = await db.storage.from("gate1-interview-audio")
+              .download(`${voice.sessionId}/${storedAnswer.data?.audio_object_id}`);
+            expect(stored.error).toBeNull();
+            const downloaded = Buffer.from(await stored.data!.arrayBuffer());
+            expect(createHash("sha256").update(downloaded).digest("hex"))
+              .toBe(createHash("sha256").update(bytes!).digest("hex"));
+          } else {
+            await respondent.getByRole("textbox", { name: "Type your answer" })
+              .fill(index === 0 ? fictionalPrivateSource
+                : `Synthetic answer ${index + 1} about a meal decision`);
+            await respondent.getByRole("button", { name: "Save answer" }).click();
+          }
         }
         await expect(respondent.getByRole("heading", { name: "You’ve answered every question" })).toBeVisible();
         await respondent.getByRole("button", { name: "Submit interview" }).click();
@@ -424,6 +455,12 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           supplied_components: { synthetic: true }, supplied_reason: null,
         });
         expect(replay.error).toBeNull();
+        if (voiceCompletion) {
+          await page.goto(`/app/studies/${study.data.id}`);
+          await expect(page.getByRole("region", { name: "Study tracking" }))
+            .toContainText("1 of 10 completed interviews");
+          return;
+        }
         await respondent.reload();
         await expect(respondent.getByRole("heading", { name: "Earned" }).locator("..").getByText("$5.00"))
           .toBeVisible();

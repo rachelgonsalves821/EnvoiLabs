@@ -8,6 +8,7 @@ param(
     'source-unqualified', 'reviewer-membership')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
+  [switch]$VoiceCompletion,
   [switch]$IssuerRecovery,
   [switch]$Gate4Recovery,
   [switch]$MobileTrace,
@@ -58,18 +59,24 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
 }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
 if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
-      'researcher/mounted-report.spec.ts') -or
+      'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts') -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321 -or
-    $FullWalkthrough -or $DualQuote -or $MoneyTransition -or
+    ($FullWalkthrough -and -not $VoiceCompletion) -or $DualQuote -or $MoneyTransition -or
     $IssuerRecovery -or $Gate4Recovery -or $MobileTrace -or
     ($Spec -eq 'gate3-full.spec.ts' -and
       ($RetiredSupporter -or $RetiredSupporterReredaction)) -or
     ($Spec -eq 'researcher/mounted-report.spec.ts' -and
-      -not ($RetiredSupporter -xor $RetiredSupporterReredaction)))) {
+      -not ($RetiredSupporter -xor $RetiredSupporterReredaction)) -or
+    ($Spec -eq 'gate2-marketplace.spec.ts' -and -not $VoiceCompletion))) {
   throw 'Exact 131 selector requires one opt-in Gate 3 desktop case on fixed loopback'
 }
 if ($Spec -eq 'gate3-full.spec.ts' -and -not $RequireIntegrated131) {
   throw 'Gate 3 full browser fixture requires the exact 131 selector'
+}
+if ($VoiceCompletion -and -not ($RequireIntegrated131 -and
+    $Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
+    $Project -eq 'desktop-chromium' -and $PortBase -eq 54321)) {
+  throw 'Real fictional voice completion requires exact 131 full marketplace loopback mode'
 }
 if ($DualQuote -and ($Spec -ne 'researcher/mounted-report.spec.ts' -or
     $Scenario -notin @('withdrawal', 'reredaction', 'source-unqualified') -or
@@ -117,8 +124,8 @@ if ($RetiredSupporterReredaction -and (-not $RequireIntegrated131 -or
   throw 'Retired supporter re-redaction requires one mounted case on exact 131 fixed loopback'
 }
 if ($InbucketPort -ne 0 -and -not ($RequireIntegrated131 -and
-    $RetiredSupporterReredaction -and $InbucketPort -eq 54334)) {
-  throw 'Alternate disposable mail port is limited to the selected exact-131 re-redaction case'
+    ($RetiredSupporterReredaction -or $VoiceCompletion) -and $InbucketPort -eq 54334)) {
+  throw 'Alternate disposable mail port is limited to selected exact-131 cases'
 }
 if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
     $RetiredSupporterReredaction -or
@@ -371,7 +378,8 @@ try {
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\migrations') -Destination (Join-Path $target 'supabase') -Recurse
   Copy-Item -LiteralPath (Join-Path $repo 'packages\db\templates') -Destination (Join-Path $target 'supabase') -Recurse
   $ErrorActionPreference = 'Continue'
-  $excludedServices = if ($Spec -eq 'gate2-screening-storage.spec.ts') {
+  $excludedServices = if ($Spec -eq 'gate2-screening-storage.spec.ts' -or
+      $VoiceCompletion) {
     'imgproxy,vector,logflare'
   } else { 'storage-api,imgproxy,vector,logflare' }
   & $supabaseCli start --workdir $target --exclude $excludedServices *> (Join-Path $target 'start.log')
@@ -615,6 +623,7 @@ try {
     if ($Gate4Recovery) { $env:ENVOI_GATE5_PREPARE_GATE4 = '1' }
     if ($FullWalkthrough) {
       $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
+      if ($VoiceCompletion) { $env:ENVOI_GATE5_VOICE_COMPLETION = '1' }
       $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
       if ($MobileTrace) { $env:ENVOI_GATE5_MOBILE_TRACE = '1' }
       $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
