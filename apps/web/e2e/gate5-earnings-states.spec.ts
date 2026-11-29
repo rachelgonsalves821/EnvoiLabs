@@ -20,6 +20,27 @@ function expectPrivate(response: { headers(): Record<string, string> }) {
   expect(response.headers()["content-type"]).toContain("application/json");
 }
 
+function directResearcherReceipt(container: string, subject: string,
+  studyId: string, aal: "aal1" | "aal2") {
+  const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(subject) || !uuid.test(studyId))
+    throw new Error("Direct receipt requires disposable UUID identities");
+  const claims = JSON.stringify({ sub: subject, role: "authenticated", aal });
+  const sql = `begin;
+set local role authenticated;
+select set_config('request.jwt.claim.sub', '${subject}', true);
+select set_config('request.jwt.claims', '${claims}', true);
+select 'RECEIPT:' || coalesce(
+  public.read_gate2_current_researcher_receipt('${studyId}'::uuid)::text, 'null');
+rollback;`;
+  const output = execFileSync("docker", ["exec", "-i", container,
+    "psql", "-U", "postgres", "-d", "postgres", "-At", "-q",
+    "-v", "ON_ERROR_STOP=1"], { input: sql, encoding: "utf8" });
+  const line = output.split(/\r?\n/).find((value) => value.startsWith("RECEIPT:"));
+  if (!line) throw new Error("Direct authenticated receipt RPC returned no snapshot");
+  return JSON.parse(line.slice("RECEIPT:".length)) as Record<string, unknown> | null;
+}
+
 test.describe("Gate 5 fictional Earnings isolation", () => {
   test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1",
     "Requires the disposable local Auth and database stack.");
@@ -252,6 +273,22 @@ $receipt$;`;
             terms_version: "synthetic-test", terms_accepted_at: new Date().toISOString(),
           });
           expect(membership.error).toBeNull();
+          const otherOrganization = await db.from("organizations")
+            .insert({ name: "Other fictional receipt tenant" }).select("id").single();
+          if (otherOrganization.error || !otherOrganization.data)
+            throw new Error("Other fictional tenant setup failed");
+          const otherEmail = `gate5-money-other-tenant-${randomUUID()}@example.test`;
+          const otherAccount = await db.auth.admin.createUser({
+            email: otherEmail, email_confirm: true,
+          });
+          if (otherAccount.error || !otherAccount.data.user)
+            throw new Error("Other fictional researcher Auth failed");
+          const otherMembership = await db.from("researchers").insert({
+            auth_user_id: otherAccount.data.user.id,
+            organization_id: otherOrganization.data.id,
+            terms_version: "synthetic-test", terms_accepted_at: new Date().toISOString(),
+          });
+          expect(otherMembership.error).toBeNull();
           const researcher = await browser.newContext({ baseURL: origin });
           try {
             const page = await researcher.newPage();
@@ -262,6 +299,11 @@ $receipt$;`;
               "/api/researcher/auth/callback");
             await page.goto(link.href);
             await expect(page).toHaveURL(/\/app\/mfa$/);
+            const preMfa = await page.request.get(
+              `/api/researcher/studies/${firstStudy}/receipt`);
+            expect(preMfa.status()).toBe(403);
+            expectPrivate(preMfa);
+            expect(await preMfa.json()).toEqual({ ok: false });
             await page.getByRole("button", { name: "Show setup key" }).click();
             const secret = (await page.locator("main code").textContent())?.trim();
             if (!secret) throw new Error("Disposable MFA setup key missing");
@@ -284,6 +326,43 @@ $receipt$;`;
             expectPrivate(unverifiedReceipt);
             expect((await unverifiedReceipt.json()).simulationProvenance)
               .toBe("unverified");
+            const directFictional = directResearcherReceipt(container,
+              account.data.user.id, firstStudy, "aal2");
+            const directUnverified = directResearcherReceipt(container,
+              account.data.user.id, unverifiedStudy, "aal2");
+            expect(directFictional).toMatchObject({ studyId: firstStudy,
+              totalCents: 10000, simulationProvenance: "fictional" });
+            expect(directUnverified).toMatchObject({ studyId: unverifiedStudy,
+              totalCents: 10000, simulationProvenance: "unverified" });
+            expect(directResearcherReceipt(container, account.data.user.id,
+              firstStudy, "aal1")).toBeNull();
+            expect(directResearcherReceipt(container, otherAccount.data.user.id,
+              firstStudy, "aal2")).toBeNull();
+            const otherResearcher = await browser.newContext({ baseURL: origin });
+            try {
+              const otherPage = await otherResearcher.newPage();
+              await otherPage.goto("/app/sign-in");
+              await otherPage.getByLabel("Email address").fill(otherEmail);
+              await otherPage.getByRole("button", { name: "Send sign-in link" }).click();
+              const otherLink = await deliveredEmail(otherPage, otherEmail, origin,
+                "/api/researcher/auth/callback");
+              await otherPage.goto(otherLink.href);
+              await expect(otherPage).toHaveURL(/\/app\/mfa$/);
+              await otherPage.getByRole("button", { name: "Show setup key" }).click();
+              const otherSecret = (await otherPage.locator("main code").textContent())?.trim();
+              if (!otherSecret) throw new Error("Other fictional MFA setup key missing");
+              await otherPage.getByLabel("Authenticator code")
+                .fill(totp(otherSecret, Date.now()));
+              await otherPage.getByRole("button", { name: "Verify and continue" }).click();
+              await expect(otherPage.getByRole("heading", { name: "New study" })).toBeVisible();
+              const crossTenant = await otherPage.request.get(
+                `/api/researcher/studies/${firstStudy}/receipt`);
+              expect(crossTenant.status()).toBe(404);
+              expectPrivate(crossTenant);
+              expect(await crossTenant.json()).toEqual({ ok: false });
+            } finally {
+              await otherResearcher.close();
+            }
             await researcher.storageState({
               path: join(requireTransitionDir(), "money-researcher-state.json"),
             });
