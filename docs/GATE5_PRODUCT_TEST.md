@@ -1,5 +1,23 @@
 # December 5 fictional marketplace walkthrough
 
+**2026-11-29 current causal and refund checkpoint:** The latest exact-132
+fictional refund UI case passed 1/1 on combined app `1337ae1`, original-font
+BUILD_ID `2ef1oiiz4FfaBL8VA0Dfr`: signed-in tracking showed 11/12, an
+immutable $10 one-slot reservation, and the adjacent fictional refund label.
+The injected provider made one create and one same-key read; no Stripe call or
+settlement was made. On the newer combined app `91bd0c5`, original-font
+clock-enabled BUILD_ID `tuMGWV8tSnmq2prqTQC1T`, four separately reset
+registered-worker Chromium cases applied 132 migrations each: `no_probe` and
+`error` passed 1/1; `probe` and `timeout` failed their visible follow-up/next
+question assertions. In both red cases, the saved-answer job completed in one
+attempt, but the single turn was undecided after its deadline and one local
+worker run was still active at teardown. All Auth directories, recovery
+markers and project-named containers were removed. Causal probe acceptance is
+open pending Gate 2/3's decision-stage correction; the 131 intercepted browser
+case is separate and does not close it. The current local 132 receipts do not
+establish protected-preview isolation, a real TEST Visa order, physical-device
+timing, or Gate 1–4 acceptance.
+
 **2026-11-28 combined 117-migration fictional follow-up:** Clean coordinator/unpushed application `84004ca921538ec4bae4aec31642296c023a1d2e` was pinned in a separate disposable checkout with only clean Gate 5 `7cfccb4` runner and strict local issuer helper/test overlaid. Contracts/core/AI and original-font Next webpack build passed, BUILD_ID `3EBWSWtSKTs3oIL8kBBO8`; web typecheck and strict helper Vitest 3/3 passed. A fresh `-FullWalkthrough -RequireIntegrated117` stack applied `117|t|t|t` (071/151/189) and `117|t|t|t|t|t|t|t` (195–201). It verified the fictional issuer was NOLOGIN and migration 201's analyst attempt ledger was private: table present, direct service SELECT denied, authenticated reserve denied, service reserve granted (`t|f|f|t`). Selected desktop Chromium then passed the full fictional marketplace case **1/1 in 3.3m** (body 3.1m): ten distinct reviewed completes, removal/replacement, five invented verified referrals/$5 vested, same-study current-qualified report/export and injected mocked issuer outage/recovery with TEST route off. Command exit 0, `.last-run.json` passed, `.gate5-auth` absent, named containers zero. This is not a live analyst dispatch, real TEST Visa order, protected preview, physical-device/LCP result or Gate 1–4 acceptance; 114/116 receipts remain separate.
 
 **2026-11-28 combined 116-migration issuer and full-journey checkpoint:** Coordinator clean/unpushed application `fd6b00ed012f0919f3ef7013265f7ac62fedcbb7` was built in a separate detached checkout with original Manrope, webpack BUILD_ID `DJy1y1yVyZkSLaIKzeHct`; contracts/core/AI build and web typecheck passed. The coordinator source already contained the Gate 5 fixture/runner except that its later consent-recovery test section was retained. Only clean Gate 5 `66e9929` test helper/parser and its focused test were overlaid after the app build. A fresh `-IssuerRecovery -RequireIntegrated116` stack applied `116|t|t|t` (071/151/189) and `116|t|t|t|t|t|t` (195–200), verified the disposable fictional issuer was NOLOGIN, and passed desktop Chromium **1/1 in 1.3m** after the helper parser correction. A separate fresh `-FullWalkthrough -RequireIntegrated116` stack applied the same exact migrations and passed desktop Chromium **1/1 in 2.3m**: ten distinct reviewed approved completions with removal/replacement, five fictional verified referrals/$5 vested, same-study current-qualified report/export, and the injected one-order outage/retry path with the protected TEST route off. Both runs exited 0, `.last-run.json` passed, Auth directories were absent and named containers were zero. The first two short attempts were **red** before any provider POST because the helper expected psql's `t/f` display rather than PostgreSQL `boolean::text` `true/false`; the owner correction has focused Vitest 2/2. No real TEST order, payment, hosted preview, physical-device/LCP pass or Gate 1–4 acceptance is claimed. The earlier 114 and prospective isolated 115 receipts remain separate.
