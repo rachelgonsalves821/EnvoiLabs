@@ -390,4 +390,3 @@ create or replace function public.read_gate3_analyst_snapshot(
         and (select count(distinct (policy_digest,
             qualification_digest)) from qualified) = 1;
 $$;
-
