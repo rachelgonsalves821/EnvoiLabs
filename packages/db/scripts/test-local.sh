@@ -27,6 +27,8 @@ supabase test db --workdir "$test_dir"
 bash "$db_dir/scripts/test-analyst-deadline-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
@@ -44,3 +46,4 @@ elif ! cmp -s -- "$generated" "$types_file"; then
     printf 'Database types are out of date. Run bash packages/db/scripts/test-local.sh --update-types.\n' >&2
     exit 1
 fi
+
