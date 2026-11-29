@@ -22,6 +22,7 @@ function validClaim(data) {
 
 export function createGate1DatabasePorts(client, {
   answerId = null, createTranscriber, redact = null, policyDigest = null, qualificationDigest = null,
+  wakeQualifiedAnswer = null,
 }) {
   if (policyDigest !== null && (typeof policyDigest !== "string" || !hash.test(policyDigest))) {
     throw new Error("Configure a valid Gate 1 redaction policy digest.");
@@ -59,6 +60,7 @@ export function createGate1DatabasePorts(client, {
     },
     redact,
     async complete(lease, { transcription, redactedText }) {
+      const qualified = redactedText && policyDigest && qualificationDigest;
       const outcome = await rpc("complete_gate1_answer_job", {
         ...leaseArgs(lease),
         ...(transcription ? {
@@ -66,12 +68,23 @@ export function createGate1DatabasePorts(client, {
           supplied_model: transcription.model, supplied_latency_ms: transcription.latencyMs,
           supplied_cost_micros: transcription.costMicros,
         } : {}),
-        ...(redactedText && policyDigest && qualificationDigest ? {
+        ...(qualified ? {
           supplied_redacted_text: redactedText, supplied_redaction_passed: true, supplied_policy_digest: policyDigest,
           supplied_qualification_digest: qualificationDigest,
         } : {}),
       });
       if (!completionStates.has(outcome?.status)) throw new Error("Gate 1 worker received an invalid completion.");
+      if (outcome.status === "published" && qualified && wakeQualifiedAnswer) {
+        // An unavailable wake cannot undo a committed transcript or justify
+        // reprocessing the private recording.
+        try {
+          if (await wakeQualifiedAnswer(lease.answerId) === "unavailable") {
+            console.warn("Gate 1 qualified answer wake unavailable.");
+          }
+        } catch {
+          console.warn("Gate 1 qualified answer wake unavailable.");
+        }
+      }
       return outcome.status;
     },
     async retry(lease) {
@@ -96,7 +109,7 @@ function configuredTranscriber(env, durationMs) {
   return openai && groq ? withTranscriptionFallback(openai, groq) : openai ?? groq;
 }
 
-export async function runConfiguredGate1AnswerJob(env, answerId = null, redactor = null) {
+export async function runConfiguredGate1AnswerJob(env, answerId = null, redactor = null, wakeQualifiedAnswer = null, deadline) {
   if (answerId !== null && !uuid.test(answerId)) throw new Error("Supply a valid Gate 1 answer ID.");
   const url = new URL(env.SUPABASE_URL);
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -106,8 +119,10 @@ export async function runConfiguredGate1AnswerJob(env, answerId = null, redactor
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
   });
   return runGate1AnswerJob(createGate1DatabasePorts(client, {
-    ...redactor, answerId, createTranscriber: (durationMs) => configuredTranscriber(env, durationMs),
-  }));
+    ...redactor, answerId,
+    wakeQualifiedAnswer: wakeQualifiedAnswer && ((id) => deadline?.aborted ? "ineligible" : wakeQualifiedAnswer(id, deadline)),
+    createTranscriber: (durationMs) => configuredTranscriber(env, durationMs),
+  }), deadline);
 }
 
 async function main(args, env) {

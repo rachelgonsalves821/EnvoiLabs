@@ -26,7 +26,10 @@ async function matchesRecording(bytes: Uint8Array<ArrayBuffer>, audio: Recording
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("") === audio.sha256;
 }
 
-export async function runGate1AnswerJob(ports: Gate1ProcessingPorts): Promise<Completion | "idle" | "retry"> {
+export async function runGate1AnswerJob(
+  ports: Gate1ProcessingPorts, deadline?: AbortSignal,
+): Promise<Completion | "idle" | "retry"> {
+  if (deadline?.aborted) return "idle";
   const claim = await ports.claim();
   if (!claim) return "idle";
   const lease = { answerId: claim.answerId, leaseId: claim.leaseId };
@@ -39,13 +42,16 @@ export async function runGate1AnswerJob(ports: Gate1ProcessingPorts): Promise<Co
   } else {
     const transcriber = ports.transcriber;
     try {
-      if (transcriber) {
+      if (transcriber && !deadline?.aborted) {
         const audio = await ports.readRecording(claim.audio.storagePath);
         if (await matchesRecording(audio, claim.audio)) {
           if (!await ports.validate(lease)) return "stale";
-          transcription = await transcriber.transcribe({
-            audio, mediaType: claim.audio.mime, authorizeAdditionalAttempt: () => ports.validate(lease),
-          });
+          if (!deadline?.aborted) {
+            transcription = await transcriber.transcribe({
+              audio, mediaType: claim.audio.mime, ...(deadline ? { signal: deadline } : {}),
+              authorizeAdditionalAttempt: () => ports.validate(lease),
+            });
+          }
         }
       }
     } catch (error) {
