@@ -30,6 +30,7 @@ declare source record;
 begin
     if new.result_status <> 'published' or not (
         old.result_status is distinct from new.result_status
+        or old.completed_at is distinct from new.completed_at
         or old.source_hash is distinct from new.source_hash
         or old.processing_revision is distinct from new.processing_revision
         or old.publication_revision is distinct from new.publication_revision
@@ -210,8 +211,9 @@ returns boolean language sql stable security definer set search_path = pg_catalo
     );
 $$;
 
--- Apply the same retired-audio read identity to the restricted analyst snapshot.
-create or replace function public.read_gate3_analyst_snapshot(
+-- Apply the retired-audio identity only to the private candidate reader;
+-- migration 193's reviewer-attested public wrapper remains in force.
+create or replace function public.read_gate3_analyst_candidate_snapshot(
     supplied_study_id uuid, supplied_quote_id uuid,
     supplied_researcher_auth_user_id uuid, supplied_provider_model text,
     supplied_prompt_version text, supplied_prompt_digest text
