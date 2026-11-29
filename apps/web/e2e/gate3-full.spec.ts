@@ -256,6 +256,18 @@ test("saved qualified answer reaches registered fixture worker and browser shown
     const respondent = await respondentPage(browser, origin,
       process.env.ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL!);
     try {
+      const sessionReads: Array<Promise<{ status: number; probe: boolean;
+        pending: boolean }>> = [];
+      respondent.page.on("response", (response) => {
+        if (response.request().method() !== "POST"
+          || !response.url().endsWith("/api/respondent/sessions/start")) return;
+        sessionReads.push(response.json().then((body: unknown) => {
+          const value = body && typeof body === "object"
+            ? body as Record<string, unknown> : {};
+          return { status: response.status(), probe: value.currentProbe != null,
+            pending: value.probePending === true };
+        }).catch(() => ({ status: response.status(), probe: false, pending: false })));
+      });
       await respondent.page.goto(`/r/interviews/${process.env.ENVOI_GATE3_CAUSAL_INVITE_ID}`);
       await expect(respondent.page.getByLabel("Type your answer")).toBeVisible();
       const saved = respondent.page.waitForRequest((request) =>
@@ -292,7 +304,37 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       expect(duplicate.headers()["cache-control"]).toBe("private, no-store");
       const probeHeading = respondent.page.getByRole("heading", {
         name: "What stood out most?" });
-      await expect(probeHeading).toBeVisible();
+      try {
+        await expect(probeHeading).toBeVisible();
+      } catch (cause) {
+        const reads = await Promise.all(sessionReads);
+        const { data, error } = await localService().rpc(
+          "read_gate3_probe_opportunity_snapshot", { supplied_study_id: studyId });
+        const snapshot = data && typeof data === "object" && !Array.isArray(data)
+          ? data as { recordedCount?: number; items?: Array<Record<string, unknown>> }
+          : null;
+        const matches = snapshot?.items?.filter((item) => item.answerId === answerId) ?? [];
+        const item = matches[0];
+        const outcomes = new Set(["no_probe", "error", "timeout"]);
+        const deadline = item?.decisionDeadlineAt;
+        const deadlineExpired = typeof deadline === "string"
+          && Date.parse(deadline) <= Date.now();
+        const category = error ? "snapshot_unavailable"
+          : matches.length !== 1 ? "opportunity_missing_or_duplicate"
+          : outcomes.has(String(item?.outcome)) ? "committed_next"
+          : item?.outcome === "invalidated" || item?.outcome === "withheld"
+            ? "stale_or_unqualified"
+          : item?.outcome === "pending_render" && reads.some((read) => read.probe)
+            ? "browser_read_probe_but_did_not_render"
+          : item?.outcome === "pending_render" ? "committed_probe_unreadable_or_not_polled"
+          : "undecided_or_other";
+        throw new Error(`Fictional probe not shown: ${JSON.stringify({ category,
+          recordedCount: snapshot?.recordedCount, matchingCount: matches.length,
+          outcome: item?.outcome, currentQualified: item?.currentQualified,
+          currentTurn: item?.currentTurn, hasProbeId: typeof item?.probeId === "string",
+          deadlineExpired, sessionReads: reads, pageVisible: await respondent.page.evaluate(
+            () => document.visibilityState === "visible") })}`, { cause });
+      }
       await expect(probeHeading).toBeFocused();
       await expect.poll(() => shownResponses.length).toBe(1);
       const shown = shownResponses[0]!;
