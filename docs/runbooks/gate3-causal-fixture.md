@@ -70,7 +70,7 @@ For Gate 3's opt-in browser case, use:
 | `ENVOI_GATE3_CAUSAL_INVITE_ID` | `a9740000-0000-4000-8000-000000000002` |
 | `ENVOI_GATE3_CAUSAL_EXPECTED_PROBE` | `What stood out most?` for the probe case |
 | `ENVOI_GATE3_CAUSAL_NEXT_QUESTION` | `What did you compare?` for terminal cases |
-| `ENVOI_GATE3_PROBE_FIXTURE_OUTCOME` and `ENVOI_GATE3_CAUSAL_OUTCOME` | Both `no_probe`, `error`, or `timeout` on separately reset stacks when the matching browser assertion exists; omit for the probe case |
+| `ENVOI_GATE3_PROBE_FIXTURE_OUTCOME` and `ENVOI_GATE3_CAUSAL_OUTCOME` | Set both identically to `probe`, `no_probe`, `error`, or `timeout` on separately reset stacks |
 
 Run only the selected causal browser case on each reset stack. Capture the
 answer ID, matching one-row opportunity/decision snapshot, displayed or
