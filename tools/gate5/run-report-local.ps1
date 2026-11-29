@@ -274,6 +274,7 @@ if ($report125OrLater) {
   if ($RequireIntegrated130) {
     foreach ($required in @(
         'packages\db\migrations\20261124021200_gate1_retired_audio_redacted_source.sql',
+        'packages\db\migrations\20261124021300_gate3_small_study_claim_guard.sql',
         'packages\db\migrations\20261124021400_gate3_retired_audio_support.sql',
         'packages\db\fixtures\gate3_retired_supporter_report.sql')) {
       if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
@@ -401,11 +402,11 @@ try {
         }
         if ($RequireIntegrated130) {
           $retiredReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
-            "select bool_or(version='20261124021200'),bool_or(version='20261124021400') from supabase_migrations.schema_migrations"
-          if ($LASTEXITCODE -ne 0 -or $retiredReceipt -ne 't|t') {
-            throw "Exact 130 migrations 212/214 not applied: $retiredReceipt"
+            "select bool_or(version='20261124021200'),bool_or(version='20261124021300'),bool_or(version='20261124021400') from supabase_migrations.schema_migrations"
+          if ($LASTEXITCODE -ne 0 -or $retiredReceipt -ne 't|t|t') {
+            throw "Exact 130 migrations 212/213/214 not applied: $retiredReceipt"
           }
-          Write-Output "Integrated retired source and support migrations 212/214: $retiredReceipt"
+          Write-Output "Integrated retired source, small-study and support migrations 212/213/214: $retiredReceipt"
         }
       }
     }
