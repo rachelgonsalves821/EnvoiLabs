@@ -29,6 +29,8 @@ bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-retired-supporter-fixture.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
@@ -38,12 +40,18 @@ if [[ ! -s "$generated" ]]; then
     exit 1
 fi
 
+# Postgres Meta sometimes emits an extra blank line at EOF. Compare the
+# complete type content while ignoring only trailing whitespace-only lines.
+normalized_generated="$test_dir/database.generated.normalized.ts"
+normalized_committed="$test_dir/database.committed.normalized.ts"
+awk '{ if ($0 ~ /^[[:space:]]*$/) { blank = blank $0 ORS; next } printf "%s%s\n", blank, $0; blank = "" }' "$generated" > "$normalized_generated"
+awk '{ if ($0 ~ /^[[:space:]]*$/) { blank = blank $0 ORS; next } printf "%s%s\n", blank, $0; blank = "" }' "$types_file" > "$normalized_committed"
+
 if [[ ${1:-} == '--update-types' ]]; then
     mkdir -p -- "$(dirname -- "$types_file")"
-    cp -- "$generated" "$types_file"
-elif ! cmp -s -- "$generated" "$types_file"; then
-    diff -u -- "$types_file" "$generated" || true
+    cp -- "$normalized_generated" "$types_file"
+elif ! cmp -s -- "$normalized_generated" "$normalized_committed"; then
+    diff -u -- "$normalized_committed" "$normalized_generated" || true
     printf 'Database types are out of date. Run bash packages/db/scripts/test-local.sh --update-types.\n' >&2
     exit 1
 fi
-

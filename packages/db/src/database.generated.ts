@@ -407,6 +407,7 @@ export type Database = {
           currency: string
           event_kind: string
           id: string
+          observation_origin: string
           provider_checkout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -419,6 +420,7 @@ export type Database = {
           currency: string
           event_kind: string
           id?: string
+          observation_origin?: string
           provider_checkout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -431,6 +433,7 @@ export type Database = {
           currency?: string
           event_kind?: string
           id?: string
+          observation_origin?: string
           provider_checkout_id?: string
           provider_event_id?: string
           provider_observed_at?: string
@@ -453,6 +456,7 @@ export type Database = {
           created_at: string
           event_kind: string
           id: string
+          observation_origin: string
           payout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -463,6 +467,7 @@ export type Database = {
           created_at?: string
           event_kind: string
           id?: string
+          observation_origin?: string
           payout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -473,6 +478,7 @@ export type Database = {
           created_at?: string
           event_kind?: string
           id?: string
+          observation_origin?: string
           payout_id?: string
           provider_event_id?: string
           provider_observed_at?: string
@@ -1790,6 +1796,16 @@ export type Database = {
         }
         Returns: string
       }
+      attest_gate3_reviewed_support: {
+        Args: {
+          supplied_actor_auth_user_id: string
+          supplied_causation_id: string
+          supplied_finding_id: string
+          supplied_report_id: string
+          supplied_sources: Json
+        }
+        Returns: boolean
+      }
       authorize_gate3_analyst_snapshot: {
         Args: {
           supplied_prompt_digest: string
@@ -1853,6 +1869,10 @@ export type Database = {
         Args: { supplied_claim_id: string; supplied_delivery_id: string }
         Returns: Json
       }
+      claim_gate2_payout_issuer: {
+        Args: { supplied_origin: string; supplied_payout_id: string }
+        Returns: boolean
+      }
       claim_gate2_refund_intent: {
         Args: {
           requested_reservation_id: string
@@ -1860,10 +1880,15 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_gate2_sandbox_payout_create: {
+        Args: { supplied_payout_id: string }
+        Returns: boolean
+      }
       claim_gate2_screening_audio: {
         Args: { supplied_audio_id?: string }
         Returns: Json
       }
+      claim_gate2_test_payout_retry: { Args: never; Returns: Json }
       close_gate3_analysis_attempt_without_dispatch: {
         Args: { supplied_attempt_id: string; supplied_request_id: string }
         Returns: boolean
@@ -2029,6 +2054,14 @@ export type Database = {
         }
         Returns: boolean
       }
+      finish_gate2_test_payout_retry: {
+        Args: {
+          supplied_lease_id: string
+          supplied_outcome: string
+          supplied_payout_id: string
+        }
+        Returns: boolean
+      }
       freeze_gate2_marketplace_quote: {
         Args: {
           supplied_auth_user_id: string
@@ -2150,6 +2183,18 @@ export type Database = {
         Args: { supplied_limit: number }
         Returns: Json
       }
+      mark_gate2_fictional_payout: {
+        Args: { supplied_payout_id: string }
+        Returns: boolean
+      }
+      mark_gate2_fictional_quote: {
+        Args: { supplied_quote_id: string }
+        Returns: boolean
+      }
+      mark_gate2_fictional_referral: {
+        Args: { supplied_vesting_id: string }
+        Returns: boolean
+      }
       mark_gate3_probe_shown: {
         Args: {
           supplied_auth_user_id: string
@@ -2218,6 +2263,30 @@ export type Database = {
         }
         Returns: Json
       }
+      publish_gate3_qualified_report: {
+        Args: {
+          supplied_claims: Json
+          supplied_policy: string
+          supplied_qualification: string
+          supplied_quotes: Json
+          supplied_report_id: string
+          supplied_summary: Json
+        }
+        Returns: boolean
+      }
+      publish_gate3_reviewed_report: {
+        Args: {
+          supplied_claims: Json
+          supplied_policy: string
+          supplied_positions: Json
+          supplied_qualification: string
+          supplied_quotes: Json
+          supplied_report_id: string
+          supplied_reviews: Json
+          supplied_summary: Json
+        }
+        Returns: boolean
+      }
       queue_gate2_nudge: {
         Args: {
           supplied_invite_id: string
@@ -2270,6 +2339,10 @@ export type Database = {
         Returns: Json
       }
       read_gate2_current_respondent_earnings: { Args: never; Returns: Json }
+      read_gate2_fictional_quote: {
+        Args: { supplied_quote_id: string }
+        Returns: boolean
+      }
       read_gate2_marketplace_feasibility: {
         Args: { supplied_auth_user_id: string; supplied_study_id: string }
         Returns: Json
@@ -2345,6 +2418,10 @@ export type Database = {
         }
         Returns: Json
       }
+      read_gate3_current_qualified_report: {
+        Args: { supplied_study_id: string }
+        Returns: Json
+      }
       read_gate3_probe_opportunity_snapshot: {
         Args: { supplied_study_id: string }
         Returns: Json
@@ -2357,6 +2434,10 @@ export type Database = {
         Args: { supplied_answer_id: string }
         Returns: Json
       }
+      read_gate3_qualified_report: {
+        Args: { supplied_report_id: string; supplied_study_id: string }
+        Returns: Json
+      }
       read_gate3_ready_probe_turn: {
         Args: {
           supplied_auth_user_id: string
@@ -2367,6 +2448,10 @@ export type Database = {
       }
       read_gate3_respondent_probe: {
         Args: { supplied_auth_user_id: string; supplied_session_id: string }
+        Returns: Json
+      }
+      read_gate3_reviewed_support_snapshot: {
+        Args: { supplied_report_id: string }
         Returns: Json
       }
       reconcile_gate3_analysis_attempt: {
@@ -2389,6 +2474,19 @@ export type Database = {
           supplied_text: string
         }
         Returns: Json
+      }
+      record_gate2_fictional_sandbox_visa_observation: {
+        Args: {
+          requested_amount_cents: number
+          requested_event_id: string
+          requested_kind: string
+          requested_observed_at: string
+          requested_order_id: string
+          requested_payout_id: string
+          requested_product_id: string
+          requested_recipient_id: string
+        }
+        Returns: boolean
       }
       record_gate2_payout_observation: {
         Args: {
@@ -2461,6 +2559,33 @@ export type Database = {
           supplied_browser_upload_kind: string
         }
         Returns: string
+      }
+      record_gate3_public_text_qualification: {
+        Args: {
+          supplied_claims: Json
+          supplied_policy: string
+          supplied_qualification: string
+          supplied_receipt_id: string
+          supplied_report_id: string
+          supplied_summary: Json
+        }
+        Returns: boolean
+      }
+      record_gate3_withheld_proposal: {
+        Args: {
+          supplied_actor: string
+          supplied_candidate: Json
+          supplied_causation_id: string
+          supplied_model_name: string
+          supplied_model_version: string
+          supplied_prompt_version: string
+          supplied_proposal_id: string
+          supplied_rationale: string
+          supplied_reason: string
+          supplied_report_id: string
+          supplied_study_id: string
+        }
+        Returns: boolean
       }
       register_gate2_push_subscription: {
         Args: {
@@ -2791,4 +2916,3 @@ export const Constants = {
     Enums: {},
   },
 } as const
-
