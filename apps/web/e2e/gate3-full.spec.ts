@@ -306,7 +306,7 @@ test("saved qualified answer reaches registered fixture worker and browser shown
     } finally { await respondent.context.close(); }
   });
 
-for (const terminalOutcome of ["no_probe", "timeout"] as const)
+for (const terminalOutcome of ["no_probe", "error", "timeout"] as const)
 test(`registered fixture ${terminalOutcome} advances without a shown probe`,
   async ({ browser, baseURL }) => {
     test.skip(({ browserName }) => browserName !== "chromium",
