@@ -1,0 +1,61 @@
+# Fictional saved-answer to probe rehearsal
+
+This is an opt-in, disposable local fixture for the registered Inngest worker.
+It is not a Gate 1 redaction qualification, a live model run, or a device p95
+measurement. Use a fresh local Supabase database for each outcome.
+
+## Seed and local redactor
+
+After applying the full ordered migration history and `seed.sql`, calculate
+the SHA-256 of `packages/db/scripts/gate3-causal-redactor.py`. Pass that value
+as `redaction_digest` when running
+`packages/db/scripts/seed-gate3-causal-probe.sql` with `psql` against **only**
+the disposable database. The one-shot script uses seeded respondent 60,
+creates four core questions and an accepted current offer, and inserts the
+matching synthetic redaction policy. It aborts if the study already has guide
+questions or the offer exists.
+
+Configure the app's local worker with these values:
+
+| Environment variable | Fictional value |
+| --- | --- |
+| `ENVOI_GATE1_REDACTION_EXECUTABLE` | Absolute path to the local Python executable |
+| `ENVOI_GATE1_REDACTION_SCRIPT` | Absolute path to `gate3-causal-redactor.py` |
+| `ENVOI_GATE1_REDACTION_MANIFEST`, `ENVOI_GATE1_REDACTION_REPORT`, `ENVOI_GATE1_REDACTION_CONTEXT_MODEL`, `ENVOI_GATE1_REDACTION_CASING_MODEL` | Same absolute script path |
+| `ENVOI_GATE1_REDACTION_MANIFEST_SHA256`, `ENVOI_GATE1_REDACTION_REPORT_SHA256` | Script SHA-256 in lowercase |
+| `ENVOI_GATE1_REDACTION_POLICY_DIGEST` | 64 lowercase `a` characters |
+
+The script accepts only a nonblank fictional text input and emits a fixed
+fictional redacted phrase. It verifies that every supplied file path and both
+SHA-256 values identify its own bytes. Keep `OPENAI_API_KEY` and
+`GROQ_API_KEY` unset: the local saved-answer fixture rejects either key.
+
+## App, queue and browser
+
+Build the app with `NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED=true` and
+run it on loopback with a loopback Supabase project and local Inngest Dev
+Server. Set `ENVOI_GATE3_PROBE_DISPATCH_ENABLED=true`,
+`ENVOI_GATE3_PROBE_FIXTURE_REPLAY=1`, `ENVOI_TEST_LOCAL_SUPABASE=1`,
+`INNGEST_DEV=1`, a local service key, and loopback `ENVOI_APP_ORIGIN` and
+`SUPABASE_URL`; leave `VERCEL_ENV` unset. The Inngest Dev Server must target
+`http://127.0.0.1:3100/api/inngest` and advertise
+`gate1-process-saved-answer-fixture` and
+`gate3-dispatch-qualified-probe-answer` before selecting the browser test.
+Do not start an external model provider.
+
+For Gate 3's opt-in browser case, use:
+
+| Environment variable | Fictional value |
+| --- | --- |
+| `ENVOI_GATE3_CAUSAL_FIXTURE` | `1` |
+| `ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL` | `respondent60@example.invalid` |
+| `ENVOI_GATE3_CAUSAL_INVITE_ID` | `a9740000-0000-4000-8000-000000000002` |
+| `ENVOI_GATE3_CAUSAL_EXPECTED_PROBE` | `What stood out most?` for the probe case |
+| `ENVOI_GATE3_CAUSAL_NEXT_QUESTION` | `What did you compare?` for terminal cases |
+| `ENVOI_GATE3_PROBE_FIXTURE_OUTCOME` and `ENVOI_GATE3_CAUSAL_OUTCOME` | Both `no_probe` or both `timeout` on separately reset stacks; omit for the probe case |
+
+Run only the selected causal browser case on each reset stack. Capture the
+answer ID, matching one-row opportunity/decision snapshot, displayed or
+terminal outcome, and the registered Inngest function result without logging
+the private answer or service key. Shut down the app, Inngest and disposable
+Supabase stack and verify their listeners and containers are gone.

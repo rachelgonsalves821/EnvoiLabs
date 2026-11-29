@@ -25,6 +25,21 @@ describe("default-off saved-answer processing wake", () => {
     expect(gate1SavedAnswerEvent("wrong")).toBeNull();
   });
 
+  it("reuses one ID if the first send resolves after its HTTP budget", async () => {
+    let finish: (() => void) | undefined;
+    const late = vi.fn((_event: NonNullable<ReturnType<typeof gate1SavedAnswerEvent>>,
+      _signal: AbortSignal) => new Promise<void>((resolve) => { finish = resolve; }));
+    expect(await scheduleGate1SavedAnswer(answerId, late, 1)).toBe("unavailable");
+    finish?.();
+    await Promise.resolve();
+    const retry = vi.fn(async (_event: NonNullable<ReturnType<typeof gate1SavedAnswerEvent>>,
+      _signal: AbortSignal) => undefined);
+    expect(await scheduleGate1SavedAnswer(answerId, retry)).toBe("sent");
+    expect(late.mock.calls[0]?.[0]).toEqual(retry.mock.calls[0]?.[0]);
+    expect(retry.mock.calls[0]?.[0]).toEqual({ id: `gate1-answer-saved:${answerId}`,
+      name: "envoi/gate1.answer-saved", data: { answerId } });
+  });
+
   it("rejects malformed events and retries an unavailable targeted job", async () => {
     const run = vi.fn().mockResolvedValue("unavailable");
     expect(await runGate1SavedAnswerEvent({ name: "other", data: { answerId } },
