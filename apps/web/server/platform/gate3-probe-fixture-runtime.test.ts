@@ -96,6 +96,29 @@ describe("local-only probe fixture assembly", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it("rechecks a held qualified event after its answer becomes stale", async () => {
+    localFixture();
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_SECRET",
+      "fictional_local_race_secret_32_chars_only");
+    const token = armNextGate3ProbeHold("beforeDispatch")!;
+    const generate = vi.fn();
+    const provider = { generate } as unknown as LLMProvider;
+    const call = vi.fn().mockResolvedValue({ data: null, error: null });
+    const pending = runGate3ProbeFixtureEvent({
+      name: "envoi/gate1.answer-qualified", data: { answerId },
+    }, call, provider);
+    await vi.waitFor(() => expect(gate3ProbeHoldStatus(token)).toEqual({
+      state: "held", stage: "beforeDispatch", answerId }));
+    expect(call).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(releaseGate3ProbeHold(token, answerId)).toBe(true);
+    expect(await pending).toBe("stale");
+    expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
+      { supplied_answer_id: answerId });
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("commits one fictional turn and replays it without a second provider call", async () => {
     localFixture();
     vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
