@@ -29,6 +29,8 @@ bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-retired-supporter-fixture.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"
