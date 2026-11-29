@@ -5,10 +5,13 @@ type ConfirmedCleanup = Parameters<typeof runGate1ConfirmedAudioCleanup>[0];
 type RetentionEnv = Readonly<Record<string, string | undefined>>;
 
 export function gate1ConfirmedAudioRetentionEnabled(env: RetentionEnv): boolean {
-  return env.ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED === "1" && (
-    (env.VERCEL_ENV === "preview" && !env.INNGEST_DEV) ||
-    (!env.VERCEL_ENV && env.NODE_ENV === "development" && env.INNGEST_DEV === "1")
-  );
+  if (env.ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED !== "1") return false;
+  if (env.VERCEL_ENV === "preview" && !env.INNGEST_DEV) {
+    const project = env.ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_PREVIEW_PROJECT_REF;
+    return Boolean(project && /^[a-z0-9]{20}$/.test(project) &&
+      env.SUPABASE_URL === `https://${project}.supabase.co`);
+  }
+  return !env.VERCEL_ENV && env.NODE_ENV === "development" && env.INNGEST_DEV === "1";
 }
 
 export function gate1ConfirmedAudioRetentionFunction(

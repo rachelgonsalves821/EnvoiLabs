@@ -6,7 +6,12 @@ import {
 } from "../../inngest/platform/gate1-confirmed-audio-retention";
 
 const enabled = { ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED: "1" };
-const preview = { ...enabled, VERCEL_ENV: "preview" };
+const preview = {
+  ...enabled,
+  VERCEL_ENV: "preview",
+  ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_PREVIEW_PROJECT_REF: "abcdefghijklmnopqrst",
+  SUPABASE_URL: "https://abcdefghijklmnopqrst.supabase.co",
+};
 
 describe("Gate 1 confirmed audio retention schedule", () => {
   it("opts in on preview or local Inngest development only", () => {
@@ -16,6 +21,12 @@ describe("Gate 1 confirmed audio retention schedule", () => {
     expect(gate1ConfirmedAudioRetentionEnabled({ ...preview, INNGEST_DEV: "1" })).toBe(false);
     expect(gate1ConfirmedAudioRetentionEnabled({ ...preview, ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_ENABLED: "true" })).toBe(false);
     expect(gate1ConfirmedAudioRetentionEnabled({ VERCEL_ENV: "preview" })).toBe(false);
+  });
+
+  it("requires the preview to use the exact separately approved Supabase project", () => {
+    expect(gate1ConfirmedAudioRetentionEnabled({ ...preview, SUPABASE_URL: "https://tsrqponmlkjihgfedcba.supabase.co" })).toBe(false);
+    expect(gate1ConfirmedAudioRetentionEnabled({ ...preview, SUPABASE_URL: `${preview.SUPABASE_URL}/` })).toBe(false);
+    expect(gate1ConfirmedAudioRetentionEnabled({ ...preview, ENVOI_GATE1_CONFIRMED_AUDIO_CLEANUP_PREVIEW_PROJECT_REF: undefined })).toBe(false);
   });
 
   it("does not register or initialize cleanup when disabled", () => {
