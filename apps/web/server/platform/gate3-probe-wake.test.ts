@@ -1,6 +1,7 @@
 import { Inngest } from "inngest";
 import { describe, expect, it, vi } from "vitest";
-import { gate3ProbeWakeFunction, runGate3ProbeWakeWithRetry,
+import { gate3ProbeWakeFunction, runGate3ProbeWakeUntilQualified,
+  runGate3ProbeWakeWithRetry,
 } from "../../inngest/platform/gate3-probe-wake";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent,
   scheduleUploadReceiptWake, uploadReceiptEvent, uploadReceiptWakeEvent } from "./gate3-probe-wake";
@@ -21,6 +22,26 @@ describe("default-off targeted probe wake", () => {
       .toBe("stale");
     expect(await runGate3ProbeWakeWithRetry(event, async () => "committed"))
       .toBe("committed");
+  });
+  it("rechecks an early receipt until qualification without rereading source in the event", async () => {
+    const execute = vi.fn().mockResolvedValueOnce("stale")
+      .mockResolvedValueOnce("stale").mockResolvedValueOnce("committed");
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    expect(await runGate3ProbeWakeUntilQualified({ name: uploadReceiptEvent },
+      execute, sleep)).toBe("committed");
+    expect(execute.mock.calls.map(([index]) => index)).toEqual([0, 1, 2]);
+    expect(sleep.mock.calls.map(([index]) => index)).toEqual([0, 1]);
+    expect(await runGate3ProbeWakeUntilQualified({ name: qualifiedAnswerEvent },
+      async () => "stale", sleep)).toBe("stale");
+    expect(sleep).toHaveBeenCalledTimes(2);
+  });
+  it("bounds stale receipt rechecks and never treats denial as a model decision", async () => {
+    const execute = vi.fn().mockResolvedValue("stale");
+    const sleep = vi.fn().mockResolvedValue(undefined);
+    expect(await runGate3ProbeWakeUntilQualified({ name: uploadReceiptEvent },
+      execute, sleep)).toBe("stale");
+    expect(execute).toHaveBeenCalledTimes(21);
+    expect(sleep).toHaveBeenCalledTimes(20);
   });
   it("registers distinct event names without a live model caller", async () => {
     const worker = gate3ProbeWakeFunction(new Inngest({ id: "fixture" }),

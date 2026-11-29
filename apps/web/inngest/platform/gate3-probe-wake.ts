@@ -11,8 +11,25 @@ export function gate3ProbeWakeFunction(client: Inngest,
     id: "gate3-dispatch-qualified-probe-answer",
     triggers: [{ event: qualifiedAnswerEvent }, { event: uploadReceiptEvent }],
     concurrency: { limit: 8 }, retries: 1,
-  }, ({ event, step }) => step.run("dispatch-current-answer",
-    () => runGate3ProbeWakeWithRetry(event, run)));
+  }, ({ event, step }) => runGate3ProbeWakeUntilQualified(event,
+    (attempt) => step.run(`dispatch-current-answer-${attempt}`,
+      () => runGate3ProbeWakeWithRetry(event, run)),
+    (attempt) => step.sleep(`await-current-qualification-${attempt}`, "250ms")));
+}
+
+/** The upload receipt may arrive before Gate 1's qualified commit. Retry only
+ * this ID-only event for at most five seconds; each attempt re-enters the
+ * restricted current selector, and a stale/denied answer never reaches a model. */
+export async function runGate3ProbeWakeUntilQualified(event: { name: string },
+  execute: (attempt: number) => Promise<string>,
+  sleep: (attempt: number) => Promise<void>) {
+  for (let attempt = 0; attempt <= 20; attempt++) {
+    const status = await execute(attempt);
+    if (status !== "stale" || event.name !== uploadReceiptEvent || attempt === 20)
+      return status;
+    await sleep(attempt);
+  }
+  return "stale";
 }
 
 export async function runGate3ProbeWakeWithRetry(event: { name: string; data: unknown },
