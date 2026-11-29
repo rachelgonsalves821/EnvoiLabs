@@ -948,20 +948,27 @@ try {
           if ($LASTEXITCODE -eq 0 -and $counts -match '^\s*\d+\|\d+\s*$') {
             Write-Output "Causal private opportunity/turn counts (no text): $($counts.Trim())"
           }
+          $state = & docker exec $dbContainer psql -U postgres -d postgres -tAc `
+            'select count(*), coalesce(bool_or(job.completed_at is not null),false), coalesce(max(job.attempts),0), coalesce(bool_or(turn.decision_json is not null),false), coalesce(bool_or(turn.probe_id is not null),false), coalesce(bool_or(turn.shown_at is not null),false), coalesce(bool_or(clock_timestamp() > turn.decision_deadline_at),false) from internal.gate3_probe_opportunities as opportunity join internal.gate1_answer_jobs as job on job.answer_id = opportunity.answer_id left join internal.gate3_probe_turns as turn on turn.answer_id = opportunity.answer_id' 2>$null
+          if ($LASTEXITCODE -eq 0 -and $state -match '^\s*\d+\|[tf]\|\d+\|[tf]\|[tf]\|[tf]\|[tf]\s*$') {
+            Write-Output "Causal job/turn state (count|job complete|attempts|decided|probe id|shown|deadline elapsed): $($state.Trim())"
+          }
           $eventRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
             list-events --limit 20 --raw 2>$null
           if ($LASTEXITCODE -eq 0) {
             $eventPage = ($eventRaw -join '') | ConvertFrom-Json
+            $eventIds = @($eventPage.data | ForEach-Object { $_.id }) |
+              Where-Object { $_ -match '^[0-9A-Za-z_-]+$' }
             $eventNames = @($eventPage.data | ForEach-Object { $_.name }) |
               Where-Object { $_ -match '^envoi/' }
-            Write-Output "Causal local queue event names (no payload): $($eventNames -join ',')"
+            Write-Output "Causal local queue event IDs/names (no payload): $($eventIds -join ',') / $($eventNames -join ',')"
           }
           $runRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
             get-function-runs --app-id envoi-labs --limit 20 --raw 2>$null
           if ($LASTEXITCODE -eq 0) {
             $runPage = ($runRaw -join '') | ConvertFrom-Json
             $runStates = @($runPage.data | ForEach-Object {
-                "$($_.functionId):$($_.status)"
+                "$($_.id):$($_.status)"
               })
             Write-Output "Causal local worker run states (no content): $($runStates -join ',')"
           }
