@@ -116,6 +116,138 @@ select is((select count(*) from internal.gate1_processing_input(
 select is((select count(*) from internal.gate1_published_source_receipt(
     'a9b50000-0000-4000-8000-000000000001')), 1::bigint,
     'immutable qualified fingerprint keeps redacted text current without private raw');
+insert into public.reports(id, study_id, version, state, summary_json)
+values ('a9b60000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 99, 'ready', '{}'::jsonb);
+insert into public.findings(id, report_id, study_id, position, claim,
+    count, total, confidence)
+values ('a9b70000-0000-4000-8000-000000000001',
+    'a9b60000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 1,
+    'Private fictional claim', 1, 10, 'low');
+insert into public.evidence_quotes(id, finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version)
+select 'a9b80000-0000-4000-8000-000000000001',
+    'a9b70000-0000-4000-8000-000000000001', source.id,
+    source.study_id, 0, char_length(source.redacted_text),
+    source.redacted_text, source.redacted_source_version
+from public.transcripts as source
+where source.answer_id = 'a9b50000-0000-4000-8000-000000000001';
+update public.sessions set state = 'submitted', submitted_at = clock_timestamp()
+where id = 'a9b30000-0000-4000-8000-000000000001';
+update public.sessions set state = 'approved'
+where id = 'a9b30000-0000-4000-8000-000000000001';
+insert into auth.users(id)
+select ('a9b90000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid
+from generate_series(1, 9) as n;
+insert into public.respondents(id, auth_user_id, age_attested_at)
+select ('a9ba0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    ('a9b90000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    clock_timestamp() from generate_series(1, 9) as n;
+insert into public.consents(respondent_id, purpose, granted, text_version)
+select ('a9ba0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    purpose, true, 'fictional-retention-v1'
+from generate_series(1, 9) as n
+cross join unnest(array['retention', 'researcher_access']) as purpose;
+insert into public.invites(id, study_id, respondent_id, state,
+    reward_cents, expires_at)
+select ('a9bb0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    '90600000-0000-4000-8000-000000000001',
+    ('a9ba0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    'accepted', 100, clock_timestamp() + interval '1 day'
+from generate_series(1, 9) as n;
+insert into public.sessions(id, invite_id, study_id, state, submitted_at)
+select ('a9bc0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    ('a9bb0000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    '90600000-0000-4000-8000-000000000001', 'submitted', clock_timestamp()
+from generate_series(1, 9) as n;
+insert into public.quality_scores(session_id, score, components_json,
+    decision, decided_by)
+select id, 85, '{}'::jsonb, 'approve',
+    '90400000-0000-4000-8000-000000000001'
+from public.sessions where id::text like 'a9bc0000-0000-4000-8000-%';
+update public.sessions set state = 'approved'
+where id::text like 'a9bc0000-0000-4000-8000-%';
+select ok(internal.gate3_source_current_for_publication(
+    'a9b80000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    'retired-audio exact public quote source stays current without raw transcript');
+-- Make the retired voice a manifest-only supporter: a second respondent's
+-- current typed source occupies the sole displayed quote slot.
+insert into public.answers(id, session_id, study_id, guide_question_id,
+    kind, sequence)
+values ('a9be0000-0000-4000-8000-000000000001',
+    'a9bc0000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001',
+    'a9b10000-0000-4000-8000-000000000001', 'text', 1);
+insert into public.transcripts(id, answer_id, study_id, provider, model,
+    latency_ms, cost_micros)
+values ('a9bf0000-0000-4000-8000-000000000001',
+    'a9be0000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'typed', 'none', 0, 0);
+insert into pii.transcript_raw(transcript_id, raw_text)
+values ('a9bf0000-0000-4000-8000-000000000001',
+    'Fictional private typed answer');
+insert into internal.gate1_answer_jobs(answer_id)
+values ('a9be0000-0000-4000-8000-000000000001');
+create temp table claimed_typed as select null::jsonb as payload;
+grant select, update on claimed_typed to service_role;
+set local role service_role;
+update claimed_typed set payload = public.claim_gate1_answer_job(
+    'a9be0000-0000-4000-8000-000000000001');
+select is(public.complete_gate1_answer_job(
+    'a9be0000-0000-4000-8000-000000000001',
+    (select (payload ->> 'leaseId')::uuid from claimed_typed),
+    supplied_redacted_text => 'Fictional displayed typed answer',
+    supplied_redaction_passed => true,
+    supplied_policy_digest => repeat('a', 64),
+    supplied_qualification_digest => repeat('b', 64)) ->> 'status',
+    'published', 'second qualified source can occupy the displayed quote');
+reset role;
+delete from public.evidence_quotes
+where id = 'a9b80000-0000-4000-8000-000000000001';
+insert into public.evidence_quotes(id, finding_id, transcript_id,
+    study_id, start_char, end_char, text, source_version)
+select 'a9b80000-0000-4000-8000-000000000002',
+    'a9b70000-0000-4000-8000-000000000001', source.id,
+    source.study_id, 0, char_length(source.redacted_text),
+    source.redacted_text, source.redacted_source_version
+from public.transcripts as source
+where source.answer_id = 'a9be0000-0000-4000-8000-000000000001';
+update public.findings set count = 2
+where id = 'a9b70000-0000-4000-8000-000000000001';
+set local role authenticated;
+set local request.jwt.claims =
+    '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+select ok(public.attest_gate3_reviewed_support(
+    'a9b60000-0000-4000-8000-000000000001',
+    'a9b70000-0000-4000-8000-000000000001',
+    '90200000-0000-4000-8000-000000000001',
+    'a9bd0000-0000-4000-8000-000000000001',
+    (select jsonb_agg(jsonb_build_object('transcriptId',
+        source.id, 'sourceVersion', source.redacted_source_version)
+        order by source.id)
+        from public.transcripts as source
+        where source.answer_id in (
+            'a9b50000-0000-4000-8000-000000000001',
+            'a9be0000-0000-4000-8000-000000000001'))),
+    'MFA reviewer attests displayed text and manifest-only retired voice');
+reset role;
+select ok(internal.gate3_reviewed_support_current(
+    'a9b60000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    'manifest-only retired voice remains current with ten approved respondents');
+set local role service_role;
+select ok((public.read_gate3_reviewed_support_snapshot(
+    'a9b60000-0000-4000-8000-000000000001') -> 'sourceRespondents')
+    @> (select jsonb_build_array(jsonb_build_object(
+        'transcriptId', source.id,
+        'sourceVersion', source.redacted_source_version,
+        'respondentId', '90500000-0000-4000-8000-000000000003'::uuid))
+        from public.transcripts as source
+        where source.answer_id = 'a9b50000-0000-4000-8000-000000000001'),
+    'private snapshot includes the nondisplayed retired voice source');
+reset role;
 set local role authenticated;
 set local request.jwt.claims =
     '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
@@ -141,6 +273,14 @@ where policy_digest = repeat('a', 64);
 select is((select count(*) from internal.gate1_published_source_receipt(
     'a9b50000-0000-4000-8000-000000000001')), 0::bigint,
     'revoked publication policy withholds the redacted receipt');
+select ok(not internal.gate3_source_current_for_publication(
+    'a9b80000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    'policy revocation also withholds the public quote source');
+select ok(not internal.gate3_reviewed_support_current(
+    'a9b60000-0000-4000-8000-000000000001',
+    repeat('a', 64), repeat('b', 64)),
+    'policy revocation also withholds the reviewed supporter');
 rollback to savepoint revoked_policy;
 savepoint reredaction;
 update public.transcripts set redacted_text = 'Different fictional text'
