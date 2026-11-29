@@ -2,12 +2,16 @@ import { randomUUID } from "node:crypto";
 import { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
 
 type HoldState = "armed" | "held" | "released" | "expired";
-type HoldStage = "beforeDispatch" | "afterProvider";
+type HoldStage = "beforeDispatch" | "afterProvider" | "afterSend";
+type WorkerOutcome = "committed" | "stale" | "unavailable"
+  | "ineligible" | "disabled" | "error";
 type Hold = {
   token: string;
   stage: HoldStage;
   answerId: string | null;
   state: HoldState;
+  workerOutcomes: WorkerOutcome[];
+  workerCompletions: number;
   wait: Promise<"released" | "expired">;
   resolve: (result: "released" | "expired") => void;
   timer: ReturnType<typeof setTimeout>;
@@ -36,6 +40,7 @@ export function armNextGate3ProbeHold(stage: HoldStage = "beforeDispatch") {
   let resolve!: Hold["resolve"];
   const wait = new Promise<"released" | "expired">((done) => { resolve = done; });
   const hold: Hold = { token: randomUUID(), stage, answerId: null,
+    workerOutcomes: [], workerCompletions: 0,
     state: "armed", wait, resolve, timer: undefined as unknown as Hold["timer"] };
   hold.timer = setTimeout(() => {
     if (hold.state !== "armed" && hold.state !== "held") return;
@@ -50,7 +55,21 @@ export function gate3ProbeHoldStatus(token: string) {
   if (!gate3ProbeRaceFixtureEnabled(process.env)) return null;
   const hold = registry().current;
   if (!hold || hold.token !== token) return null;
-  return { state: hold.state, stage: hold.stage, answerId: hold.answerId };
+  return { state: hold.state, stage: hold.stage, answerId: hold.answerId,
+    ...(hold.stage === "afterSend" ? { workerOutcomes: hold.workerOutcomes,
+      workerCompletions: hold.workerCompletions } : {}) };
+}
+
+/** Only the local registered worker records its outcome; no private source is exposed. */
+export function noteGate3ProbeWorkerOutcome(answerId: string,
+  outcome: WorkerOutcome) {
+  if (!gate3ProbeRaceFixtureEnabled(process.env) || !answerUuid.test(answerId)) return;
+  const hold = registry().current;
+  if (!hold || hold.stage !== "afterSend"
+    || (hold.answerId !== null && hold.answerId !== answerId)) return;
+  hold.answerId = answerId;
+  hold.workerCompletions += 1;
+  if (hold.workerOutcomes.length < 8) hold.workerOutcomes.push(outcome);
 }
 
 export function releaseGate3ProbeHold(token: string, answerId: string) {
@@ -86,3 +105,6 @@ export const awaitGate3ProbeBeforeDispatch = (answerId: string) =>
 /** Holds a fictional provider result before the locked decision writer. */
 export const awaitGate3ProbeAfterProvider = (answerId: string) =>
   awaitHold(answerId, "afterProvider");
+/** Called only after the local Inngest client has accepted the ID-only event. */
+export const awaitGate3ProbeAfterSend = (answerId: string) =>
+  awaitHold(answerId, "afterSend");

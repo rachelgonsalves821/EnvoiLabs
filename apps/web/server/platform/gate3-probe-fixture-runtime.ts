@@ -5,6 +5,7 @@ import { sweepDueProbeRenders, sweepDueProbeTimeouts,
 import { trustedClient } from "../auth/supabase";
 import { gate3ProbeFixtureConfig } from "./gate3-probe-fixture-config";
 import { awaitGate3ProbeAfterProvider, awaitGate3ProbeBeforeDispatch,
+  noteGate3ProbeWorkerOutcome,
 } from "./gate3-probe-race-fixture";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent, uploadReceiptEvent,
 } from "./gate3-probe-wake";
@@ -27,13 +28,16 @@ LLMProvider { return {
 export async function runGate3ProbeFixtureEvent(event: { name: string; data: unknown },
   call?: ProbeRpc, provider?: LLMProvider) {
   if (!gate3ProbeFixtureConfig(process.env)) return "disabled" as const;
-  const service = call ? null : trustedClient();
-  if (!call && !service) return "unavailable" as const;
-  const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
   const answerId = (event.name === qualifiedAnswerEvent || event.name === uploadReceiptEvent)
     && event.data && typeof event.data === "object" && !Array.isArray(event.data)
     && "answerId" in event.data && typeof event.data.answerId === "string"
     ? event.data.answerId : null;
+  const service = call ? null : trustedClient();
+  if (!call && !service) {
+    if (answerId) noteGate3ProbeWorkerOutcome(answerId, "unavailable");
+    return "unavailable" as const;
+  }
+  const rpc: ProbeRpc = call ?? (service!.rpc.bind(service) as unknown as ProbeRpc);
   if (answerId) await awaitGate3ProbeBeforeDispatch(answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;
@@ -43,12 +47,19 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
     await awaitGate3ProbeAfterProvider(answerId);
     return result;
   } } : selected;
-  return dispatchGate3ProbeWake(event, { enabled: true, call: rpc,
-    buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
-      promptVersion: "fictional-probe-replay-v1", system: source.questionText,
-      messages: [{ role: "user", content: source.sourceText }] }),
-    runSaved: createSavedProbeDispatchRunner(heldProvider),
-  });
+  try {
+    const outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: rpc,
+      buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
+        promptVersion: "fictional-probe-replay-v1", system: source.questionText,
+        messages: [{ role: "user", content: source.sourceText }] }),
+      runSaved: createSavedProbeDispatchRunner(heldProvider),
+    });
+    if (answerId) noteGate3ProbeWorkerOutcome(answerId, outcome);
+    return outcome;
+  } catch (error) {
+    if (answerId) noteGate3ProbeWorkerOutcome(answerId, "error");
+    throw error;
+  }
 }
 
 /** A local-only backstop for captured opportunities whose immediate wake was

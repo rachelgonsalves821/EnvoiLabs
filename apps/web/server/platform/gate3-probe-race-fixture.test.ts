@@ -2,7 +2,8 @@ import type { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GET, POST } from "../../app/api/internal/fixtures/gate3-probe-hold/route";
 import { awaitGate3ProbeAfterProvider, awaitGate3ProbeAfterReceipt,
-  awaitGate3ProbeBeforeDispatch,
+  awaitGate3ProbeAfterSend, awaitGate3ProbeBeforeDispatch,
+  noteGate3ProbeWorkerOutcome,
   gate3ProbeHoldStatus } from "./gate3-probe-race-fixture";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
@@ -83,6 +84,23 @@ describe("fictional post-receipt probe hold", () => {
     expect((await POST(request({ action: "release", token, answerId }))).status).toBe(200);
     await expect(pending).resolves.toBeUndefined();
   });
+
+  it("records queue acceptance and worker completion before a late send returns", async () => {
+    localFixture();
+    const armed = await POST(request({ action: "arm", stage: "afterSend" }));
+    expect(armed.status).toBe(200);
+    const { token } = await armed.json() as { token: string };
+    noteGate3ProbeWorkerOutcome(answerId, "committed");
+    noteGate3ProbeWorkerOutcome(otherAnswerId, "stale");
+    const lateSend = awaitGate3ProbeAfterSend(answerId);
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held",
+      stage: "afterSend", answerId, workerOutcomes: ["committed"],
+      workerCompletions: 1 });
+    expect((await POST(request({ action: "release", token, answerId }))).status)
+      .toBe(200);
+    await expect(lateSend).resolves.toBeUndefined();
+  });
+
 
   it("fails closed after a bounded abandoned hold", async () => {
     localFixture();

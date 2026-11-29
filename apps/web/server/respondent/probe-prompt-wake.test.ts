@@ -13,6 +13,9 @@ vi.mock("../auth/supabase", () => ({
 }));
 
 import { createRecordProbeUploadClockHandler } from "./probe-prompt";
+import { armNextGate3ProbeHold, awaitGate3ProbeAfterSend,
+  gate3ProbeHoldStatus, noteGate3ProbeWorkerOutcome,
+  releaseGate3ProbeHold } from "../platform/gate3-probe-race-fixture";
 
 const answerId = "a9720000-0000-4000-8000-000000000005";
 const body = { answerId,
@@ -68,5 +71,37 @@ describe("clock receipt to fictional probe wake", () => {
     release();
     expect((await pending).status).toBe(200);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a late accepted send separately from the timed-out request", async () => {
+    vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
+    vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "1");
+    vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+    vi.stubEnv("INNGEST_DEV", "1");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-only");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
+    vi.stubEnv("ENVOI_GATE3_PROBE_RACE_SECRET",
+      "fictional_local_race_secret_32_chars_only");
+    fixture.rpc.mockResolvedValue({ data: "recorded", error: null });
+    const token = armNextGate3ProbeHold("afterSend")!;
+    let finishSend!: () => void;
+    const sendFinished = new Promise<void>((resolve) => { finishSend = resolve; });
+    const send = vi.fn(async (event: { data: { answerId: string } }) => {
+      await awaitGate3ProbeAfterSend(event.data.answerId);
+      finishSend();
+    });
+    expect((await createRecordProbeUploadClockHandler(send)(request())).status)
+      .toBe(503);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held",
+      stage: "afterSend", answerId, workerOutcomes: [], workerCompletions: 0 });
+    noteGate3ProbeWorkerOutcome(answerId, "stale");
+    expect(gate3ProbeHoldStatus(token)?.workerOutcomes).toEqual(["stale"]);
+    expect(releaseGate3ProbeHold(token, answerId)).toBe(true);
+    await sendFinished;
   });
 });

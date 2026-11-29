@@ -29,9 +29,11 @@ export async function POST(request: NextRequest) {
     return new Response(null, { status: 400, headers });
   const input = body as Record<string, unknown>;
   if (input.action === "arm" && (Object.keys(input).length === 1
-    || Object.keys(input).length === 2 && input.stage === "afterProvider")) {
+    || Object.keys(input).length === 2
+      && ["afterProvider", "afterSend"].includes(String(input.stage)))) {
     const token = armNextGate3ProbeHold(input.stage === "afterProvider"
-      ? "afterProvider" : "beforeDispatch");
+      ? "afterProvider" : input.stage === "afterSend"
+        ? "afterSend" : "beforeDispatch");
     return token ? Response.json({ token }, { headers })
       : new Response(null, { status: 409, headers });
   }

@@ -112,3 +112,17 @@ before the restricted decision writer. Wait for `held` with the saved answer
 ID, change consent or the source version, release the exact token and answer
 ID, and require a stale/withheld terminal result with no displayed probe. Run
 this as a separate freshly reset case; the token holds only one stage.
+
+For a late queue-send rehearsal, arm a fresh reset with
+`{ "action": "arm", "stage": "afterSend" }`. The upload-clock handler first
+persists the clock and waits for the local Inngest client to accept the ID-only
+event. It then holds the send completion, so the browser can receive its bounded
+503 even though the event was accepted. GET the token: `held` plus the exact
+answer ID proves this accepted-before-response ordering, and
+`workerCompletions`/`workerOutcomes` record bounded, source-free registered
+worker results. Retry only the
+same answer ID, page-clock origin and timestamp. After the chosen current-source
+mutation, release the exact token and wait for the worker result and private
+opportunity snapshot. A 503 alone proves neither cancellation nor delivery.
+This one-stage hold does not pause the worker; use a separate `beforeDispatch`
+or `afterProvider` reset for deterministic currentness races.
