@@ -1,9 +1,9 @@
-import type { LLMProvider } from "@envoi-labs/ai";
+import { decideProbe, type LLMProvider } from "@envoi-labs/ai";
 import { Inngest } from "inngest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { gate3ProbeTerminalFunction } from
   "../../inngest/platform/gate3-probe-terminal";
-import { gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
+import { fictionalProbeProvider, gate3ProbeFixtureConfig, runGate3ProbeFixtureEvent,
   runGate3ProbeFixtureTerminalSweep } from "./gate3-probe-fixture-runtime";
 import { uploadReceiptEvent } from "./gate3-probe-wake";
 
@@ -48,6 +48,30 @@ describe("local-only probe fixture assembly", () => {
     vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
     vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "0");
     expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
+    vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "1");
+    vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_OUTCOME", "unsupported");
+    expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
+  });
+
+  it("turns a fictional next into no-probe and a hung fictional call into timeout", async () => {
+    localFixture();
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const attempt = { turnId, uploadConfirmedAtMs: 1200,
+      request: { purpose: "ai_followup", promptVersion: "fictional-v1",
+        system: "Synthetic only", messages: [{ role: "user" as const,
+          content: "Fictional answer" }] } };
+    const runtime = { currentTurnId: () => turnId, authorize: async () => true,
+      timeoutMs: 10 };
+    expect(await decideProbe(attempt, { ...runtime,
+      provider: fictionalProbeProvider("no_probe") })).toEqual({
+      action: "next", turnId, outcome: "no_probe" });
+    vi.useFakeTimers();
+    try {
+      const pending = decideProbe(attempt, { ...runtime,
+        provider: fictionalProbeProvider("timeout") });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await pending).toEqual({ action: "next", turnId, outcome: "timeout" });
+    } finally { vi.useRealTimers(); }
   });
 
   it("does not call a provider on denied or stale saved answers", async () => {
