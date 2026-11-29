@@ -255,6 +255,9 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       await expect(respondent.page.getByLabel("Type your answer")).toBeVisible();
       const saved = respondent.page.waitForRequest((request) =>
         request.method() === "POST" && request.url().endsWith("/api/respondent/answers/record"));
+      const clockRequest = respondent.page.waitForRequest((request) =>
+        request.method() === "POST"
+        && request.url().endsWith("/api/respondent/probes/upload-clock"));
       const clock = respondent.page.waitForResponse((response) =>
         response.request().method() === "POST"
         && response.url().endsWith("/api/respondent/probes/upload-clock"));
@@ -263,7 +266,16 @@ test("saved qualified answer reaches registered fixture worker and browser shown
       await respondent.page.getByRole("button", { name: "Save answer" }).click();
       const answerId = (await saved).postDataJSON().answerId as string;
       expect(answerId).toMatch(/^[0-9a-f-]{36}$/i);
+      const receipt = (await clockRequest).postDataJSON() as Record<string, unknown>;
+      expect(receipt).toMatchObject({ answerId,
+        browserUploadKind: "text_save_response" });
+      expect(receipt.browserClockOriginId).toEqual(expect.any(String));
+      expect(receipt.browserUploadConfirmedAtMs).toEqual(expect.any(Number));
       expect((await clock).status()).toBe(200);
+      // A same-answer, same-page retry must retain one opportunity and decision.
+      const duplicate = await respondent.page.request.post(
+        "/api/respondent/probes/upload-clock", { data: receipt });
+      expect(duplicate.status()).toBe(200);
       const probeHeading = respondent.page.getByRole("heading", {
         name: "What stood out most?" });
       await expect(probeHeading).toBeVisible();
@@ -281,6 +293,8 @@ test("saved qualified answer reaches registered fixture worker and browser shown
         const item = matching[0];
         return item?.outcome === "rendered" && item.currentTurn === true
           && item.browserMeasurementComparable === true
+          && item.browserClockOriginId === receipt.browserClockOriginId
+          && item.browserUploadReceiptMs === receipt.browserUploadConfirmedAtMs
           && typeof item.browserUploadReceiptMs === "number"
           && typeof item.browserRenderedMs === "number"
           && item.browserRenderedMs >= item.browserUploadReceiptMs
