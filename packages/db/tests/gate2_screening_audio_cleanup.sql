@@ -46,12 +46,16 @@ select format('a9e10000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
     case when n = 4 then 5000 end, case when n = 4 then repeat('a', 64) end,
     case when n = 4 then now() - interval '2 minutes' end
 from generate_series(1, 5) as fixture(n);
+-- Emulate objects left by the earlier signed-URL path. New writes are fenced;
+-- the cleanup reader must still find old expired, unconfirmed objects.
+alter table storage.objects disable trigger gate2_screening_storage_write_fence;
 insert into storage.objects (bucket_id, name)
 select case when right(id::text, 1) = '5' then 'gate2-screening-other-test'
     else 'gate2-screening-audio' end,
     'screening/' || invite_id || '/' || id
 from internal.gate2_screening_audio_uploads
 where id <> 'a9e10000-0000-4000-8000-000000000003';
+alter table storage.objects enable trigger gate2_screening_storage_write_fence;
 
 set local role service_role;
 select results_eq($$select storage_path from public.list_gate2_expired_screening_audio(50)$$,
