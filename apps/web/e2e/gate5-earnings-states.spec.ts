@@ -1,7 +1,24 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { expect, test, type Browser } from "@playwright/test";
-import { deliveredEmail, localService, loopbackOrigin } from "./support/disposable-auth";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { deliveredEmail, localService, loopbackOrigin, totp } from "./support/disposable-auth";
+
+const transitionDir = process.env.ENVOI_GATE5_MONEY_STATE_DIR;
+const transitionPhase = process.env.ENVOI_GATE5_MONEY_PHASE;
+const firstStudy = "a9870000-0000-4000-8000-000000000001";
+const unverifiedStudy = "a9870000-0000-4000-8000-000000000005";
+
+function requireTransitionDir() {
+  if (!transitionDir || !transitionDir.endsWith(".gate5-auth"))
+    throw new Error("Money transition requires the disposable Auth directory");
+  return transitionDir;
+}
+
+function expectPrivate(response: { headers(): Record<string, string> }) {
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect(response.headers()["content-type"]).toContain("application/json");
+}
 
 test.describe("Gate 5 fictional Earnings isolation", () => {
   test.skip(process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1",
@@ -11,6 +28,7 @@ test.describe("Gate 5 fictional Earnings isolation", () => {
 
   test("shows earned, reserved, ordered and delivered mock states only to the owner",
     async ({ browser, baseURL }) => {
+      test.skip(transitionPhase === "off", "The persisted-data phase runs after the app flag changes.");
       test.setTimeout(120_000);
       const origin = loopbackOrigin(baseURL);
       const db = localService();
@@ -141,27 +159,39 @@ begin
           'Invented Earnings Recipient', 'invented@example.test', 'US',
           'sandbox_visa', 'synthetic:gate5earningsverified',
           'synthetic:gate5earningscatalog');
-        if not public.claim_gate2_payout_issuer(payout_id, 'fictional') then
-          raise exception 'Fictional issuer claim refused';
-        end if;
-        if not public.record_gate2_fictional_sandbox_visa_observation(
-          payout_id, payout_id, 'sandbox_visa',
-          'fictional:delivered:gate5-earnings', 'fictional:no-provider-order',
-          'delivered', 100, clock_timestamp()) then
-          raise exception 'Fictional payout observation refused';
-        end if;
-        if not exists (select 1 from internal.gate2_payout_issuer_claims as claim
-          where claim.payout_id = payout_id and claim.origin = 'fictional') or
-          not exists (select 1 from public.gate2_payout_events
-            where gate2_payout_events.payout_id = payout_id and
-              observation_origin = 'fictional') then
-          raise exception 'Fictional claim/observation receipt missing';
-        end if;
       end if;
     end if;
   end loop;
 end;
-$fixture$;`;
+$fixture$;
+set role gate2_fictional_issuer;
+do $issuer$
+declare payout_id uuid := 'a9870000-0000-4000-8000-000000000054';
+begin
+  if not public.claim_gate2_payout_issuer(payout_id, 'fictional') then
+    raise exception 'Distinct fictional issuer claim refused';
+  end if;
+  if not public.record_gate2_fictional_sandbox_visa_observation(
+    payout_id, payout_id, 'sandbox_visa',
+    'fictional:delivered:gate5-earnings', 'fictional:no-provider-order',
+    'delivered', 100, clock_timestamp()) then
+    raise exception 'Distinct fictional payout observation refused';
+  end if;
+end;
+$issuer$;
+reset role;
+do $receipt$
+begin
+  if not exists (select 1 from internal.gate2_payout_issuer_claims as claim
+    where claim.payout_id = 'a9870000-0000-4000-8000-000000000054' and
+      claim.origin = 'fictional') or
+    not exists (select 1 from public.gate2_payout_events
+      where payout_id = 'a9870000-0000-4000-8000-000000000054' and
+        observation_origin = 'fictional') then
+    raise exception 'Distinct fictional issuer receipt missing';
+  end if;
+end;
+$receipt$;`;
         execFileSync("docker", ["exec", "-i", container, "psql", "-U", "postgres",
           "-d", "postgres", "-v", "ON_ERROR_STOP=1"], { input: fixture });
 
@@ -211,6 +241,59 @@ $fixture$;`;
         expect(ownBody.sessions.map(({ simulationProvenance }) => simulationProvenance))
           .toEqual(["fictional", "fictional", "fictional", "fictional", "unverified"]);
         expect(ownBody.containsFictionalMoney).toBe(true);
+        expectPrivate(own);
+        if (transitionPhase === "on") {
+          const email = `gate5-money-researcher-${randomUUID()}@example.test`;
+          const account = await db.auth.admin.createUser({ email, email_confirm: true });
+          if (account.error || !account.data.user) throw new Error("Fictional researcher Auth failed");
+          const membership = await db.from("researchers").insert({
+            auth_user_id: account.data.user.id,
+            organization_id: "90100000-0000-4000-8000-000000000001",
+            terms_version: "synthetic-test", terms_accepted_at: new Date().toISOString(),
+          });
+          expect(membership.error).toBeNull();
+          const researcher = await browser.newContext({ baseURL: origin });
+          try {
+            const page = await researcher.newPage();
+            await page.goto("/app/sign-in");
+            await page.getByLabel("Email address").fill(email);
+            await page.getByRole("button", { name: "Send sign-in link" }).click();
+            const link = await deliveredEmail(page, email, origin,
+              "/api/researcher/auth/callback");
+            await page.goto(link.href);
+            await expect(page).toHaveURL(/\/app\/mfa$/);
+            await page.getByRole("button", { name: "Show setup key" }).click();
+            const secret = (await page.locator("main code").textContent())?.trim();
+            if (!secret) throw new Error("Disposable MFA setup key missing");
+            await page.getByLabel("Authenticator code").fill(totp(secret, Date.now()));
+            await page.getByRole("button", { name: "Verify and continue" }).click();
+            await expect(page.getByRole("heading", { name: "New study" })).toBeVisible();
+            for (const path of ["tracking", "receipt"] as const) {
+              const response = await page.request.get(
+                `/api/researcher/studies/${firstStudy}/${path}`);
+              expect(response.status(), path).toBe(200);
+              expectPrivate(response);
+              const body = await response.json();
+              expect(JSON.stringify(body)).toContain(firstStudy);
+              if (path === "receipt")
+                expect(body.simulationProvenance).toBe("fictional");
+            }
+            const unverifiedReceipt = await page.request.get(
+              `/api/researcher/studies/${unverifiedStudy}/receipt`);
+            expect(unverifiedReceipt.status()).toBe(200);
+            expectPrivate(unverifiedReceipt);
+            expect((await unverifiedReceipt.json()).simulationProvenance)
+              .toBe("unverified");
+            await researcher.storageState({
+              path: join(requireTransitionDir(), "money-researcher-state.json"),
+            });
+            await owner.context.storageState({
+              path: join(requireTransitionDir(), "money-respondent-state.json"),
+            });
+          } finally {
+            await researcher.close();
+          }
+        }
         const directSql = `begin;
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '${owner.authUserId}', true);
@@ -250,6 +333,42 @@ rollback;`;
       } finally {
         await owner.context.close();
         await other.context.close();
+      }
+    });
+
+  test("withholds persisted fictional money on all three signed-in routes after flag-off",
+    async ({ browser, baseURL }) => {
+      test.skip(transitionPhase !== "off", "Requires the second app phase.");
+      const origin = loopbackOrigin(baseURL);
+      const directory = requireTransitionDir();
+      const respondent = await browser.newContext({ baseURL: origin,
+        storageState: join(directory, "money-respondent-state.json") });
+      const researcher = await browser.newContext({ baseURL: origin,
+        storageState: join(directory, "money-researcher-state.json") });
+      try {
+        const requests = [
+          { context: respondent, path: "/api/respondent/earnings" },
+          { context: researcher, path: `/api/researcher/studies/${firstStudy}/tracking` },
+          { context: researcher, path: `/api/researcher/studies/${firstStudy}/receipt` },
+          { context: researcher, path: `/api/researcher/studies/${unverifiedStudy}/receipt` },
+        ];
+        for (const { context, path } of requests) {
+          const page = await context.newPage();
+          const response = await page.request.get(path);
+          expect(response.status(), path).toBe(404);
+          expectPrivate(response);
+          const body = await response.text();
+          expect(JSON.parse(body)).toEqual({ ok: false });
+          expect(body).not.toMatch(/a9870000|fictional|10000|receipt/i);
+        }
+        const db = localService();
+        const persisted = await db.from("gate2_quote_snapshots")
+          .select("id").eq("study_id", firstStudy).single();
+        expect(persisted.error).toBeNull();
+        expect(persisted.data?.id).toBeTruthy();
+      } finally {
+        await respondent.close();
+        await researcher.close();
       }
     });
 });

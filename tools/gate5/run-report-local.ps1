@@ -23,6 +23,7 @@ param(
   [switch]$RequireIntegrated125,
   [switch]$RequireIntegrated126,
   [switch]$DualQuote,
+  [switch]$MoneyTransition,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
 $ErrorActionPreference = 'Stop'
@@ -65,7 +66,12 @@ if ($RequireIntegrated123 -and -not (
       $PortBase -eq 54321))) {
   throw 'Exact 123 receipt requires full fictional marketplace or mounted withdrawal'
 }
-if ($report125Or126 -and
+if ($MoneyTransition -and ($Spec -ne 'gate5-earnings-states.spec.ts' -or
+    -not $RequireIntegrated126 -or $FullWalkthrough -or $DualQuote -or
+    $Project -ne 'desktop-chromium' -or $PortBase -ne 54321)) {
+  throw 'Money transition requires focused Earnings on exact 126 fixed loopback source'
+}
+if ($report125Or126 -and -not $MoneyTransition -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
       $Scenario -ne 'withdrawal' -or -not $DualQuote -or
       $FullWalkthrough -or $PortBase -ne 54321)) {
@@ -446,6 +452,13 @@ try {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
     $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
     $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+    if ($MoneyTransition) {
+      $env:ENVOI_GATE5_MONEY_STATE_DIR = $target
+      $env:ENVOI_GATE5_MONEY_PHASE = 'on'
+      $env:VERCEL_ENV = 'preview'
+      $env:ENVOI_GATE5_ISOLATION_APPROVED = 'true'
+      $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+    }
   }
   if ($Spec -eq 'gate2-screening-storage.spec.ts') {
     $env:ENVOI_GATE1_TEST_LAUNCH = '1'
@@ -507,6 +520,16 @@ try {
   try {
     pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
     if ($LASTEXITCODE -ne 0) { throw "Disposable browser test failed: $Spec" }
+    if ($MoneyTransition) {
+      $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 3100)
+      try { $listener.Start() } catch {
+        throw 'Money transition refused: first app server did not release port 3100'
+      } finally { $listener.Stop() }
+      $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'false'
+      $env:ENVOI_GATE5_MONEY_PHASE = 'off'
+      pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
+      if ($LASTEXITCODE -ne 0) { throw 'Disposable money flag-off browser test failed' }
+    }
     if ($Gate4Recovery) {
       $casesPath = Join-Path $target 'gate4-cases.json'
       $gate4Spec = Join-Path $repo 'apps\web\e2e\gate4-consent-closure.spec.ts'
