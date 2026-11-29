@@ -111,6 +111,7 @@ describe("reviewed report database adapter", () => {
     for (const unsafe of [
       { ...content, executiveAnswer: "70% ordered soup" },
       { ...content, themes: [{ ...content.themes[0]!, claim: "70 percent ordered soup" }] },
+      { ...content, executiveAnswer: "70 pct. ordered soup" },
     ]) {
       const payload = { report: { id: reportId, studyId: quote.studyId, summary: unsafe } };
       db.rpc.mockResolvedValue({ data: payload, error: null });
@@ -119,7 +120,7 @@ describe("reviewed report database adapter", () => {
       expect(await loadCurrentQualifiedReport(db, quote.studyId)).toBeNull();
       expect(await loadQualifiedReport(db, quote.studyId, reportId)).toBeNull();
     }
-    expect(db.rpc).toHaveBeenCalledTimes(4);
+    expect(db.rpc).toHaveBeenCalledTimes(6);
     const safe = { ...content, executiveAnswer: "One of ten ordered soup for $2",
       themes: [{ ...content.themes[0]!, supportingQuotes: [
         { ...content.themes[0]!.supportingQuotes[0]!, exactText: "70% quoted by a respondent" },

@@ -108,7 +108,7 @@ type QualifiedReportReader = {
   }): PromiseLike<{ data: unknown; error: unknown }>;
 };
 
-const numericPercentage = /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b)/iu;
+const numericPercentage = /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b|pct\.?)/iu;
 
 function safeSmallStudyClaims(summary: PublishedThemeSetV2): boolean {
   if (summary.themes.length > 0 && summary.themes.every(theme => theme.total >= 30))
