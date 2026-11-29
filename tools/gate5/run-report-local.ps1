@@ -30,7 +30,7 @@ param(
   [switch]$RequireIntegrated130,
   [switch]$RequireIntegrated131,
   [switch]$RequireIntegrated132,
-  [ValidateSet('none', 'probe', 'no_probe', 'timeout')][string]$CausalOutcome = 'none',
+  [ValidateSet('none', 'probe', 'no_probe', 'error', 'timeout')][string]$CausalOutcome = 'none',
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
   [switch]$RetiredSupporterReredaction,
