@@ -236,12 +236,71 @@ test.describe("Gate 2 private screening Storage", () => {
       const unchanged = await db.storage.from(bucket).download(path);
       expect(Buffer.from(await unchanged.data!.arrayBuffer())).toEqual(media);
 
+      // A signed URL outlives a browser tab. Exercise the Storage write itself,
+      // before application confirmation can reject a stale reservation.
+      const staleConsent = await page.evaluate(async ({ inviteId, ruleId, bytes }) => {
+        const response = await fetch(`/api/respondent/screening/${inviteId}/audio`, {
+          method: "POST", credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ruleId, ruleVersion: 1, bytes, mime: "audio/webm" }),
+        });
+        return { status: response.status, body: await response.json() };
+      }, { inviteId: offer.data.id, ruleId: rule.data.id, bytes: media.length });
+      expect(staleConsent.status).toBe(200);
+      const consentLease = staleConsent.body as {
+        audioObjectId: string; uploadUrl: string };
+      const consentPath = `screening/${offer.data.id}/${consentLease.audioObjectId}`;
+
+      const expiringOffer = await db.from("invites").insert({
+        study_id: study.data.id, respondent_id: profile.data.id,
+        state: "screening", reward_cents: 100,
+        expires_at: new Date(Date.now() + 6_000).toISOString(),
+      }).select("id").single();
+      if (!expiringOffer.data) throw new Error("Expiring synthetic offer missing");
+      const staleLease = await page.evaluate(async ({ inviteId, ruleId, bytes }) => {
+        const response = await fetch(`/api/respondent/screening/${inviteId}/audio`, {
+          method: "POST", credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ruleId, ruleVersion: 1, bytes, mime: "audio/webm" }),
+        });
+        return { status: response.status, body: await response.json() };
+      }, { inviteId: expiringOffer.data.id, ruleId: rule.data.id, bytes: media.length });
+      expect(staleLease.status).toBe(200);
+      const expiring = staleLease.body as {
+        audioObjectId: string; expiresAt: string; uploadUrl: string };
+      await new Promise((resolve) => setTimeout(resolve,
+        Math.max(0, Date.parse(expiring.expiresAt) - Date.now() + 1_000)));
+      const expiredPut = await request.put(new URL(expiring.uploadUrl, api).toString(), {
+        data: media, headers: { "content-type": "audio/webm" },
+      });
+      expect(expiredPut.ok()).toBe(false);
+      expect((await db.storage.from(bucket).download(
+        `screening/${expiringOffer.data.id}/${expiring.audioObjectId}`)).error)
+        .not.toBeNull();
+
       const withdrawn = await db.from("consents").insert({
         respondent_id: profile.data.id, study_id: study.data.id,
         purpose: "recording", granted: false,
         text_version: "synthetic-storage-v1",
       });
       expect(withdrawn.error).toBeNull();
+      const stalePut = await request.put(new URL(consentLease.uploadUrl, api).toString(), {
+        data: media, headers: { "content-type": "audio/webm" },
+      });
+      expect(stalePut.ok()).toBe(false);
+      expect((await db.storage.from(bucket).download(consentPath)).error).not.toBeNull();
+      const regrant = await db.from("consents").insert({
+        respondent_id: profile.data.id, study_id: study.data.id,
+        purpose: "recording", granted: true,
+        text_version: "synthetic-storage-v1",
+      });
+      expect(regrant.error).toBeNull();
+      const oldRevisionPut = await request.put(
+        new URL(consentLease.uploadUrl, api).toString(), {
+          data: media, headers: { "content-type": "audio/webm" },
+        });
+      expect(oldRevisionPut.ok()).toBe(false);
+      expect((await db.storage.from(bucket).download(consentPath)).error).not.toBeNull();
       const confirmationStatus = await page.evaluate(async ({ inviteId, audioObjectId }) => {
         const response = await fetch(`/api/respondent/screening/${inviteId}/audio`, {
           method: "PUT", credentials: "same-origin",
