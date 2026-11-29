@@ -28,6 +28,7 @@ param(
   [switch]$RequireIntegrated131,
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
+  [switch]$RetiredSupporterReredaction,
   [switch]$MoneyTransition,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321
 )
@@ -54,11 +55,16 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
   throw 'Choose one exact integrated migration receipt'
 }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
-if ($RequireIntegrated131 -and ($Spec -ne 'gate3-full.spec.ts' -or
+if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
+      'researcher/mounted-report.spec.ts') -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321 -or
-    $FullWalkthrough -or $DualQuote -or $RetiredSupporter -or $MoneyTransition -or
-    $IssuerRecovery -or $Gate4Recovery -or $MobileTrace)) {
-  throw 'Exact 131 selector requires the two opt-in Gate 3 desktop cases on fixed loopback'
+    $FullWalkthrough -or $DualQuote -or $MoneyTransition -or
+    $IssuerRecovery -or $Gate4Recovery -or $MobileTrace -or
+    ($Spec -eq 'gate3-full.spec.ts' -and
+      ($RetiredSupporter -or $RetiredSupporterReredaction)) -or
+    ($Spec -eq 'researcher/mounted-report.spec.ts' -and
+      -not ($RetiredSupporter -xor $RetiredSupporterReredaction)))) {
+  throw 'Exact 131 selector requires one opt-in Gate 3 desktop case on fixed loopback'
 }
 if ($Spec -eq 'gate3-full.spec.ts' -and -not $RequireIntegrated131) {
   throw 'Gate 3 full browser fixture requires the exact 131 selector'
@@ -101,7 +107,15 @@ if ($RetiredSupporter -and (-not $RequireIntegrated130 -or
     $PortBase -ne 54321)) {
   throw 'Retired supporter requires selected mounted withdrawal on exact 130 fixed loopback source'
 }
+if ($RetiredSupporterReredaction -and (-not $RequireIntegrated131 -or
+    $Spec -ne 'researcher/mounted-report.spec.ts' -or
+    $Scenario -ne 'withdrawal' -or $FullWalkthrough -or $DualQuote -or
+    $MoneyTransition -or $RetiredSupporter -or
+    $Project -ne 'desktop-chromium' -or $PortBase -ne 54321)) {
+  throw 'Retired supporter re-redaction requires one mounted case on exact 131 fixed loopback'
+}
 if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
+    $RetiredSupporterReredaction -or
     ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
       -not $DualQuote -and -not $MoneyTransition -and
       $Project -eq 'desktop-chromium' -and $PortBase -eq 54321) -or
@@ -112,7 +126,8 @@ if ($report125OrLater -and -not $MoneyTransition -and
     -not ($RequireIntegrated130 -and (($Spec -eq 'gate2-marketplace.spec.ts' -and
       $FullWalkthrough) -or ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) -and
     ($Spec -ne 'researcher/mounted-report.spec.ts' -or
-      $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter) -or
+      $Scenario -ne 'withdrawal' -or -not ($DualQuote -or $RetiredSupporter -or
+        $RetiredSupporterReredaction) -or
       $FullWalkthrough -or $PortBase -ne 54321)) {
   throw 'Exact 125/126 receipt requires the selected dual-quote mounted withdrawal'
 }
@@ -132,7 +147,8 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
     $RequireIntegrated123 -or $report125OrLater) -and
     -not ((($FullWalkthrough -or $IssuerRecovery) -and
       $Spec -eq 'gate2-marketplace.spec.ts') -or
-      (($DualQuote -or $RetiredSupporter -or $RequireIntegrated123) -and
+      (($DualQuote -or $RetiredSupporter -or $RetiredSupporterReredaction -or
+        $RequireIntegrated123) -and
         $Spec -eq 'researcher/mounted-report.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough) -or
       ($RequireIntegrated131 -and $Spec -eq 'gate3-full.spec.ts'))) {
@@ -509,7 +525,7 @@ try {
   $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate5-qualified-report.sql'
   if ($DualQuote) {
     $reportFixture = Join-Path $repo 'apps\web\e2e\fixtures\gate3-qualified-dual-quote.sql'
-  } elseif ($RetiredSupporter) {
+  } elseif ($RetiredSupporter -or $RetiredSupporterReredaction) {
     $reportFixture = Join-Path $repo 'packages\db\fixtures\gate3_retired_supporter_report.sql'
   } elseif ($Scenario -eq 'source-unqualified') {
     $gate3Repo = [IO.Path]::GetFullPath((Join-Path $repo '..\EnvoiLabs-parallel-gate-3'))
@@ -613,16 +629,28 @@ try {
     $env:ENVOI_GATE3_MOUNTED_DB_CONTAINER = $dbContainer
     $env:ENVOI_GATE3_MOUNTED_SCENARIO = $Scenario
     if ($DualQuote) { $env:ENVOI_GATE3_DUAL_QUOTE_FIXTURE = '1' }
-    if ($RetiredSupporter) { $env:ENVOI_GATE3_RETIRED_SUPPORTER_FIXTURE = '1' }
+    if ($RetiredSupporter -or $RetiredSupporterReredaction) {
+      $env:ENVOI_GATE3_RETIRED_SUPPORTER_FIXTURE = '1'
+    }
+    if ($RetiredSupporterReredaction) {
+      $env:ENVOI_GATE3_RETIRED_SUPPORTER_MUTATION = 'manifest-reredaction'
+    }
     if ($Scenario -eq 'source-unqualified' -and -not $DualQuote) {
       $env:ENVOI_GATE3_MOUNTED_PRIVATE_SENTINELS = '1'
     }
   }
   Push-Location $repo
   try {
-    if ($RetiredSupporter) {
+    if ($RetiredSupporter -or $RetiredSupporterReredaction) {
+      $selectedRetiredCase = if ($RetiredSupporterReredaction) {
+        'retired voice manifest supporter withholds after manifest-reredaction'
+      } elseif ($RequireIntegrated131) {
+        'retired voice manifest supporter withholds after withdrawal'
+      } else {
+        'retired voice manifest supporter stays current until consent revocation'
+      }
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
-        --grep 'retired voice manifest supporter stays current until consent revocation' $Spec
+        --grep $selectedRetiredCase $Spec
     } else {
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
     }
