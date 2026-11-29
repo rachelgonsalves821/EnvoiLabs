@@ -4,7 +4,8 @@ vi.mock("./gate3-probe-fixture-runtime", () => ({
 }));
 import { gate1SavedAnswerEvent, scheduleGate1SavedAnswer } from
   "./gate1-saved-answer-wake";
-import { gate1SavedAnswerFixtureConfig, processGate1SavedAnswerFixture } from
+import { createGate1FixtureQualifiedWake, gate1SavedAnswerFixtureConfig,
+  processGate1SavedAnswerFixture } from
   "./gate1-saved-answer-fixture-runtime";
 import { runGate1SavedAnswerEvent } from
   "../../inngest/platform/gate1-saved-answer";
@@ -62,5 +63,24 @@ describe("default-off saved-answer processing wake", () => {
     delete base.OPENAI_API_KEY;
     base.GROQ_API_KEY = "provider-secret";
     expect(gate1SavedAnswerFixtureConfig(base)).toBeNull();
+  });
+
+  it("uses Gate 1's reviewed post-commit wake with current ID-only authority", async () => {
+    const call = vi.fn().mockResolvedValueOnce({ data: { answerId,
+      sessionId: "a9720000-0000-4000-8000-000000000004",
+      authUserId: "90300000-0000-4000-8000-000000000001" }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    const send = vi.fn().mockResolvedValue(undefined);
+    const wake = createGate1FixtureQualifiedWake(call, send);
+    expect(wake).not.toBeNull();
+    expect(await wake!(answerId)).toBe("sent");
+    expect(await wake!(answerId)).toBe("ineligible");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0]).toEqual({
+      id: `gate1-answer-qualified:${answerId}`,
+      name: "envoi/gate1.answer-qualified", data: { answerId },
+    });
+    expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
+      { supplied_answer_id: answerId });
   });
 });
