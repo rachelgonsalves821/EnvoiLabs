@@ -29,6 +29,8 @@ param(
   [switch]$RequireIntegrated127,
   [switch]$RequireIntegrated130,
   [switch]$RequireIntegrated131,
+  [switch]$RequireIntegrated132,
+  [ValidateSet('none', 'probe', 'no_probe', 'timeout')][string]$CausalOutcome = 'none',
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
   [switch]$RetiredSupporterReredaction,
@@ -38,7 +40,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $mailPort = if ($InbucketPort -eq 0) { $PortBase + 3 } else { $InbucketPort }
-$integrated130OrLater = $RequireIntegrated130 -or $RequireIntegrated131
+$integrated130OrLater = $RequireIntegrated130 -or $RequireIntegrated131 -or
+  $RequireIntegrated132
 $report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or
   $RequireIntegrated127 -or $integrated130OrLater
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -56,10 +59,23 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
     $RequireIntegrated118, $RequireIntegrated119,
     $RequireIntegrated122, $RequireIntegrated123,
     $RequireIntegrated125, $RequireIntegrated126, $RequireIntegrated127,
-    $RequireIntegrated130, $RequireIntegrated131).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated130, $RequireIntegrated131,
+    $RequireIntegrated132).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
 }
+if ($RequireIntegrated132) { $RequireIntegrated131 = $true }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
+if ($RequireIntegrated132 -and ($Spec -ne 'gate3-full.spec.ts' -or
+    $CausalOutcome -eq 'none' -or $Project -ne 'desktop-chromium' -or
+    $PortBase -ne 54321 -or $FullWalkthrough -or $VoiceCompletion -or
+    $RefundRehearsal -or $DualQuote -or $RetiredSupporter -or
+    $RetiredSupporterReredaction -or $MoneyTransition -or $IssuerRecovery -or
+    $Gate4Recovery -or $MobileTrace)) {
+  throw 'Exact 132 causal mode requires one local registered-worker desktop case'
+}
+if ($CausalOutcome -ne 'none' -and -not $RequireIntegrated132) {
+  throw 'Causal mode requires the exact 132 migration guard'
+}
 if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
       'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts',
       'gate5-refund-12-11.spec.ts') -or
@@ -134,7 +150,8 @@ if ($RetiredSupporterReredaction -and (-not $RequireIntegrated131 -or
   throw 'Retired supporter re-redaction requires one mounted case on exact 131 fixed loopback'
 }
 if ($InbucketPort -ne 0 -and -not ($RequireIntegrated131 -and
-    ($RetiredSupporterReredaction -or $VoiceCompletion -or $RefundRehearsal) -and
+    ($RetiredSupporterReredaction -or $VoiceCompletion -or $RefundRehearsal -or
+      $CausalOutcome -ne 'none') -and
     $InbucketPort -eq 54334)) {
   throw 'Alternate disposable mail port is limited to selected exact-131 cases'
 }
@@ -240,6 +257,34 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
     -not (Test-Path -LiteralPath (Join-Path $repo `
       'apps\web\e2e\fixtures\gate5-same-study-report.sql') -PathType Leaf)) {
   throw 'Same-study fictional report fixture is absent from this combined source'
+}
+if ($RequireIntegrated132) {
+  foreach ($required in @(
+      'packages\db\migrations\20261124021600_gate1_probe_processing_deadline.sql',
+      'packages\db\scripts\seed-gate3-causal-probe.sql',
+      'packages\db\scripts\gate3-causal-redactor.py',
+      'apps\web\e2e\gate3-full.spec.ts',
+      'docs\runbooks\gate3-causal-fixture.md')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repo $required) -PathType Leaf)) {
+      throw "Exact 132 causal source is missing: $required"
+    }
+  }
+  if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'true' -or
+      $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV) {
+    throw 'Causal runner requires a clock-enabled local build and no model or hosted keys'
+  }
+  $inngestCli = 'C:\Users\Rachel\Downloads\Agents\Labs\envoilabs-expiry-smoke\inngest.exe'
+  if (-not (Test-Path -LiteralPath $inngestCli -PathType Leaf) -or
+      (Get-FileHash -LiteralPath $inngestCli -Algorithm SHA256).Hash -ne
+        '15CC246C59670E1E852871E4FA4F3FE36A919ED8F2671ED109F01D377972FC2C') {
+    throw 'Pinned local Inngest CLI is unavailable or changed'
+  }
+  $redactorPath = Join-Path $repo 'packages\db\scripts\gate3-causal-redactor.py'
+  $redactorDigest = (Get-FileHash -LiteralPath $redactorPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  $pythonExecutable = (Get-Command python -ErrorAction SilentlyContinue).Source
+  if (-not $pythonExecutable -or -not (Test-Path -LiteralPath $pythonExecutable -PathType Leaf)) {
+    throw 'Causal fictional redactor requires a local Python executable'
+  }
 }
 $target = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $projectId = 'gate5-auth-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -353,7 +398,8 @@ if ($report125OrLater) {
       'packages\db\migrations\20261124021500_gate2_screening_storage_write_fence.sql') -PathType Leaf)) {
     throw 'Exact 131 screening Storage fence migration 215 is absent'
   }
-  $expectedSourceCount = if ($RequireIntegrated131) { 131 }
+  $expectedSourceCount = if ($RequireIntegrated132) { 132 }
+    elseif ($RequireIntegrated131) { 131 }
     elseif ($RequireIntegrated130) { 130 }
     elseif ($RequireIntegrated127) { 127 }
     elseif ($RequireIntegrated126) { 126 } else { 125 }
@@ -371,13 +417,16 @@ if ($DualQuote) {
   }
 }
 $shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
-foreach ($port in @(3100, $shadowPort, $PortBase, ($PortBase + 1),
-    ($PortBase + 2), $mailPort, ($PortBase + 4)) | Select-Object -Unique) {
+$causalPorts = if ($RequireIntegrated132) { @(8288, 8289, 50052, 50053) } else { @() }
+foreach ($port in @(@(3100, $shadowPort, $PortBase, ($PortBase + 1),
+    ($PortBase + 2), $mailPort, ($PortBase + 4)) + $causalPorts) | Select-Object -Unique) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
   try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
   finally { $listener.Stop() }
 }
 New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
+$webProcess = $null
+$queueProcess = $null
 try {
   $configSource = Join-Path $repo 'packages\db\scripts\auth-test-config.toml'
   $config = "project_id = `"$projectId`"`n`n" + (Get-Content -LiteralPath $configSource -Raw)
@@ -429,16 +478,26 @@ try {
   if ($RequireIntegrated131) {
     $screeningFence = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124021500') from supabase_migrations.schema_migrations"
-    if ($LASTEXITCODE -ne 0 -or $screeningFence -ne '131|t') {
+    $expectedScreening = if ($RequireIntegrated132) { '132|t' } else { '131|t' }
+    if ($LASTEXITCODE -ne 0 -or $screeningFence -ne $expectedScreening) {
       throw "Exact 131 screening Storage fence was not applied: $screeningFence"
     }
     Write-Output "Exact 131 applied screening Storage fence migration 215: $screeningFence"
+  }
+  if ($RequireIntegrated132) {
+    $causalMigration = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+      "select count(*),bool_or(version='20261124021600') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $causalMigration -ne '132|t') {
+      throw "Exact 132 probe deadline migration 216 was not applied: $causalMigration"
+    }
+    Write-Output "Exact 132 applied probe deadline migration 216: $causalMigration"
   }
   if ($RequireIntegrated118 -or $RequireIntegrated119 -or $RequireIntegrated122 -or
       $RequireIntegrated123 -or $report125OrLater) {
     $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100'),bool_or(version='20261124020200'),bool_or(version='20261124020300') from supabase_migrations.schema_migrations"
-    $expectedNamed = if ($RequireIntegrated131) { '131|t|t|t|t|t|t|t|t|t|t' }
+    $expectedNamed = if ($RequireIntegrated132) { '132|t|t|t|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated131) { '131|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t|t|t|t' }
@@ -500,7 +559,8 @@ try {
       $report125OrLater) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated131) { '131|t|t|t|t|t|t|t' }
+    $expected = if ($RequireIntegrated132) { '132|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated131) { '131|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated126) { '126|t|t|t|t|t|t|t' }
@@ -543,6 +603,20 @@ try {
       Write-Output "Private analyst attempts present, direct service SELECT denied, authenticated reserve denied, service reserve granted: $analystReceipt"
     }
   }
+  if ($RequireIntegrated132) {
+    $causalSeed = Join-Path $repo 'packages\db\scripts\seed-gate3-causal-probe.sql'
+    & docker cp $causalSeed "$($dbContainer):/tmp/gate3-causal-seed.sql" `
+      *> (Join-Path $target 'causal-seed.log')
+    if ($LASTEXITCODE -ne 0) { throw 'Fictional causal seed copy failed' }
+    & docker exec $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 `
+      -v "redaction_digest=$redactorDigest" -f /tmp/gate3-causal-seed.sql `
+      *> (Join-Path $target 'causal-seed.log')
+    if ($LASTEXITCODE -ne 0) {
+      Get-Content -LiteralPath (Join-Path $target 'causal-seed.log') -Tail 12
+      throw 'Fictional causal seed failed'
+    }
+    Write-Output "One-shot fictional current-question seed applied; redactor SHA-256 $redactorDigest"
+  } else {
   $receiptHelper = Join-Path $repo 'packages\db\fixtures\gate3_fictional_report_receipts.sql'
   if (-not (Test-Path -LiteralPath $receiptHelper -PathType Leaf)) {
     throw 'Gate 2 trusted fictional receipt helper is absent from this source'
@@ -574,6 +648,7 @@ try {
   if ($LASTEXITCODE -ne 0) {
     Get-Content -LiteralPath (Join-Path $target 'report.log') -Tail 15
     throw 'Fictional report fixture failed'
+  }
   }
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
@@ -622,6 +697,28 @@ try {
   $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
   if ($Spec -eq 'gate3-full.spec.ts') {
     $env:ENVOI_GATE3_FULL_FIXTURE = '1'
+    if ($RequireIntegrated132) {
+      $env:ENVOI_GATE3_CAUSAL_FIXTURE = '1'
+      $env:ENVOI_GATE3_CAUSAL_RESPONDENT_EMAIL = 'respondent60@example.invalid'
+      $env:ENVOI_GATE3_CAUSAL_INVITE_ID = 'a9740000-0000-4000-8000-000000000002'
+      $env:ENVOI_GATE3_CAUSAL_EXPECTED_PROBE = 'What stood out most?'
+      $env:ENVOI_GATE3_CAUSAL_NEXT_QUESTION = 'What did you compare?'
+      $env:ENVOI_GATE3_CAUSAL_OUTCOME = $CausalOutcome
+      $env:ENVOI_GATE3_PROBE_FIXTURE_OUTCOME = $CausalOutcome
+      $env:ENVOI_GATE3_PROBE_DISPATCH_ENABLED = 'true'
+      $env:ENVOI_GATE3_PROBE_FIXTURE_REPLAY = '1'
+      $env:INNGEST_DEV = '1'
+      $env:INNGEST_BASE_URL = 'http://127.0.0.1:8288'
+      $env:ENVOI_GATE1_REDACTION_EXECUTABLE = $pythonExecutable
+      $env:ENVOI_GATE1_REDACTION_SCRIPT = $redactorPath
+      $env:ENVOI_GATE1_REDACTION_MANIFEST = $redactorPath
+      $env:ENVOI_GATE1_REDACTION_REPORT = $redactorPath
+      $env:ENVOI_GATE1_REDACTION_CONTEXT_MODEL = $redactorPath
+      $env:ENVOI_GATE1_REDACTION_CASING_MODEL = $redactorPath
+      $env:ENVOI_GATE1_REDACTION_MANIFEST_SHA256 = $redactorDigest
+      $env:ENVOI_GATE1_REDACTION_REPORT_SHA256 = $redactorDigest
+      $env:ENVOI_GATE1_REDACTION_POLICY_DIGEST = 'a' * 64
+    }
   }
   if ($Spec -eq 'gate5-report.spec.ts') {
     $env:ENVOI_GATE5_REPORT_SCENARIO = $Scenario
@@ -673,6 +770,50 @@ try {
       $env:ENVOI_GATE3_MOUNTED_PRIVATE_SENTINELS = '1'
     }
   }
+  if ($RequireIntegrated132) {
+    $nextCli = Join-Path $repo 'apps\web\node_modules\next\dist\bin\next'
+    $buildId = Join-Path $repo 'apps\web\.next\BUILD_ID'
+    if (-not (Test-Path -LiteralPath $nextCli -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $buildId -PathType Leaf)) {
+      throw 'Causal run requires an existing built Next app with installed dependencies'
+    }
+    $nodeExe = (Get-Command node -ErrorAction SilentlyContinue).Source
+    if (-not $nodeExe) { throw 'Node executable unavailable for built app' }
+    $webProcess = Start-Process -FilePath $nodeExe -PassThru -WindowStyle Hidden `
+      -WorkingDirectory (Join-Path $repo 'apps\web') `
+      -ArgumentList "`"$nextCli`" start --hostname 127.0.0.1 --port 3100" `
+      -RedirectStandardOutput (Join-Path $target 'causal-web.log') `
+      -RedirectStandardError (Join-Path $target 'causal-web-error.log')
+    $webReady = $false
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+      if ($webProcess.HasExited) { throw 'Built causal app exited before readiness' }
+      try {
+        $check = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/api/inngest' `
+          -TimeoutSec 2 -UseBasicParsing
+        if ($check.StatusCode -eq 200) { $webReady = $true; break }
+      } catch { }
+      Start-Sleep -Seconds 1
+    }
+    if (-not $webReady) { throw 'Registered causal app endpoint did not become ready' }
+    $queueProcess = Start-Process -FilePath $inngestCli -PassThru -WindowStyle Hidden `
+      -WorkingDirectory $repo `
+      -ArgumentList @('dev', '-u', 'http://127.0.0.1:3100/api/inngest',
+        '--host', '127.0.0.1', '--port', '8288') `
+      -RedirectStandardOutput (Join-Path $target 'causal-queue.log') `
+      -RedirectStandardError (Join-Path $target 'causal-queue-error.log')
+    $queueReady = $false
+    for ($attempt = 0; $attempt -lt 60; $attempt++) {
+      if ($queueProcess.HasExited) { throw 'Local causal queue exited before readiness' }
+      try {
+        $check = Invoke-WebRequest -Uri 'http://127.0.0.1:8288/' `
+          -TimeoutSec 2 -UseBasicParsing
+        if ($check.StatusCode -eq 200) { $queueReady = $true; break }
+      } catch { }
+      Start-Sleep -Seconds 1
+    }
+    if (-not $queueReady) { throw 'Local causal queue did not become ready' }
+    Write-Output "Built causal app ready; Inngest CLI hash verified; local queue ready; outcome $CausalOutcome"
+  }
   Push-Location $repo
   try {
     if ($RetiredSupporter -or $RetiredSupporterReredaction) {
@@ -685,6 +826,12 @@ try {
       }
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
         --grep $selectedRetiredCase $Spec
+    } elseif ($RequireIntegrated132) {
+      $selectedCausalCase = if ($CausalOutcome -eq 'probe') {
+        'saved qualified answer reaches registered fixture worker and browser shown receipt'
+      } else { "registered fixture $CausalOutcome advances without a shown probe" }
+      pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
+        --grep $selectedCausalCase $Spec
     } else {
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 $Spec
     }
@@ -720,6 +867,20 @@ try {
   } finally { Pop-Location }
 } finally {
   $cleanupIssues = @()
+  foreach ($started in @($queueProcess, $webProcess)) {
+    if ($null -eq $started) { continue }
+    try {
+      $current = Get-Process -Id $started.Id -ErrorAction SilentlyContinue
+      if ($current -and $current.StartTime -eq $started.StartTime) {
+        & taskkill.exe /PID $started.Id /T /F *> $null
+        if ($LASTEXITCODE -ne 0) {
+          $cleanupIssues += "Could not stop owned causal process $($started.Id)"
+        }
+      }
+    } catch {
+      $cleanupIssues += "Owned causal process cleanup failed: $($_.Exception.Message)"
+    }
+  }
   $ErrorActionPreference = 'Continue'
   try {
     & $supabaseCli stop --workdir $target --no-backup *> $null
@@ -761,5 +922,12 @@ try {
     $cleanupIssues += "Disposable Auth directory removal failed: $($_.Exception.Message)"
   }
   Write-Output "Disposable Auth directory remains: $(Test-Path -LiteralPath $target)"
+  if ($RequireIntegrated132) {
+    foreach ($port in @(3100, 8288, 8289, 50052, 50053)) {
+      if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) {
+        $cleanupIssues += "Owned causal listener remains on port $port"
+      }
+    }
+  }
   if ($cleanupIssues.Count -gt 0) { throw ($cleanupIssues -join '; ') }
 }
