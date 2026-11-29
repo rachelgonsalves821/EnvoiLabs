@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { gate3ProbeWakeFunction, runGate3ProbeWakeUntilQualified,
   runGate3ProbeWakeWithRetry,
 } from "../../inngest/platform/gate3-probe-wake";
+import { runGate1SavedAnswerEvent } from
+  "../../inngest/platform/gate1-saved-answer";
+import { createSavedGate1AnswerDispatcher } from
+  "../respondent/gate1-saved-answer-dispatch";
+import { gate1SavedAnswerEvent } from "./gate1-saved-answer-wake";
 import { dispatchGate3ProbeWake, qualifiedAnswerEvent,
   scheduleUploadReceiptWake, uploadReceiptEvent, uploadReceiptWakeEvent,
   uploadReceiptWorkerEvents } from "./gate3-probe-wake";
@@ -15,6 +20,26 @@ const request = { purpose: "ai_followup", promptVersion: "fixture-1",
   system: "Synthetic only", messages: [{ role: "user" as const, content: "Fixture" }] };
 
 describe("default-off targeted probe wake", () => {
+  it("recovers when the first saved-answer worker ran before the clock receipt", async () => {
+    let opportunityExists = false;
+    let qualified = false;
+    const runCurrent = createSavedGate1AnswerDispatcher({ enabled: true,
+      now: () => 1_000,
+      readCurrentDeadline: async () => opportunityExists ? 2_000 : null,
+      run: async () => { qualified = true; return "published" as const; },
+    });
+    const first = gate1SavedAnswerEvent(answerId)!;
+    expect(await runGate1SavedAnswerEvent(first,
+      (id) => runCurrent({ answerId: id }))).toBe("ineligible");
+    expect(qualified).toBe(false);
+    opportunityExists = true;
+    const events = uploadReceiptWorkerEvents(answerId)!;
+    expect(await runGate1SavedAnswerEvent(events[0],
+      (id) => runCurrent({ answerId: id }))).toBe("published");
+    expect(qualified).toBe(true);
+    expect(events[0].id).not.toBe(first.id);
+    expect(events[1].name).toBe(uploadReceiptEvent);
+  });
   it("retries unavailable worker results but closes stale turns", async () => {
     const event = { name: uploadReceiptEvent, data: { answerId } };
     await expect(runGate3ProbeWakeWithRetry(event,
