@@ -14,6 +14,8 @@ function localFixture() {
   vi.stubEnv("INNGEST_DEV", "1");
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fictional-only");
   vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("INNGEST_BASE_URL", "");
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("VERCEL_ENV", "");
 }
@@ -24,12 +26,22 @@ describe("local-only probe fixture assembly", () => {
   it("rejects preview, production and partial flag combinations", () => {
     localFixture();
     expect(gate3ProbeFixtureConfig(process.env)).not.toBeNull();
+    // The disposable browser runner uses `next start`, which has production
+    // NODE_ENV even though both the app and provider remain loopback-only.
+    vi.stubEnv("NODE_ENV", "production");
+    expect(gate3ProbeFixtureConfig(process.env)).not.toBeNull();
     vi.stubEnv("VERCEL_ENV", "preview");
     expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
     vi.stubEnv("VERCEL_ENV", "");
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
     expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
     vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("INNGEST_BASE_URL", "https://api.inngest.com");
+    expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
+    vi.stubEnv("INNGEST_BASE_URL", "");
+    vi.stubEnv("ENVOI_APP_ORIGIN", "https://preview.example.test");
+    expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
+    vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
     vi.stubEnv("ENVOI_GATE3_PROBE_FIXTURE_REPLAY", "0");
     expect(gate3ProbeFixtureConfig(process.env)).toBeNull();
   });
