@@ -83,4 +83,17 @@ describe("default-off saved-answer processing wake", () => {
     expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
       { supplied_answer_id: answerId });
   });
+
+  it("reports a lost qualified send and withholds after current authority changes", async () => {
+    const ready = { answerId,
+      sessionId: "a9720000-0000-4000-8000-000000000004",
+      authUserId: "90300000-0000-4000-8000-000000000001" };
+    const call = vi.fn().mockResolvedValueOnce({ data: ready, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    const send = vi.fn().mockRejectedValue(new Error("fictional send outage"));
+    const wake = createGate1FixtureQualifiedWake(call, send);
+    expect(await wake!(answerId)).toBe("unavailable");
+    expect(await wake!(answerId)).toBe("ineligible");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
 });
