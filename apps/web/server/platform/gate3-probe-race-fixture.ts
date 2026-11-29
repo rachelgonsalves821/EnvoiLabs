@@ -12,6 +12,7 @@ type Hold = {
   state: HoldState;
   workerOutcomes: WorkerOutcome[];
   workerCompletions: number;
+  earlyWorkerOutcomes: Map<string, { count: number; outcomes: WorkerOutcome[] }>;
   wait: Promise<"released" | "expired">;
   resolve: (result: "released" | "expired") => void;
   timer: ReturnType<typeof setTimeout>;
@@ -41,6 +42,7 @@ export function armNextGate3ProbeHold(stage: HoldStage = "beforeDispatch") {
   const wait = new Promise<"released" | "expired">((done) => { resolve = done; });
   const hold: Hold = { token: randomUUID(), stage, answerId: null,
     workerOutcomes: [], workerCompletions: 0,
+    earlyWorkerOutcomes: new Map(),
     state: "armed", wait, resolve, timer: undefined as unknown as Hold["timer"] };
   hold.timer = setTimeout(() => {
     if (hold.state !== "armed" && hold.state !== "held") return;
@@ -65,9 +67,17 @@ export function noteGate3ProbeWorkerOutcome(answerId: string,
   outcome: WorkerOutcome) {
   if (!gate3ProbeRaceFixtureEnabled(process.env) || !answerUuid.test(answerId)) return;
   const hold = registry().current;
-  if (!hold || hold.stage !== "afterSend"
-    || (hold.answerId !== null && hold.answerId !== answerId)) return;
-  hold.answerId = answerId;
+  if (!hold || hold.stage !== "afterSend") return;
+  if (hold.answerId === null) {
+    const early = hold.earlyWorkerOutcomes.get(answerId);
+    if (!early && hold.earlyWorkerOutcomes.size >= 8) return;
+    const recorded = early ?? { count: 0, outcomes: [] };
+    recorded.count += 1;
+    if (recorded.outcomes.length < 8) recorded.outcomes.push(outcome);
+    hold.earlyWorkerOutcomes.set(answerId, recorded);
+    return;
+  }
+  if (hold.answerId !== answerId) return;
   hold.workerCompletions += 1;
   if (hold.workerOutcomes.length < 8) hold.workerOutcomes.push(outcome);
 }
@@ -91,6 +101,12 @@ async function awaitHold(answerId: string, stage: HoldStage) {
     throw new Error("Fictional probe hold expired");
   }
   if (hold.answerId !== null && hold.answerId !== answerId) return;
+  if (hold.answerId === null && stage === "afterSend") {
+    const early = hold.earlyWorkerOutcomes.get(answerId);
+    hold.workerCompletions = early?.count ?? 0;
+    hold.workerOutcomes = early?.outcomes ?? [];
+    hold.earlyWorkerOutcomes.clear();
+  }
   hold.answerId = answerId;
   hold.state = "held";
   if (await hold.wait !== "released") throw new Error("Fictional probe hold expired");

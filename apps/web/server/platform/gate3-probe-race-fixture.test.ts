@@ -90,8 +90,11 @@ describe("fictional post-receipt probe hold", () => {
     const armed = await POST(request({ action: "arm", stage: "afterSend" }));
     expect(armed.status).toBe(200);
     const { token } = await armed.json() as { token: string };
-    noteGate3ProbeWorkerOutcome(answerId, "committed");
     noteGate3ProbeWorkerOutcome(otherAnswerId, "stale");
+    noteGate3ProbeWorkerOutcome(answerId, "committed");
+    expect(gate3ProbeHoldStatus(token)).toEqual({ state: "armed",
+      stage: "afterSend", answerId: null, workerOutcomes: [],
+      workerCompletions: 0 });
     const lateSend = awaitGate3ProbeAfterSend(answerId);
     expect(gate3ProbeHoldStatus(token)).toEqual({ state: "held",
       stage: "afterSend", answerId, workerOutcomes: ["committed"],
