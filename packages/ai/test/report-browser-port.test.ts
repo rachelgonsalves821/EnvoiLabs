@@ -67,6 +67,30 @@ it("withholds a cache-safe 200 model hypothesis verdict and denies CSV", async (
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it("withholds a cache-safe small-study percentage response before panel or CSV", async () => {
+  const unsafe = { ...report, summary: { ...report.summary,
+    executiveAnswer: "70% preferred the fee", themes: [{ claim: "A $2 fee was discussed",
+      count: 1, total: 10, confidence: "low", supportingQuotes: [{ studyId,
+        transcriptId: "a9700000-0000-4000-8000-000000000003",
+        sourceVersion: "a9700000-0000-4000-8000-000000000004",
+        startChar: 0, endChar: 12, exactText: "I said 70% 🍲",
+        confidence: 0.9 }], contradictingQuotes: [] }] } };
+  const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify(unsafe),
+    { status: 200, headers: { "cache-control": "private, no-store" } }));
+  const controller = new ReportUiController(reportBrowserPort(fetcher), studyId);
+  expect(await controller.refresh()).toEqual({ kind: "withheld", canExport: false });
+  expect(await controller.requestExport()).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  const safe = { ...unsafe, summary: { ...unsafe.summary,
+    executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents" } };
+  fetcher.mockImplementation(async () => new Response(JSON.stringify(safe), { status: 200,
+    headers: { "cache-control": "private, no-store" } }));
+  expect((await controller.refresh()).kind).toBe("ready");
+  const csv = await controller.requestExport();
+  expect(csv).toContain('"Directional qualitative"');
+  expect(csv).toContain('"I said 70% 🍲"');
+});
+
 it("denies export when the synthetic qualified endpoint withholds the newest report", async () => {
   const db = { requester: "fictional-researcher" };
   const loader = vi.fn().mockResolvedValueOnce(report).mockResolvedValueOnce(null);
