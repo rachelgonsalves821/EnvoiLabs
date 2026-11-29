@@ -26,14 +26,21 @@ try {
     throw 'No pinned application source commit'
   }
 } finally { Pop-Location }
-$chunks = @(& rg -l --fixed-strings '/api/respondent/probes/upload-clock' `
-  $staticRoot -g '*.js' | Sort-Object)
-if ($LASTEXITCODE -ne 0 -or $chunks.Count -eq 0) {
-  throw 'The built browser bundle has no upload-clock path'
+$pageRoot = Join-Path $staticRoot 'chunks\app\(respondent)\r\interviews\[inviteId]'
+$chunks = @(Get-ChildItem -LiteralPath $pageRoot -Filter 'page-*.js' -File `
+  -ErrorAction SilentlyContinue)
+if ($chunks.Count -ne 1) {
+  throw 'Expected one built typed interview page chunk'
 }
-$chunk = [IO.Path]::GetFullPath($chunks[0])
+$chunk = [IO.Path]::GetFullPath($chunks[0].FullName)
 if (-not $chunk.StartsWith($staticRoot + [IO.Path]::DirectorySeparatorChar)) {
   throw 'Built browser chunk resolved outside the static output'
+}
+$pageBytes = Get-Content -LiteralPath $chunk -Raw
+if (-not $pageBytes.Contains('/api/respondent/probes/upload-clock') -or
+    -not $pageBytes.Contains('browserUploadKind:"text_save_response"') -or
+    $pageBytes -notmatch '\.clock\?\?=') {
+  throw 'Built typed interview page omitted the public clock call'
 }
 $receipt = [ordered]@{
   sourceCommit = $sourceCommit

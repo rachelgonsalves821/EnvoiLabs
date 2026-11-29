@@ -288,7 +288,8 @@ if ($causalMode) {
   $sourceCommit = (& git -C $repo rev-parse HEAD).Trim()
   $buildId = (Get-Content -LiteralPath (Join-Path $buildRoot 'BUILD_ID') -Raw).Trim()
   $lockHash = (Get-FileHash -LiteralPath (Join-Path $repo 'pnpm-lock.yaml') -Algorithm SHA256).Hash
-  $chunkPath = if ($buildReceipt.chunkPath -match '^static[/\\][^:]+\.js$' -and
+  $chunkPath = if ($buildReceipt.chunkPath -match
+      '^static[/\\]chunks[/\\]app[/\\]\(respondent\)[/\\]r[/\\]interviews[/\\]\[inviteId\][/\\]page-[A-Za-z0-9_-]+\.js$' -and
       $buildReceipt.chunkPath -notmatch '(^|[/\\])\.\.([/\\]|$)') {
     [IO.Path]::GetFullPath((Join-Path $buildRoot $buildReceipt.chunkPath))
   } else { '' }
@@ -297,7 +298,8 @@ if ($causalMode) {
       $buildReceipt.clockEnabled -ne $true -or -not $chunkPath -or
       -not $chunkPath.StartsWith((Join-Path $buildRoot 'static') + [IO.Path]::DirectorySeparatorChar) -or
       -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
-      $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash) {
+      $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
+      -not (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
     throw 'Causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
   }
   $dirtyRuntime = @(& git -C $repo status --porcelain -- apps/web/app apps/web/components `
