@@ -1,0 +1,198 @@
+param(
+  [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')]
+    [string]$ExpectedSourceCommit,
+  [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
+    [string]$ExpectedSpecHash,
+  [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+  [switch]$Run
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = [IO.Path]::GetFullPath($Repo)
+$head = (& git -C $repoRoot rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
+  throw 'Exact 138 scope source differs from the reviewed commit'
+}
+$migrations = Join-Path $repoRoot 'packages\db\migrations'
+$namedVersions = @('20261124007100', '20261124015100', '20261124018900',
+  '20261124019100', '20261124019500', '20261124020300',
+  '20261124021500', '20261124021600', '20261124021700',
+  '20261124021800', '20261124021900', '20261124022000',
+  '20261124022100', '20261124022200')
+$migrationFiles = @(Get-ChildItem -LiteralPath $migrations -Filter '*.sql' -File)
+if ($migrationFiles.Count -ne 138) { throw 'Exact 138 migration source count differs' }
+foreach ($version in $namedVersions) {
+  if (@($migrationFiles | Where-Object Name -Like "${version}_*").Count -ne 1) {
+    throw "Exact 138 named migration absent or duplicated: $version"
+  }
+}
+$specPath = Join-Path $repoRoot 'apps\web\e2e\gate5-approved-scope.spec.ts'
+if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $specPath -Algorithm SHA256).Hash -ne
+      $ExpectedSpecHash.ToUpperInvariant()) {
+  throw 'Owned fictional scope spec differs from the reviewed overlay'
+}
+$dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
+  apps/web/components apps/web/server packages/contracts/src packages/core/src `
+  packages/db/src packages/services/src packages/ai/src pnpm-lock.yaml)
+if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
+  throw 'App runtime or lockfile differs from the pinned source'
+}
+if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
+    $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
+    $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
+    ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
+  throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
+}
+if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false') {
+  throw 'Scope fixture requires a clock-disabled local build'
+}
+Push-Location $repoRoot
+try {
+  $discovery = @(& pnpm exec playwright test --list --project=desktop-chromium `
+    apps/web/e2e/gate5-approved-scope.spec.ts 2>&1)
+  if ($LASTEXITCODE -ne 0 -or
+      @($discovery | Where-Object { $_ -match '^Total: 1 test in 1 file$' }).Count -ne 1) {
+    throw 'Scope browser discovery must select exactly one desktop case'
+  }
+} finally { Pop-Location }
+Write-Output "Exact 138 source and one-case discovery passed: $head"
+if (-not $Run) {
+  Write-Output 'Source-only preflight complete; no service or browser started'
+  return
+}
+
+$buildRoot = Join-Path $repoRoot 'apps\web\.next'
+$receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'
+$buildIdPath = Join-Path $buildRoot 'BUILD_ID'
+if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $buildIdPath -PathType Leaf)) {
+  throw 'Exact 138 original-font build receipt or BUILD_ID is absent'
+}
+$receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+$lockHash = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'pnpm-lock.yaml') `
+  -Algorithm SHA256).Hash
+$buildId = (Get-Content -LiteralPath $buildIdPath -Raw).Trim()
+$staticRoot = [IO.Path]::GetFullPath((Join-Path $buildRoot 'static'))
+$chunkPath = if ($receipt.chunkPath -match `
+    '^static[/\\]chunks[/\\]app[/\\]\(respondent\)[/\\]r[/\\]interviews[/\\]\[inviteId\][/\\]page-[A-Za-z0-9_-]+\.js$') {
+  [IO.Path]::GetFullPath((Join-Path $buildRoot $receipt.chunkPath))
+} else { '' }
+if ($receipt.sourceCommit -ne $head -or $receipt.lockHash -ne $lockHash -or
+    $receipt.buildId -ne $buildId -or $receipt.clockEnabled -ne $false -or
+    $buildId -notmatch '^[A-Za-z0-9_-]+$' -or -not $chunkPath -or
+    -not $chunkPath.StartsWith($staticRoot + [IO.Path]::DirectorySeparatorChar) -or
+    -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
+    $receipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
+    (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
+  throw 'Exact 138 build receipt differs from source, lock, build ID or clock-disabled chunk'
+}
+Write-Output "Exact 138 build receipt passed: $head / $buildId"
+
+$cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
+$supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' `
+  -Recurse -File -ErrorAction SilentlyContinue |
+  Where-Object FullName -Match 'node_modules\\.bin\\supabase.CMD$' |
+  Select-Object -First 1 -ExpandProperty FullName
+if (-not $supabaseCli -or (& $supabaseCli --version) -ne '2.84.2') {
+  throw 'Pinned local Supabase CLI 2.84.2 is unavailable'
+}
+$target = [IO.Path]::GetFullPath((Join-Path $repoRoot '.gate5-auth'))
+if (-not $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -or
+    (Split-Path $target -Leaf) -ne '.gate5-auth' -or
+    (Test-Path -LiteralPath $target)) {
+  throw 'Refusing unexpected disposable Auth target'
+}
+foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+  try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
+  finally { $listener.Stop() }
+}
+$projectId = 'gate5-scope-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$dbContainer = 'supabase_db_' + $projectId
+try {
+  New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
+  $configSource = Join-Path $repoRoot 'packages\db\scripts\auth-test-config.toml'
+  $config = "project_id = `"$projectId`"`n`n" +
+    (Get-Content -LiteralPath $configSource -Raw)
+  Set-Content -LiteralPath (Join-Path $target 'supabase\config.toml') -Value $config
+  Copy-Item -LiteralPath (Join-Path $repoRoot 'packages\db\migrations') `
+    -Destination (Join-Path $target 'supabase') -Recurse
+  Copy-Item -LiteralPath (Join-Path $repoRoot 'packages\db\templates') `
+    -Destination (Join-Path $target 'supabase') -Recurse
+  & $supabaseCli start --workdir $target `
+    --exclude 'storage-api,imgproxy,vector,logflare' *> (Join-Path $target 'start.log')
+  if ($LASTEXITCODE -ne 0) { throw 'Disposable Auth stack failed to start' }
+  $status = & $supabaseCli status --workdir $target --output env 2>$null
+  $values = @{}
+  foreach ($line in $status) {
+    if ($line -match '^([A-Z_]+)=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim('"') }
+  }
+  if ($values['API_URL'] -ne 'http://127.0.0.1:54321') {
+    throw 'Disposable Auth API is not the fixed loopback project'
+  }
+  $publishable = if ($values['PUBLISHABLE_KEY']) { $values['PUBLISHABLE_KEY'] }
+    else { $values['ANON_KEY'] }
+  $service = if ($values['SERVICE_ROLE_KEY']) { $values['SERVICE_ROLE_KEY'] }
+    else { $values['SECRET_KEY'] }
+  if (-not $publishable -or -not $service) { throw 'Disposable Auth keys unavailable' }
+  Get-Content -LiteralPath (Join-Path $repoRoot 'packages\db\seed.sql') -Raw |
+    docker exec -i $dbContainer psql -U postgres -d postgres `
+      -v ON_ERROR_STOP=1 *> (Join-Path $target 'seed.log')
+  if ($LASTEXITCODE -ne 0) { throw 'Fictional seed failed' }
+  $versionChecks = ($namedVersions | ForEach-Object {
+    "bool_or(version='$_')"
+  }) -join ','
+  $migrationReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+    "select count(*),$versionChecks from supabase_migrations.schema_migrations"
+  $expectedReceipt = '138|' + (($namedVersions | ForEach-Object { 't' }) -join '|')
+  if ($LASTEXITCODE -ne 0 -or $migrationReceipt -ne $expectedReceipt) {
+    throw "Exact 138 applied migration receipt differs: $migrationReceipt"
+  }
+  Write-Output "Exact 138 applied named migration receipt: $migrationReceipt"
+  $env:SUPABASE_URL = $values['API_URL']
+  $env:SUPABASE_PUBLISHABLE_KEY = $publishable
+  $env:SUPABASE_SERVICE_ROLE_KEY = $service
+  $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
+  $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
+  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
+  $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
+  $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+  $env:NEXT_TELEMETRY_DISABLED = '1'
+  Push-Location $repoRoot
+  try {
+    pnpm exec playwright test --project=desktop-chromium --retries=0 `
+      --workers=1 apps/web/e2e/gate5-approved-scope.spec.ts
+    if ($LASTEXITCODE -ne 0) { throw 'Signed-in fictional scope browser case failed' }
+  } finally { Pop-Location }
+} finally {
+  $cleanupIssues = @()
+  try {
+    & $supabaseCli stop --workdir $target --no-backup *> $null
+    if ($LASTEXITCODE -ne 0) { $cleanupIssues += 'Disposable Supabase stop failed' }
+  } catch { $cleanupIssues += 'Disposable Supabase stop failed' }
+  try {
+    $leftovers = @(& docker ps -a --filter "name=$projectId" --format '{{.Names}}')
+    if ($LASTEXITCODE -ne 0) { throw 'Could not list disposable containers' }
+    foreach ($name in $leftovers) {
+      if ($name -notmatch "^supabase_[a-z0-9_]+_$([regex]::Escape($projectId))$") {
+        throw 'Refusing unexpected local container'
+      }
+      & docker stop $name *> $null
+      if ($LASTEXITCODE -ne 0) { throw 'Could not stop named disposable container' }
+      & docker rm $name *> $null
+      if ($LASTEXITCODE -ne 0) { throw 'Could not remove named disposable container' }
+    }
+    if (@(& docker ps -a --filter "name=$projectId" --format '{{.Names}}').Count -ne 0 -or
+        $LASTEXITCODE -ne 0) { throw 'Named disposable containers remain' }
+  } catch { $cleanupIssues += $_.Exception.Message }
+  try {
+    if ((Test-Path -LiteralPath $target) -and
+        $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -and
+        (Split-Path $target -Leaf) -eq '.gate5-auth') {
+      Remove-Item -LiteralPath $target -Recurse -Force
+    }
+  } catch { $cleanupIssues += 'Disposable Auth directory removal failed' }
+  Write-Output "Disposable Auth directory remains: $(Test-Path -LiteralPath $target)"
+  if ($cleanupIssues.Count -gt 0) { throw ($cleanupIssues -join '; ') }
+}
