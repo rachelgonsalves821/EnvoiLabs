@@ -159,7 +159,7 @@ describe("saved-answer probe dispatch with a fake provider", () => {
     expect(port.recordTimeout).toHaveBeenCalledExactlyOnceWith("answer-1");
   });
 
-  it("does not accept a terminal receipt for a rotated source or another answer", async () => {
+  it("does not accept a terminal receipt for rotated authority, another answer or turn", async () => {
     const { port } = fixture();
     vi.mocked(port.readReadyTurn).mockResolvedValue(null);
     const generate = vi.fn(async () => response({ action: "probe", text: "Never sent?" }));
@@ -171,6 +171,15 @@ describe("saved-answer probe dispatch with a fake provider", () => {
       answerId: "answer-2", turnId: ready.turn.turnId,
       transcriptRevision: ready.transcriptRevision, sourceVersion: ready.sourceVersion,
       probeId: null, decision: { action: "next", turnId: ready.turn.turnId,
+        outcome: "timeout" },
+    } });
+    expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+      500, () => 1001)).toEqual({ status: "stale" });
+    vi.mocked(port.recordTimeout).mockResolvedValueOnce({ status: "committed", value: {
+      sessionId: ready.turn.sessionId, questionId: ready.turn.questionId,
+      answerId: ready.turn.answerId, turnId: "turn-2",
+      transcriptRevision: ready.transcriptRevision, sourceVersion: ready.sourceVersion,
+      probeId: null, decision: { action: "next", turnId: "turn-2",
         outcome: "timeout" },
     } });
     expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
