@@ -80,7 +80,7 @@ test.describe("signed-in TEST Checkout return", () => {
     });
     await page.route("https://checkout.stripe.com/**", async (route) => {
       await route.fulfill({ status: 302, headers: {
-        location: `${origin}/app/studies/${studyId}/checkout-return?checkout=returned`,
+        location: `${origin}/app/studies/${studyId}/checkout-return?checkout=returned&quoteId=${quoteId}`,
       }, body: "" });
     });
 
@@ -122,7 +122,7 @@ test.describe("signed-in TEST Checkout return", () => {
       await page.getByRole("button", { name: "Prepare TEST checkout" }).click();
       await expect(page.getByText("Frozen study quote: $100.00 USD.", { exact: false })).toBeVisible();
       await page.getByRole("link", { name: "Continue to Stripe TEST checkout" }).click();
-      await expect(page).toHaveURL(`/app/studies/${studyId}/checkout-return?checkout=returned`);
+      await expect(page).toHaveURL(`/app/studies/${studyId}/checkout-return?checkout=returned&quoteId=${quoteId}`);
       await expect(page.getByRole("heading", { name: "TEST checkout status" })).toBeVisible();
       await expect(page.getByText("The return link does not confirm payment.",
         { exact: false })).toBeVisible();
@@ -136,7 +136,7 @@ test.describe("signed-in TEST Checkout return", () => {
       expect(receiptReads).toBeGreaterThanOrEqual(2);
       expect(checkoutPosts).toBe(1);
 
-      await page.goto(`/app/studies/${studyId}/checkout-return?checkout=cancelled`);
+      await page.goto(`/app/studies/${studyId}/checkout-return?checkout=cancelled&quoteId=${quoteId}`);
       await expect(page.getByText("You left TEST checkout.", { exact: false })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: "Recorded payment status: paid." })).toBeVisible();
       currentStatus = "withheld";

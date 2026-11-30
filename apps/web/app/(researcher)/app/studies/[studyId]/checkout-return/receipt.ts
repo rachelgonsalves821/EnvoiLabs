@@ -10,10 +10,11 @@ export type CheckoutReceipt = {
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
-export function parseCurrentCheckoutReceipt(value: unknown, studyId: string): CheckoutReceipt | null {
+export function parseCurrentCheckoutReceipt(value: unknown, studyId: string,
+  quoteId: string): CheckoutReceipt | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const item = value as Record<string, unknown>;
-  return item.studyId === studyId && typeof item.quoteId === "string" && uuid.test(item.quoteId)
+  return item.studyId === studyId && item.quoteId === quoteId && uuid.test(quoteId)
     && typeof item.totalCents === "number" && Number.isSafeInteger(item.totalCents)
     && item.totalCents > 0 && item.currency === "usd"
     && ["quoted", "checkout_created", "paid", "failed", "partially_refunded", "refunded"].includes(item.paymentStatus as string)
@@ -21,7 +22,7 @@ export function parseCurrentCheckoutReceipt(value: unknown, studyId: string): Ch
     ? item as CheckoutReceipt : null;
 }
 
-export async function readCurrentCheckoutReceipt(studyId: string,
+export async function readCurrentCheckoutReceipt(studyId: string, quoteId: string,
   request: typeof fetch = fetch): Promise<CheckoutReceipt | null> {
   const response = await request(`/api/researcher/studies/${studyId}/receipt`, {
     cache: "no-store", credentials: "same-origin", redirect: "error",
@@ -30,5 +31,5 @@ export async function readCurrentCheckoutReceipt(studyId: string,
   const directives = response.headers.get("cache-control")?.toLowerCase().split(",")
     .map((item) => item.trim()) ?? [];
   if (!response.ok || !directives.includes("private") || !directives.includes("no-store")) return null;
-  return parseCurrentCheckoutReceipt(await response.json(), studyId);
+  return parseCurrentCheckoutReceipt(await response.json(), studyId, quoteId);
 }

@@ -45,6 +45,11 @@ export function createStripeTestCheckoutProvider(config: {
   const request = config.request ?? fetch;
   const headers = (key?: string) => ({ Authorization: `Bearer ${config.secretKey}`,
     ...(key ? { "Idempotency-Key": key } : {}) });
+  const returnUrl = (base: string, quoteId: string) => {
+    const url = new URL(base);
+    url.searchParams.set("quoteId", quoteId);
+    return url.href;
+  };
   const decode = async (response: Response) => {
     if (!response.ok) throw new Error("Stripe Checkout unavailable");
     return validStripeSession(await response.json());
@@ -54,7 +59,8 @@ export function createStripeTestCheckoutProvider(config: {
       if (key !== `gate2-checkout:${quote.id}` || !Number.isSafeInteger(quote.totalCents) ||
         quote.totalCents <= 0) throw new Error("Invalid checkout intent");
       const form = new URLSearchParams({
-        mode: "payment", success_url: config.successUrl, cancel_url: config.cancelUrl,
+        mode: "payment", success_url: returnUrl(config.successUrl, quote.id),
+        cancel_url: returnUrl(config.cancelUrl, quote.id),
         client_reference_id: quote.id,
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": String(quote.totalCents),

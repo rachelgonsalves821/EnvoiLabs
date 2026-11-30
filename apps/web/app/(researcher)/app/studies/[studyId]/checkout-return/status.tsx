@@ -4,22 +4,22 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { readCurrentCheckoutReceipt, type CheckoutReceipt } from "./receipt";
 
-export function CheckoutReturnStatus({ studyId, returnKind }: {
-  studyId: string; returnKind: "returned" | "cancelled";
+export function CheckoutReturnStatus({ studyId, quoteId, returnKind }: {
+  studyId: string; quoteId: string; returnKind: "returned" | "cancelled";
 }) {
   const [receipt, setReceipt] = useState<CheckoutReceipt | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "unavailable">("loading");
   const refresh = useCallback(async () => {
     setState("loading");
     try {
-      const current = await readCurrentCheckoutReceipt(studyId);
+      const current = await readCurrentCheckoutReceipt(studyId, quoteId);
       setReceipt(current);
       setState(current ? "ready" : "unavailable");
     } catch {
       setReceipt(null);
       setState("unavailable");
     }
-  }, [studyId]);
+  }, [studyId, quoteId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 

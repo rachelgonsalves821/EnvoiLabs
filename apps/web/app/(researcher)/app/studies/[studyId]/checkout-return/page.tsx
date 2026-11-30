@@ -9,16 +9,17 @@ export const metadata: Metadata = { title: "TEST checkout status | Envoi Labs" }
 
 export default async function CheckoutReturnPage({ params, searchParams }: {
   params: Promise<{ studyId: string }>;
-  searchParams: Promise<{ checkout?: string }>;
+  searchParams: Promise<{ checkout?: string; quoteId?: string }>;
 }) {
   if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") notFound();
   await requireResearcher();
   if (previewFictionalMoneyWithheld()) notFound();
   const { studyId } = await params;
-  const { checkout } = await searchParams;
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(studyId)
+  const { checkout, quoteId } = await searchParams;
+  const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+  if (!uuid.test(studyId) || !quoteId || !uuid.test(quoteId)
     || (checkout !== "returned" && checkout !== "cancelled")) notFound();
   return <main id="checkout-status">
-    <CheckoutReturnStatus studyId={studyId} returnKind={checkout} />
+    <CheckoutReturnStatus studyId={studyId} quoteId={quoteId} returnKind={checkout} />
   </main>;
 }

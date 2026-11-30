@@ -23,14 +23,14 @@ describe("Checkout return and reload", () => {
   it("does not expose the return page while TEST checkout is disabled", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "false");
     await expect(CheckoutReturnPage({ params: Promise.resolve({ studyId }),
-      searchParams: Promise.resolve({ checkout: "returned" }) })).rejects.toThrow();
+      searchParams: Promise.resolve({ checkout: "returned", quoteId }) })).rejects.toThrow();
   });
 
   it("shows returned and cancelled links as unconfirmed until a fresh receipt arrives", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
     for (const checkout of ["returned", "cancelled"] as const) {
       const html = renderToStaticMarkup(await CheckoutReturnPage({
-        params: Promise.resolve({ studyId }), searchParams: Promise.resolve({ checkout }),
+        params: Promise.resolve({ studyId }), searchParams: Promise.resolve({ checkout, quoteId }),
       }));
       expect(html).toContain(checkout === "returned"
         ? "You returned from TEST checkout." : "You left TEST checkout.");
@@ -44,9 +44,9 @@ describe("Checkout return and reload", () => {
     const request = vi.fn()
       .mockResolvedValueOnce(response(receipt))
       .mockResolvedValueOnce(response({ ...receipt, paymentStatus: "paid" }));
-    const first = await readCurrentCheckoutReceipt(studyId, request);
+    const first = await readCurrentCheckoutReceipt(studyId, quoteId, request);
     expect(first?.paymentStatus).toBe("checkout_created");
-    const afterReload = await readCurrentCheckoutReceipt(studyId, request);
+    const afterReload = await readCurrentCheckoutReceipt(studyId, quoteId, request);
     expect(afterReload?.paymentStatus).toBe("paid");
     expect(request).toHaveBeenCalledTimes(2);
     expect(request).toHaveBeenCalledWith(`/api/researcher/studies/${studyId}/receipt`,
@@ -57,10 +57,17 @@ describe("Checkout return and reload", () => {
   it("withholds mismatched, unprivileged or cacheable receipts after either return URL", async () => {
     for (const result of [
       response({ ...receipt, studyId: quoteId }),
+      response({ ...receipt, quoteId: studyId, paymentStatus: "paid" }),
       response({ ...receipt, paymentStatus: "settled" }),
       response(receipt, 403), response(receipt, 404),
       response(receipt, 200, "public, max-age=60"),
-    ]) expect(await readCurrentCheckoutReceipt(studyId,
+    ]) expect(await readCurrentCheckoutReceipt(studyId, quoteId,
       vi.fn().mockResolvedValue(result))).toBeNull();
+  });
+
+  it("does not open a return page without the frozen quote identity", async () => {
+    vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
+    await expect(CheckoutReturnPage({ params: Promise.resolve({ studyId }),
+      searchParams: Promise.resolve({ checkout: "returned" }) })).rejects.toThrow();
   });
 });
