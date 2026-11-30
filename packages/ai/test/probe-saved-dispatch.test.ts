@@ -177,6 +177,21 @@ describe("saved-answer probe dispatch with a fake provider", () => {
       expect(port.commitDecision).not.toHaveBeenCalled();
     });
 
+  it.each(["not_due", "unavailable"] as const)(
+    "does not dispatch a model when preflight readiness is gone and timeout is %s",
+    async (terminal) => {
+      const { port } = fixture();
+      vi.mocked(port.readReadyTurn).mockResolvedValue(null);
+      vi.mocked(port.recordTimeout).mockResolvedValue({ status: terminal });
+      const generate = vi.fn(async () => response({ action: "probe",
+        text: "Should not run?" }));
+      expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+        500, () => 1001)).toEqual({ status: terminal === "unavailable" ? "unavailable" : "stale" });
+      expect(port.recordTimeout).toHaveBeenCalledExactlyOnceWith("answer-1");
+      expect(generate).not.toHaveBeenCalled();
+      expect(port.commitDecision).not.toHaveBeenCalled();
+    });
+
   it("does not accept a terminal receipt for rotated authority, another answer or turn", async () => {
     const { port } = fixture();
     vi.mocked(port.readReadyTurn).mockResolvedValue(null);
