@@ -421,7 +421,12 @@ test("saved qualified answer reaches registered fixture worker and browser shown
         const uploadMs = item?.browserUploadReceiptMs;
         const renderMs = item?.browserRenderedMs;
         throw new Error(`Fictional shown snapshot mismatch: ${JSON.stringify({
-          snapshotReadable: snapshot !== null, recordedCountOne: snapshot?.recordedCount === 1,
+          rpcErrorCode: error && typeof error === "object" && "code" in error
+            && typeof error.code === "string" ? error.code : null,
+          responseKind: data === null ? "null" : Array.isArray(data) ? "array"
+            : typeof data,
+          snapshotReadable: snapshot !== null, itemCount: snapshot?.items?.length ?? null,
+          recordedCountOne: snapshot?.recordedCount === 1,
           exactAnswerOnce: matching.length === 1, outcomeRendered: item?.outcome === "rendered",
           currentQualified: item?.currentQualified === true,
           currentTurn: item?.currentTurn === true,
