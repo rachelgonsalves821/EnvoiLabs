@@ -49,8 +49,12 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
     });
     void controller.refresh();
     const refresh = () => { if (!document.hidden) { setExportNotice("none"); void controller.refresh(); } };
+    const interval = window.setInterval(() => {
+      if (!document.hidden && controller.getState().kind === "ready") void controller.refresh();
+    }, 5_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => { unsubscribe(); document.removeEventListener("visibilitychange", refresh); };
+    return () => { unsubscribe(); window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh); };
   }, [controller]);
 
   async function download() {

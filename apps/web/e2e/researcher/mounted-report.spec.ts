@@ -9,7 +9,7 @@ import { deliveredCallback, localService, loopbackOrigin, totp, useDefaultTempla
 const studyId = "90600000-0000-4000-8000-000000000001";
 const respondentId = "90500000-0000-4000-8000-000000000001";
 const organizationId = "90100000-0000-4000-8000-000000000001";
-const scenarios = ["withdrawal", "reredaction", "deletion", "newest-withheld",
+const scenarios = ["withdrawal", "passive-withdrawal", "reredaction", "deletion", "newest-withheld",
   "source-unqualified"] as const;
 const privateSentinels = ["Ada Example", "ada@example.test", "+1 555 010 0100",
   "12 Example St", "Acme Example Corp"] as const;
@@ -207,7 +207,10 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       if (scenario === "source-unqualified" && !dualQuote) assertNoPrivateSentinels(csv);
       expect(downloads).toHaveLength(1);
 
-      if (scenario === "withdrawal") {
+      const passiveDeniedRead = scenario === "passive-withdrawal"
+        ? page.waitForResponse((item) => item.url().endsWith(reportPath)
+          && item.status() === 404, { timeout: 10_000 }) : null;
+      if (scenario === "withdrawal" || scenario === "passive-withdrawal") {
         const withdrawal = await service.from("consents").insert({
           respondent_id: respondentId, study_id: studyId, purpose: "researcher_access",
           granted: false, text_version: "fictional-withdrawal-v1",
@@ -237,6 +240,17 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       const deniedBody = await freshGet.text();
       expect(deniedBody).not.toContain("ordered soup");
       if (dualQuote) expect(deniedBody).not.toContain("delivery was slow");
+      if (scenario === "passive-withdrawal") {
+        expect((await passiveDeniedRead)?.headers()["cache-control"]).toBe("private, no-store");
+        await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
+        await expect(visibleQuote).toHaveCount(0);
+        if (dualQuote) await expect(visibleContrary).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
+        expect(downloads).toHaveLength(1);
+        await page.reload();
+        await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
+        return;
+      }
       const deniedRead = page.waitForResponse((item) => item.url().endsWith(reportPath));
       const staleDownload = page.waitForEvent("download", { timeout: 1500 })
         .then(() => true, () => false);
