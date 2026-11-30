@@ -132,14 +132,23 @@ select throws_ok($$update public.studies set deadline_at = clock_timestamp() + i
 select throws_ok($$update public.guide_questions set text = 'Changed question'
     where study_id = '90600000-0000-4000-8000-000000000001' and position = 1$$,
     '23514', null, 'privileged direct write cannot change approved guide');
+select throws_ok($$delete from public.guide_questions
+    where study_id = '90600000-0000-4000-8000-000000000001' and position = 1$$,
+    '23514', null, 'privileged direct delete cannot erase approved guide');
 select throws_ok($$update public.brief_versions set brief_json = '{}'
     where study_id = '90600000-0000-4000-8000-000000000001' and version = 1$$,
     '23514', null, 'privileged direct write cannot change approved brief');
+select throws_ok($$delete from public.brief_versions
+    where study_id = '90600000-0000-4000-8000-000000000001' and version = 1$$,
+    '23514', null, 'privileged direct delete cannot erase approved brief');
 select throws_ok($$insert into public.criteria
     (study_id, kind, attribute_key, operator, value_json, text)
     values ('90600000-0000-4000-8000-000000000001',
       'must', 'age', 'gte', '18', 'Over 18')$$,
     '23514', null, 'privileged direct write cannot change approved screen');
+select throws_ok($$delete from public.criteria
+    where study_id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'privileged direct delete cannot erase approved screen');
 select throws_ok($$update internal.gate2_marketplace_scope_approvals
     set guide_digest = repeat('b', 64)
     where study_id = '90600000-0000-4000-8000-000000000001'$$,
@@ -155,6 +164,16 @@ values ('a9c30000-0000-4000-8000-000000000001',
     '90100000-0000-4000-8000-000000000001',
     'Fictional disposable scope', 'draft', 10, 10,
     clock_timestamp() + interval '1 day');
+insert into public.brief_versions (study_id, version, brief_json, created_by)
+values ('a9c30000-0000-4000-8000-000000000001', 1, '{}',
+    '90400000-0000-4000-8000-000000000001');
+insert into public.guide_questions (study_id, position, text)
+values ('a9c30000-0000-4000-8000-000000000001', 1,
+    'Fictional disposable question?');
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+values ('a9c30000-0000-4000-8000-000000000001',
+    'must', 'student', 'eq', 'true', 'Fictional disposable criterion');
 insert into internal.gate2_marketplace_scope_approvals
     (study_id, brief_version, guide_digest, criteria_digest,
      target_completes, length_minutes, deadline_at, approved_by)
@@ -168,6 +187,15 @@ where id = 'a9c30000-0000-4000-8000-000000000001';
 select is((select count(*) from internal.gate2_marketplace_scope_approvals
     where study_id = 'a9c30000-0000-4000-8000-000000000001'),
     0::bigint, 'parent study deletion cascades to its private scope receipt');
+select is((select count(*) from public.brief_versions
+    where study_id = 'a9c30000-0000-4000-8000-000000000001'),
+    0::bigint, 'parent erasure also removes the approved brief');
+select is((select count(*) from public.guide_questions
+    where study_id = 'a9c30000-0000-4000-8000-000000000001'),
+    0::bigint, 'parent erasure also removes the approved guide');
+select is((select count(*) from public.criteria
+    where study_id = 'a9c30000-0000-4000-8000-000000000001'),
+    0::bigint, 'parent erasure also removes the approved criteria');
 rollback to savepoint scope_parent_erasure;
 
 select * from finish();

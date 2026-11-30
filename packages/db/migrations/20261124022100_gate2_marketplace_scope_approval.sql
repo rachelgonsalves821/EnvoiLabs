@@ -221,6 +221,11 @@ begin
         raise check_violation;
     end if;
     target_id := case when tg_op = 'DELETE' then old.study_id else new.study_id end;
+    -- Parent-study FK cleanup may delete guide/brief rows after the study is
+    -- gone. Keep direct content deletion blocked while that parent exists.
+    if tg_op = 'DELETE' and not exists (select 1 from public.studies
+        where id = target_id)
+    then return old; end if;
     perform 1 from public.studies where id = target_id for update;
     if exists (select 1 from internal.gate2_marketplace_scope_approvals
         where study_id = target_id)
@@ -237,6 +242,9 @@ begin
         raise check_violation;
     end if;
     target_id := case when tg_op = 'DELETE' then old.study_id else new.study_id end;
+    if tg_op = 'DELETE' and not exists (select 1 from public.studies
+        where id = target_id)
+    then return old; end if;
     perform 1 from public.studies where id = target_id for update;
     if exists (select 1 from internal.gate2_marketplace_scope_approvals
         where study_id = target_id)
