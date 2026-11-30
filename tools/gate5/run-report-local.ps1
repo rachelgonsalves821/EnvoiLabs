@@ -5,7 +5,7 @@ param(
     'researcher/gate3-report.spec.ts', 'researcher/mounted-report.spec.ts',
     'gate3-full.spec.ts')][string]$Spec = 'gate5-report.spec.ts',
   [ValidateSet('desktop-chromium', 'mobile-webkit')][string]$Project = 'desktop-chromium',
-  [ValidateSet('withdrawal', 'reredaction', 'deletion', 'newest-withheld',
+  [ValidateSet('withdrawal', 'passive-withdrawal', 'reredaction', 'deletion', 'newest-withheld',
     'source-unqualified', 'reviewer-membership')]
     [string]$Scenario = 'withdrawal',
   [switch]$FullWalkthrough,
@@ -36,6 +36,7 @@ param(
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
   [switch]$RetiredSupporterReredaction,
+  [switch]$PassiveWithdrawal,
   [switch]$MoneyTransition,
   [ValidateRange(10000, 60000)][int]$PortBase = 54321,
   [ValidateRange(0, 60000)][int]$InbucketPort = 0
@@ -76,18 +77,32 @@ $marketplace133Mode = $RequireIntegrated133 -and $CausalOutcome -eq 'none' -and
     -not $RefundRehearsal -and -not $IssuerRecovery) -or
    ($Spec -eq 'gate5-refund-12-11.spec.ts' -and $RefundRehearsal -and
     -not $FullWalkthrough -and -not $VoiceCompletion -and -not $IssuerRecovery))
-if ($RequireIntegrated133 -and (-not ($causalMode -or $marketplace133Mode) -or
+$passiveReport133Mode = $RequireIntegrated133 -and $PassiveWithdrawal -and
+  $Spec -eq 'researcher/mounted-report.spec.ts' -and
+  $Scenario -eq 'passive-withdrawal' -and $CausalOutcome -eq 'none' -and
+  -not ($FullWalkthrough -or $VoiceCompletion -or $RefundRehearsal -or
+    $IssuerRecovery -or $DualQuote -or $RetiredSupporter -or
+    $RetiredSupporterReredaction -or $MoneyTransition -or $Gate4Recovery -or
+    $MobileTrace -or $RecoveryDrill)
+$defaultOff133Mode = $marketplace133Mode -or $passiveReport133Mode
+if ($PassiveWithdrawal -and -not $passiveReport133Mode) {
+  throw 'Passive withdrawal requires its separate exact-133 mounted report selector'
+}
+if ($Scenario -eq 'passive-withdrawal' -and -not $passiveReport133Mode) {
+  throw 'Passive withdrawal cannot run through an older or default report selector'
+}
+if ($RequireIntegrated133 -and (-not ($causalMode -or $defaultOff133Mode) -or
     $RecoveryDrill -or $Project -ne 'desktop-chromium' -or
-    $PortBase -ne 54321 -or ($marketplace133Mode -and
+    $PortBase -ne 54321 -or ($defaultOff133Mode -and
       ($DualQuote -or $RetiredSupporter -or $RetiredSupporterReredaction -or
        $MoneyTransition -or $Gate4Recovery -or $MobileTrace)))) {
-  throw 'Exact 133 mode requires one causal, full typed, paid voice or 12/11 refund desktop case'
+  throw 'Exact 133 mode requires one causal, marketplace, refund or passive report desktop case'
 }
 if ($RecoveryDrill -and (-not $causalMode -or $CausalOutcome -ne 'probe' -or
     $env:ENVOI_GATE5_RECOVERY_DRILL -ne '1')) {
   throw 'Recovery drill requires an explicit exact-132 local causal selector'
 }
-if ($RequireIntegrated132 -and -not $marketplace133Mode -and
+if ($RequireIntegrated132 -and -not $defaultOff133Mode -and
     (-not ($causalMode -or $refund132Mode) -or
     ($causalMode -and $CausalOutcome -eq 'none') -or
     ($refund132Mode -and ($CausalOutcome -ne 'none' -or -not $RefundRehearsal)) -or
@@ -101,7 +116,7 @@ if ($RequireIntegrated132 -and -not $marketplace133Mode -and
 if ($CausalOutcome -ne 'none' -and -not $causalMode) {
   throw 'Causal mode requires the exact 132/133 migration guard'
 }
-if ($RequireIntegrated131 -and -not $marketplace133Mode -and
+if ($RequireIntegrated131 -and -not $defaultOff133Mode -and
     ($Spec -notin @('gate3-full.spec.ts',
       'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts',
       'gate5-refund-12-11.spec.ts') -or
@@ -181,7 +196,7 @@ if ($InbucketPort -ne 0 -and -not ($RequireIntegrated131 -and
     $InbucketPort -eq 54334)) {
   throw 'Alternate disposable mail port is limited to selected exact-131 cases'
 }
-if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
+if ($RequireIntegrated130 -and -not ($passiveReport133Mode -or $RetiredSupporter -or
     $RetiredSupporterReredaction -or
     ($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
       -not $DualQuote -and -not $MoneyTransition -and
@@ -190,7 +205,7 @@ if ($RequireIntegrated130 -and -not ($RetiredSupporter -or
       'gate5-refund-12-11.spec.ts')))) {
   throw 'Exact 130/131 receipt requires its selected fictional browser case'
 }
-if ($report125OrLater -and -not $MoneyTransition -and
+if ($report125OrLater -and -not $passiveReport133Mode -and -not $MoneyTransition -and
     -not ($RequireIntegrated130 -and (($Spec -eq 'gate2-marketplace.spec.ts' -and
       $FullWalkthrough) -or ($RequireIntegrated131 -and $Spec -in
         @('gate3-full.spec.ts', 'gate5-refund-12-11.spec.ts')))) -and
@@ -217,6 +232,7 @@ if (($RequireIntegrated112 -or $RequireIntegrated113 -or $RequireIntegrated114 -
     -not ((($FullWalkthrough -or $IssuerRecovery) -and
       $Spec -eq 'gate2-marketplace.spec.ts') -or
       (($DualQuote -or $RetiredSupporter -or $RetiredSupporterReredaction -or
+        $passiveReport133Mode -or
         $RequireIntegrated123) -and
         $Spec -eq 'researcher/mounted-report.spec.ts') -or
       ($Spec -eq 'gate5-earnings-states.spec.ts' -and -not $FullWalkthrough) -or
@@ -304,16 +320,16 @@ if ($causalMode) {
     throw 'Causal runner requires a clock-enabled local build and no model or hosted keys'
   }
 }
-if ($marketplace133Mode -and
+if ($defaultOff133Mode -and
     ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false' -or
      $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
      $env:TREMENDOUS_TEST_API_KEY -or $env:STRIPE_SECRET_KEY -or
      $env:VERCEL_ENV -or $env:OPENAI_API_KEY -or $env:GROQ_API_KEY)) {
   throw 'Exact 133 fictional marketplace requires the clock-disabled local build and disabled provider/hosted keys'
 }
-if ($causalMode -or $marketplace133Mode) {
+if ($causalMode -or $defaultOff133Mode) {
   $buildRoot = Join-Path $repo 'apps\web\.next'
-  $buildReceiptPath = Join-Path $buildRoot $(if ($marketplace133Mode) {
+  $buildReceiptPath = Join-Path $buildRoot $(if ($defaultOff133Mode) {
     'gate5-marketplace-build-receipt.json'
   } else { 'gate5-causal-build-receipt.json' })
   if (-not (Test-Path -LiteralPath $buildReceiptPath -PathType Leaf)) {
@@ -330,11 +346,11 @@ if ($causalMode -or $marketplace133Mode) {
   } else { '' }
   if ($LASTEXITCODE -ne 0 -or $buildReceipt.sourceCommit -ne $sourceCommit -or
       $buildReceipt.lockHash -ne $lockHash -or $buildReceipt.buildId -ne $buildId -or
-      $buildReceipt.clockEnabled -ne (-not $marketplace133Mode) -or -not $chunkPath -or
+      $buildReceipt.clockEnabled -ne (-not $defaultOff133Mode) -or -not $chunkPath -or
       -not $chunkPath.StartsWith((Join-Path $buildRoot 'static') + [IO.Path]::DirectorySeparatorChar) -or
       -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
       $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
-      ((Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"') -eq $marketplace133Mode)) {
+      ((Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"') -eq $defaultOff133Mode)) {
     throw 'Exact 133/causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
   }
   $dirtyRuntime = @(& git -C $repo status --porcelain -- apps/web/app apps/web/components `
@@ -515,6 +531,26 @@ if ($walkthroughMode) {
   & (Join-Path $PSScriptRoot 'check-walkthrough-selection.ps1') `
     -Mode $walkthroughMode -Repo $repo
   if ($LASTEXITCODE -ne 0) { throw 'Walkthrough source/discovery preflight failed' }
+}
+if ($passiveReport133Mode) {
+  $mountedSpec = Join-Path $repo 'apps\web\e2e\researcher\mounted-report.spec.ts'
+  if (-not (Test-Path -LiteralPath $mountedSpec -PathType Leaf) -or
+      -not (Select-String -LiteralPath $mountedSpec -SimpleMatch -Quiet `
+        '"passive-withdrawal"')) {
+    throw 'Pinned Gate 3 passive-withdrawal mounted case is absent'
+  }
+  Push-Location $repo
+  try {
+    $discovery = @(& pnpm exec playwright test --list --project=$Project `
+      --grep 'passive-withdrawal withholds mounted evidence and fresh CSV' $Spec 2>&1)
+    if ($LASTEXITCODE -ne 0 -or
+        -not (@($discovery | Where-Object {
+          $_ -match '^Total: 1 test in 1 file$'
+        }).Count -eq 1)) {
+      throw 'Passive-withdrawal discovery must select exactly one desktop case'
+    }
+    Write-Output 'Passive-withdrawal Playwright discovery: exactly one desktop case'
+  } finally { Pop-Location }
 }
 $shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
 $causalPorts = if ($causalMode) { @(8288, 8289, 50052, 50053) } else { @() }
@@ -1011,6 +1047,9 @@ try {
       }
       pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
         --grep $selectedRetiredCase $Spec
+    } elseif ($passiveReport133Mode) {
+      pnpm exec playwright test --project=$Project --retries=0 --workers=1 `
+        --grep 'passive-withdrawal withholds mounted evidence and fresh CSV' $Spec
     } elseif ($causalMode) {
       $selectedCausalCase = if ($CausalOutcome -eq 'probe') {
         'saved qualified answer reaches registered fixture worker and browser shown receipt'
