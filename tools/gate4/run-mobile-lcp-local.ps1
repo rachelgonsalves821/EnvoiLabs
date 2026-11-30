@@ -83,17 +83,25 @@ try {
   $cleaned = $false
   $diagnosticExit = 2
   try {
-    & $cli start --workdir $target --exclude 'storage-api,imgproxy,vector,logflare' `
-      *> (Join-Path $target 'start.log')
-    if ($LASTEXITCODE -ne 0) { throw 'Disposable Auth stack failed to start' }
+    $ErrorActionPreference = 'Continue'
+    try {
+      & $cli start --workdir $target --exclude 'storage-api,imgproxy,vector,logflare' `
+        *> (Join-Path $target 'start.log')
+      $startExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($startExit -ne 0) { throw 'Disposable Auth stack failed to start' }
     $expectedMigrations = @(Get-ChildItem -LiteralPath 'packages\db\migrations' -Filter '*.sql' -File).Count
     $appliedMigrations = & docker exec ('supabase_db_' + $projectId) psql -U postgres `
       -d postgres -Atc 'select count(*) from supabase_migrations.schema_migrations'
     if ($LASTEXITCODE -ne 0 -or $appliedMigrations -ne [string]$expectedMigrations) {
       throw 'Disposable migrations do not match the exact source file count'
     }
-    $status = & $cli status --workdir $target --output env
-    if ($LASTEXITCODE -ne 0) { throw 'Could not read disposable project status' }
+    $ErrorActionPreference = 'Continue'
+    try {
+      $status = & $cli status --workdir $target --output env 2>$null
+      $statusExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($statusExit -ne 0) { throw 'Could not read disposable project status' }
     $values = @{}
     foreach ($line in $status) {
       if ($line -match '^([A-Z_]+)=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim('"') }
@@ -147,9 +155,11 @@ try {
       }
     }
     try {
+      $ErrorActionPreference = 'Continue'
       & $cli stop --workdir $target --no-backup *> (Join-Path $target 'stop.log')
       if ($LASTEXITCODE -ne 0) { $issues += 'Scoped Supabase stop failed' }
     } catch { $issues += 'Scoped Supabase stop threw; marker retained' }
+    finally { $ErrorActionPreference = 'Stop' }
     $named = @(& docker ps -a --filter "name=$projectId" --format '{{.Names}}')
     if ($LASTEXITCODE -ne 0) { $issues += 'Cannot inventory scoped containers' }
     foreach ($name in $named) {

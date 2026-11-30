@@ -74,8 +74,12 @@ foreach ($ownedProcess in $ownedProcesses) {
   & taskkill.exe /PID $ownedProcess.id /T /F *> $null
   if ($LASTEXITCODE -ne 0) { throw "Could not stop owned $($ownedProcess.role) process" }
 }
-& $cli stop --workdir $target --no-backup *> (Join-Path $target 'stop.log')
-if ($LASTEXITCODE -ne 0) { throw 'Scoped Supabase stop failed; marker retained' }
+$ErrorActionPreference = 'Continue'
+try {
+  & $cli stop --workdir $target --no-backup *> (Join-Path $target 'stop.log')
+  $stopExit = $LASTEXITCODE
+} finally { $ErrorActionPreference = 'Stop' }
+if ($stopExit -ne 0) { throw 'Scoped Supabase stop failed; marker retained' }
 $named = @(& docker ps -a --filter "name=$($marker.projectId)" --format '{{.Names}}')
 if ($LASTEXITCODE -ne 0) { throw 'Could not inventory owned containers' }
 foreach ($name in $named) {
