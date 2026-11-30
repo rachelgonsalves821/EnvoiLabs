@@ -192,6 +192,18 @@ select is((select state from public.studies
 select is((select length_minutes from public.studies
     where id = '90600000-0000-4000-8000-000000000001'),
     10, 'approval makes the marketplace interview ten minutes');
+savepoint progressed_scope_retry;
+update public.studies set state = 'awaiting_payment'
+where id = '90600000-0000-4000-8000-000000000001';
+set local role authenticated;
+select is(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
+    (select deadline_at from scope_review)), false,
+    'a later study state cannot replay approval as brief-ready');
+reset role;
+rollback to savepoint progressed_scope_retry;
 savepoint five_question_scope;
 insert into public.studies (id, organization_id, title, state,
     target_completes, length_minutes)

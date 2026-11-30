@@ -81,7 +81,8 @@ begin
     select * into prior from internal.gate2_marketplace_scope_approvals
     where study_id = target.id;
     if found then
-        return prior.brief_version = supplied_brief_version
+        return target.state = 'brief_ready'
+            and prior.brief_version = supplied_brief_version
             and prior.guide_digest = supplied_guide_digest
             and prior.criteria_digest = supplied_criteria_digest
             and prior.deadline_at = supplied_deadline_at
