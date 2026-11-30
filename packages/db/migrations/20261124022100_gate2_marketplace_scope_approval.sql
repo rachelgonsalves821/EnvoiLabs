@@ -1,10 +1,23 @@
 -- A researcher confirms the current scope before feasibility and checkout.
 -- The receipt is private and immutable; a newer brief or guide needs a new
 -- draft study rather than silently changing the scope of a paid quote.
+create function public.gate2_criteria_digest(supplied_study_id uuid)
+returns text language sql stable security definer set search_path = '' as $$
+    select encode(sha256(convert_to(coalesce(jsonb_agg(jsonb_build_array(
+        criterion.id, criterion.kind, criterion.attribute_key,
+        criterion.operator, criterion.value_json, criterion.text)
+        order by criterion.id), '[]'::jsonb)::text, 'UTF8')), 'hex')
+    from public.criteria as criterion where criterion.study_id = supplied_study_id;
+$$;
+revoke all on function public.gate2_criteria_digest(uuid)
+    from public, anon, authenticated, service_role;
+grant execute on function public.gate2_criteria_digest(uuid) to service_role;
+
 create table internal.gate2_marketplace_scope_approvals (
     study_id uuid primary key references public.studies (id) on delete cascade,
     brief_version integer not null check (brief_version > 0),
     guide_digest text not null check (guide_digest ~ '^[0-9a-f]{64}$'),
+    criteria_digest text not null check (criteria_digest ~ '^[0-9a-f]{64}$'),
     target_completes integer not null check (target_completes >= 10),
     length_minutes integer not null check (length_minutes = 10),
     deadline_at timestamptz not null,
@@ -31,7 +44,8 @@ create trigger immutable_gate2_marketplace_scope_approval
 -- Content writers and this approval take the same study lock.
 create function public.approve_gate2_marketplace_scope(
     supplied_study_id uuid, supplied_brief_version integer,
-    supplied_guide_digest text, supplied_deadline_at timestamptz
+    supplied_guide_digest text, supplied_criteria_digest text,
+    supplied_deadline_at timestamptz
 ) returns boolean language plpgsql security definer set search_path = '' as $$
 declare
     target public.studies%rowtype;
@@ -39,6 +53,8 @@ declare
     prior internal.gate2_marketplace_scope_approvals%rowtype;
     latest_brief public.brief_versions%rowtype;
     current_guide_digest text;
+    current_criteria_digest text;
+    criteria_count integer;
     guide_count integer;
     guide_last integer;
     guide_text jsonb;
@@ -62,11 +78,13 @@ begin
     if found then
         return prior.brief_version = supplied_brief_version
             and prior.guide_digest = supplied_guide_digest
+            and prior.criteria_digest = supplied_criteria_digest
             and prior.deadline_at = supplied_deadline_at
             and prior.target_completes = target.target_completes
             and target.length_minutes = 10
             and target.deadline_at = prior.deadline_at
-            and public.gate2_guide_digest(target.id) = prior.guide_digest;
+            and public.gate2_guide_digest(target.id) = prior.guide_digest
+            and public.gate2_criteria_digest(target.id) = prior.criteria_digest;
     end if;
     if target.state not in ('draft', 'scoping')
         or target.target_completes < 10
@@ -74,12 +92,17 @@ begin
         or supplied_deadline_at <= clock_timestamp()
         or supplied_guide_digest is null
         or supplied_guide_digest !~ '^[0-9a-f]{64}$'
+        or supplied_criteria_digest is null
+        or supplied_criteria_digest !~ '^[0-9a-f]{64}$'
         or exists (select 1 from public.gate2_quote_snapshots
             where study_id = target.id)
     then return false; end if;
     select * into latest_brief from public.brief_versions
     where study_id = target.id order by version desc limit 1;
     current_guide_digest := public.gate2_guide_digest(target.id);
+    current_criteria_digest := public.gate2_criteria_digest(target.id);
+    select count(*)::integer into criteria_count from public.criteria
+    where study_id = target.id;
     select count(*)::integer, max(question.position),
         jsonb_agg(question.text order by question.position)
     into guide_count, guide_last, guide_text
@@ -92,28 +115,32 @@ begin
         or guide_count not between 4 and 10
         or guide_last <> guide_count
         or current_guide_digest is distinct from supplied_guide_digest
+        or current_criteria_digest is distinct from supplied_criteria_digest
+        or criteria_count < 1
     then return false; end if;
     update public.studies set state = 'brief_ready', length_minutes = 10,
         deadline_at = supplied_deadline_at, updated_at = clock_timestamp()
     where id = target.id;
     insert into internal.gate2_marketplace_scope_approvals (
-        study_id, brief_version, guide_digest, target_completes,
+        study_id, brief_version, guide_digest, criteria_digest, target_completes,
         length_minutes, deadline_at, approved_by)
     values (target.id, latest_brief.version, current_guide_digest,
+        current_criteria_digest,
         target.target_completes, 10, supplied_deadline_at, actor_id);
     insert into public.audit_log (entity, entity_id, from_state, to_state,
         actor, meta) values ('study', target.id, target.state, 'brief_ready',
         actor_id::text, jsonb_build_object('scopeApproval', true,
             'briefVersion', latest_brief.version,
-            'guideDigest', current_guide_digest));
+            'guideDigest', current_guide_digest,
+            'criteriaDigest', current_criteria_digest));
     return true;
 end;
 $$;
 revoke all on function public.approve_gate2_marketplace_scope(
-    uuid, integer, text, timestamptz)
+    uuid, integer, text, text, timestamptz)
     from public, anon, authenticated, service_role;
 grant execute on function public.approve_gate2_marketplace_scope(
-    uuid, integer, text, timestamptz) to authenticated;
+    uuid, integer, text, text, timestamptz) to authenticated;
 
 create function public.read_gate2_marketplace_scope_draft(
     supplied_study_id uuid
@@ -138,8 +165,20 @@ begin
     return jsonb_build_object('studyId', target.id,
         'state', target.state, 'briefVersion', latest_brief,
         'guideDigest', public.gate2_guide_digest(target.id),
+        'criteriaDigest', public.gate2_criteria_digest(target.id),
         'targetCompletes', target.target_completes,
         'coreQuestionCount', question_count,
+        'coreQuestions', (select coalesce(jsonb_agg(question.text
+            order by question.position), '[]'::jsonb)
+            from public.guide_questions as question
+            where question.study_id = target.id),
+        'criteria', (select coalesce(jsonb_agg(jsonb_build_object(
+            'kind', criterion.kind, 'text', criterion.text,
+            'attributeKey', criterion.attribute_key,
+            'operator', criterion.operator, 'value', criterion.value_json)
+            order by criterion.id), '[]'::jsonb)
+            from public.criteria as criterion
+            where criterion.study_id = target.id),
         'lengthMinutes', target.length_minutes,
         'deadlineAt', target.deadline_at);
 end;
@@ -224,6 +263,7 @@ begin
             and approval.brief_version = new.brief_version
             and approval.guide_digest = new.guide_digest
             and approval.guide_digest = public.gate2_guide_digest(study.id)
+            and approval.criteria_digest = public.gate2_criteria_digest(study.id)
         for update of study;
         if not found then raise check_violation; end if;
     end if;

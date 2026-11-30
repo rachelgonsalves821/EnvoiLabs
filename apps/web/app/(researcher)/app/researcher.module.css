@@ -79,6 +79,22 @@
   margin-block: var(--space-4);
 }
 
+.checkoutReview ol,
+.checkoutReview ul {
+  padding-inline-start: var(--space-6);
+}
+
+.checkoutReview input[type="datetime-local"] {
+  display: block;
+  margin-block: var(--space-2);
+  max-width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: inherit;
+}
+
 .trackingLink { text-decoration: none; }
 
 .draftFields,

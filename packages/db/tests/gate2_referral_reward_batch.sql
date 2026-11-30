@@ -27,9 +27,10 @@ reset role;
 -- Legacy payout/report fixtures bypass only the interactive approval step;
 -- their frozen quote still has a matching immutable scope receipt.
 insert into internal.gate2_marketplace_scope_approvals
-    (study_id, brief_version, guide_digest, target_completes,
+    (study_id, brief_version, guide_digest, criteria_digest, target_completes,
      length_minutes, deadline_at, approved_by)
 select study.id, 1, public.gate2_guide_digest(study.id),
+    public.gate2_criteria_digest(study.id),
     study.target_completes, 10, study.deadline_at,
     '90400000-0000-4000-8000-000000000001'
 from public.studies as study

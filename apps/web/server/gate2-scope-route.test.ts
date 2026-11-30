@@ -14,8 +14,9 @@ vi.mock("./auth/supabase", async (importOriginal) => ({
 const origin = "https://labs.example.test";
 const studyId = "11111111-1111-4111-8111-111111111111";
 const guideDigest = "a".repeat(64);
+const criteriaDigest = "b".repeat(64);
 const deadlineAt = "2026-12-05T18:00:00.000Z";
-const body = { briefVersion: 1, guideDigest, deadlineAt };
+const body = { briefVersion: 1, guideDigest, criteriaDigest, deadlineAt };
 const params = { params: Promise.resolve({ studyId }) };
 function post(value: unknown = body, requestOrigin = origin) {
   return POST(new NextRequest(`${origin}/api/researcher/studies/${studyId}/scope`, {
@@ -49,7 +50,9 @@ describe("researcher marketplace scope confirmation", () => {
     expect((await post()).status).toBe(409);
     expect(rpc).toHaveBeenCalledWith("approve_gate2_marketplace_scope", {
       supplied_study_id: studyId, supplied_brief_version: 1,
-      supplied_guide_digest: guideDigest, supplied_deadline_at: deadlineAt,
+      supplied_guide_digest: guideDigest,
+      supplied_criteria_digest: criteriaDigest,
+      supplied_deadline_at: deadlineAt,
     });
   });
 
@@ -58,7 +61,11 @@ describe("researcher marketplace scope confirmation", () => {
     vi.stubEnv("ENVOI_APP_ORIGIN", origin);
     getClaims.mockResolvedValue({ data: { claims: { sub: studyId, aal: "aal2" } }, error: null });
     const scope = { studyId, state: "draft", briefVersion: 1, guideDigest,
+      criteriaDigest,
       targetCompletes: 10, coreQuestionCount: 4, lengthMinutes: 15,
+      coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+      criteria: [{ kind: "must", text: "Currently a student",
+        attributeKey: "student", operator: "eq", value: true }],
       deadlineAt: null };
     rpc.mockResolvedValueOnce({ data: scope, error: null });
     const current = await get();

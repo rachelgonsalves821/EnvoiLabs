@@ -7,21 +7,31 @@ const exampleDigest = "a".repeat(64);
 export const ApproveMarketplaceScopeRequestSchema = withExample(z.strictObject({
   briefVersion: z.int().positive(),
   guideDigest: digest,
+  criteriaDigest: digest,
   deadlineAt: timestamp,
-}), { briefVersion: 1, guideDigest: exampleDigest, deadlineAt: exampleDate });
+}), { briefVersion: 1, guideDigest: exampleDigest,
+  criteriaDigest: exampleDigest, deadlineAt: exampleDate });
 
 export const MarketplaceScopeDraftSchema = withExample(z.strictObject({
   studyId: id,
   state: z.string(),
   briefVersion: z.int().positive().nullable(),
   guideDigest: digest.nullable(),
+  criteriaDigest: digest,
   targetCompletes: z.int().positive(),
   coreQuestionCount: z.int().nonnegative(),
+  coreQuestions: z.array(z.string()),
+  criteria: z.array(z.strictObject({ kind: z.string(), text: z.string(),
+    attributeKey: z.string(), operator: z.string(), value: z.json() })),
   lengthMinutes: z.int().positive(),
   deadlineAt: timestamp.nullable(),
 }), { studyId: exampleId, state: "draft", briefVersion: 1,
-  guideDigest: exampleDigest, targetCompletes: 10,
-  coreQuestionCount: 4, lengthMinutes: 15, deadlineAt: null });
+  guideDigest: exampleDigest, criteriaDigest: exampleDigest,
+  targetCompletes: 10, coreQuestionCount: 4,
+  coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+  criteria: [{ kind: "must", text: "Currently a student",
+    attributeKey: "student", operator: "eq", value: true }],
+  lengthMinutes: 15, deadlineAt: null });
 
 export const MarketplaceFeasibilitySchema = withExample(z.strictObject({
   studyId: id,

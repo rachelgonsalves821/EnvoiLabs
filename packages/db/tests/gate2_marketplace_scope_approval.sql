@@ -15,17 +15,23 @@ values ('90600000-0000-4000-8000-000000000001', 1, 'First question?'),
     ('90600000-0000-4000-8000-000000000001', 2, 'Second question?'),
     ('90600000-0000-4000-8000-000000000001', 3, 'Third question?'),
     ('90600000-0000-4000-8000-000000000001', 4, 'Fourth question?');
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+values ('90600000-0000-4000-8000-000000000001',
+    'must', 'student', 'eq', 'true', 'Currently a student');
 create temporary table scope_review as select
     public.gate2_guide_digest('90600000-0000-4000-8000-000000000001')
         as guide_digest,
+    public.gate2_criteria_digest('90600000-0000-4000-8000-000000000001')
+        as criteria_digest,
     clock_timestamp() + interval '3 days' as deadline_at;
 grant select on scope_review to authenticated;
 
 select ok(not has_function_privilege('anon',
-    'public.approve_gate2_marketplace_scope(uuid,integer,text,timestamptz)',
+    'public.approve_gate2_marketplace_scope(uuid,integer,text,text,timestamptz)',
     'EXECUTE'), 'anonymous cannot approve a marketplace scope');
 select ok(not has_function_privilege('service_role',
-    'public.approve_gate2_marketplace_scope(uuid,integer,text,timestamptz)',
+    'public.approve_gate2_marketplace_scope(uuid,integer,text,text,timestamptz)',
     'EXECUTE'), 'generic service role cannot impersonate an AAL2 approval');
 select ok(not has_function_privilege('anon',
     'public.read_gate2_marketplace_scope_draft(uuid)', 'EXECUTE'),
@@ -58,6 +64,7 @@ select throws_ok($$select public.read_gate2_marketplace_scope_draft(
 select throws_ok($$select public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
     (select deadline_at from scope_review))$$,
     '42501', null, 'AAL1 researcher cannot approve paid scope');
 reset role;
@@ -70,6 +77,7 @@ select is(public.read_gate2_marketplace_scope_draft(
 select throws_ok($$select public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
     (select deadline_at from scope_review))$$,
     '42501', null, 'AAL2 non-researcher cannot approve another study');
 reset role;
@@ -82,21 +90,30 @@ select is(public.read_gate2_marketplace_scope_draft(
     'researcher reads the canonical digest for explicit confirmation');
 select is(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
-    repeat('a', 64), (select deadline_at from scope_review)), false,
+    repeat('a', 64), (select criteria_digest from scope_review),
+    (select deadline_at from scope_review)), false,
     'reviewed guide digest must equal the current canonical guide');
 select is(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review), repeat('b', 64),
+    (select deadline_at from scope_review)), false,
+    'reviewed criteria digest must equal the current screening rules');
+select is(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
     clock_timestamp() - interval '1 minute'), false,
     'elapsed researcher deadline cannot be approved');
 select ok(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
     (select deadline_at from scope_review)),
     'AAL2 researcher approves current brief, guide and explicit deadline');
 select ok(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
+    (select criteria_digest from scope_review),
     (select deadline_at from scope_review)),
     'identical confirmation retries without a second receipt');
 reset role;

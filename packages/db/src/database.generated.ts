@@ -1776,6 +1776,7 @@ export type Database = {
       approve_gate2_marketplace_scope: {
         Args: {
           supplied_brief_version: number
+          supplied_criteria_digest: string
           supplied_deadline_at: string
           supplied_guide_digest: string
           supplied_study_id: string
@@ -2095,6 +2096,10 @@ export type Database = {
           supplied_study_id: string
           supplied_total_cents: number
         }
+        Returns: string
+      }
+      gate2_criteria_digest: {
+        Args: { supplied_study_id: string }
         Returns: string
       }
       gate2_guide_digest: {

@@ -84,9 +84,15 @@ reset role;
 update public.studies set state = 'draft', length_minutes = 15,
     deadline_at = null
 where id = '90600000-0000-4000-8000-000000000001';
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+values ('90600000-0000-4000-8000-000000000001',
+    'must', 'student', 'eq', 'true', 'Currently a student');
 create temporary table approved_scope_input as
 select public.gate2_guide_digest(
     '90600000-0000-4000-8000-000000000001') as digest,
+    public.gate2_criteria_digest(
+        '90600000-0000-4000-8000-000000000001') as criteria_digest,
     clock_timestamp() + interval '3 days' as deadline_at;
 grant select on approved_scope_input to authenticated;
 set local request.jwt.claims =
@@ -95,6 +101,7 @@ set local role authenticated;
 select ok(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select digest from approved_scope_input),
+    (select criteria_digest from approved_scope_input),
     (select deadline_at from approved_scope_input)),
     'AAL2 researcher confirms the exact guide and future fieldwork deadline');
 reset role;

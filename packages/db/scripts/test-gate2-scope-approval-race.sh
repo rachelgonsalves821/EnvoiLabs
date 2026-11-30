@@ -44,6 +44,12 @@ from public.studies as study
 cross join (values (1, 'First'), (2, 'Second'), (3, 'Third'),
     (4, 'Fourth')) as question(position, word)
 where study.id::text like 'a9c%0000-0000-4000-8000-000000000001';
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+select study.id, 'must', 'student', 'eq', 'true',
+    'Currently a student'
+from public.studies as study
+where study.id::text like 'a9c%0000-0000-4000-8000-000000000001';
 SQL
 psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/setup.sql" \
   >"$work/setup.out" 2>"$work/setup.err" || {
@@ -55,9 +61,14 @@ digest_a="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "select public.gate2_guide_digest('$study_a')")"
 digest_b="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "select public.gate2_guide_digest('$study_b')")"
+criteria_a="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select public.gate2_criteria_digest('$study_a')")"
+criteria_b="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select public.gate2_criteria_digest('$study_b')")"
 deadline="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "select (clock_timestamp() + interval '3 days')::text")"
-if [[ ! $digest_a =~ ^[0-9a-f]{64}$ || ! $digest_b =~ ^[0-9a-f]{64}$ ]]; then
+if [[ ! $digest_a =~ ^[0-9a-f]{64}$ || ! $digest_b =~ ^[0-9a-f]{64}$ ||
+  ! $criteria_a =~ ^[0-9a-f]{64}$ || ! $criteria_b =~ ^[0-9a-f]{64}$ ]]; then
   printf 'Synthetic guide digest unavailable.\n' >&2; exit 1
 fi
 
@@ -67,7 +78,7 @@ set local request.jwt.claims =
   '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
 set local role authenticated;
 select public.approve_gate2_marketplace_scope('$study_a', 1,
-  '$digest_a', '$deadline');
+  '$digest_a', '$criteria_a', '$deadline');
 \! touch '$work/first-holds-lock'
 \! sh -c 'while [ ! -f "$work/release-first" ]; do sleep 0.05; done'
 commit;
@@ -145,7 +156,7 @@ set request.jwt.claims =
   '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
 set role authenticated;
 select public.approve_gate2_marketplace_scope('$study_b', 1,
-  '$digest_b', '$deadline');
+  '$digest_b', '$criteria_b', '$deadline');
 SQL
 PGAPPNAME=envoi_scope_approval_waiter psql "$db_url" -X -qAt \
   -v ON_ERROR_STOP=1 -f "$work/waiting-approval.sql" \

@@ -1,6 +1,7 @@
 "use client";
 
-import { CreateGate1StudyRequestSchema, MarketplaceFeasibilitySchema,
+import { ApproveMarketplaceScopeRequestSchema, CreateGate1StudyRequestSchema,
+  MarketplaceFeasibilitySchema, MarketplaceScopeDraftSchema,
   StudyMutationResponseSchema, type StudyMutationResponse } from "@envoi-labs/contracts";
 import { gate1CriterionChoices } from "@envoi-labs/services/study-draft-criteria";
 import { Button, Field } from "@envoi-labs/ui";
@@ -20,6 +21,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
   const [saved, setSaved] = useState<{ title: string; target: number;
     study: StudyMutationResponse }>();
   const [feasibility, setFeasibility] = useState<ReturnType<typeof MarketplaceFeasibilitySchema.parse>>();
+  const [scopeDraft, setScopeDraft] = useState<ReturnType<typeof MarketplaceScopeDraftSchema.parse>>();
+  const [deadlineInput, setDeadlineInput] = useState("");
   const [checkout, setCheckout] = useState<Checkout>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -66,6 +69,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         return;
       }
       setSaved({ title: draft.data.title, target: draft.data.targetCompletes, study: result.data });
+      setScopeDraft(undefined);
+      setDeadlineInput("");
       setFeasibility(undefined);
       setCheckout(undefined);
       attempt.current = null;
@@ -131,6 +136,63 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
     finally { inFlight.current = false; setSaving(false); }
   }
 
+  async function reviewScope() {
+    if (!checkoutEnabled || !saved || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError(undefined);
+    setScopeDraft(undefined);
+    try {
+      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/scope`,
+        { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) { setError(copy.scopeFailed); return; }
+      const parsed = MarketplaceScopeDraftSchema.safeParse(await response.json());
+      if (!parsed.success || parsed.data.studyId !== saved.study.studyId
+        || parsed.data.state !== "draft"
+        || parsed.data.targetCompletes !== saved.target
+        || parsed.data.coreQuestionCount !== questionNumbers.length
+        || parsed.data.coreQuestions.length !== questionNumbers.length
+        || parsed.data.criteria.length < 1 || !parsed.data.briefVersion
+        || !parsed.data.guideDigest) { setError(copy.scopeChanged); return; }
+      setScopeDraft(parsed.data);
+    } catch { setError(copy.scopeFailed); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
+
+  async function approveScope() {
+    if (!checkoutEnabled || !saved || !scopeDraft || inFlight.current) return;
+    const chosen = new Date(deadlineInput);
+    if (!deadlineInput || !Number.isFinite(chosen.getTime())
+      || chosen.getTime() <= Date.now()) { setError(copy.scopeDeadlineInvalid); return; }
+    const request = ApproveMarketplaceScopeRequestSchema.safeParse({
+      briefVersion: scopeDraft.briefVersion,
+      guideDigest: scopeDraft.guideDigest,
+      criteriaDigest: scopeDraft.criteriaDigest,
+      deadlineAt: chosen.toISOString(),
+    });
+    if (!request.success) { setError(copy.scopeChanged); return; }
+    inFlight.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/scope`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(request.data), signal: AbortSignal.timeout(20_000),
+      });
+      if (response.status === 409) { setScopeDraft(undefined); setError(copy.scopeChanged); return; }
+      if (response.status === 403) { setError(copy.signInAgain); return; }
+      if (!response.ok) { setError(copy.scopeFailed); return; }
+      const result = StudyMutationResponseSchema.safeParse(await response.json());
+      if (!result.success || result.data.studyId !== saved.study.studyId
+        || result.data.state !== "brief_ready") { setError(copy.scopeFailed); return; }
+      setSaved({ ...saved, study: result.data });
+      setScopeDraft(undefined);
+      setFeasibility(undefined);
+      setCheckout(undefined);
+    } catch { setError(copy.scopeFailed); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
+
   async function prepareCheckout() {
     if (!checkoutEnabled || !saved || !feasibility || inFlight.current
       || feasibility.eligibleProfileCount < saved.target
@@ -176,6 +238,23 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         {checkoutEnabled && !fielding && (
           <div className={styles.checkoutReview}>
             <p>{copy.checkoutTestOnly}</p>
+            {scopeDraft && saved.study.state === "draft" && <div>
+              <p>{copy.scopeReview}: {scopeDraft.targetCompletes} {copy.respondentsAtPrice},
+                {` ${copy.tenMinuteInterview}`}</p>
+              <p>{copy.scopeCriteria}</p>
+              <ul>{scopeDraft.criteria.map((criterion, index) =>
+                <li key={`${criterion.kind}-${index}`}>{criterion.kind}: {criterion.text}
+                  <small>{` (${criterion.attributeKey} ${criterion.operator} ${JSON.stringify(criterion.value)})`}</small>
+                </li>)}</ul>
+              <p>{copy.scopeQuestions}</p>
+              <ol>{scopeDraft.coreQuestions.map((question, index) =>
+                <li key={index}>{question}</li>)}</ol>
+              <label htmlFor="scope-deadline">{copy.scopeDeadline}</label>
+              <input id="scope-deadline" type="datetime-local" required
+                value={deadlineInput} onChange={(event) => setDeadlineInput(event.target.value)} />
+              <p>{copy.scopeDeadlineHint}</p>
+            </div>}
+            {saved.study.state === "brief_ready" && <p>{copy.scopeApproved}</p>}
             {feasibility && <p>{copy.eligibleProfiles}: {feasibility.eligibleProfileCount}.
               {feasibility.projectedCompletes === null
                 ? ` ${copy.noFillEstimate}`
@@ -191,7 +270,13 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         )}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.savedActions}>
-          {checkoutEnabled && saved.study.state === "draft" && !checkout && <>
+          {checkoutEnabled && saved.study.state === "draft" && !scopeDraft &&
+            <Button onClick={reviewScope} disabled={saving}>
+              {saving ? copy.checking : copy.reviewScope}</Button>}
+          {checkoutEnabled && saved.study.state === "draft" && scopeDraft &&
+            <Button onClick={approveScope} disabled={saving || !deadlineInput}>
+              {saving ? copy.approvingScope : copy.approveScope}</Button>}
+          {checkoutEnabled && saved.study.state === "brief_ready" && !checkout && <>
             <Button onClick={checkFeasibility} disabled={saving}>
               {saving ? copy.checking : copy.checkFeasibility}</Button>
             {feasibility && <Button onClick={prepareCheckout} disabled={saving
@@ -208,7 +293,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
             </Link>
           )}
           <Button variant="secondary" disabled={saving} onClick={() => {
-            setError(undefined); setSaved(undefined); setFeasibility(undefined); setCheckout(undefined);
+            setError(undefined); setSaved(undefined); setFeasibility(undefined);
+            setScopeDraft(undefined); setDeadlineInput(""); setCheckout(undefined);
           }}>
             {copy.another}
           </Button>

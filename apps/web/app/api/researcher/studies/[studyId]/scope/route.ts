@@ -42,6 +42,7 @@ export async function POST(request: NextRequest,
     supplied_study_id: studyId,
     supplied_brief_version: body.data.briefVersion,
     supplied_guide_digest: body.data.guideDigest,
+    supplied_criteria_digest: body.data.criteriaDigest,
     supplied_deadline_at: body.data.deadlineAt,
   });
   if (error) return session.commit(failure(error.code === "42501" ? 403 : 503));
