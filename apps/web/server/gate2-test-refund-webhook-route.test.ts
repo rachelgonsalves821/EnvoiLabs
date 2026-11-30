@@ -103,6 +103,9 @@ describe("signed test refund webhook route", () => {
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({ status: "succeeded" });
     }
+    expect(budget).toHaveBeenCalledTimes(3);
+    budget.mockResolvedValueOnce({ data: false, error: null });
+    expect((await POST(request())).status).toBe(503);
     expect(getRefund).toHaveBeenCalledTimes(3);
     expect(getRefund).toHaveBeenCalledWith(hint.refundId, intent);
     expect(createRefund).not.toHaveBeenCalled();
