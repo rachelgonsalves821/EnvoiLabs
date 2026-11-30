@@ -69,6 +69,32 @@ describe("local-only probe fixture assembly", () => {
     });
     expect(JSON.stringify(reports)).not.toContain("PRIVATE");
 
+    const complete: unknown[][] = [];
+    const exact = createFictionalProbeDiagnosticRpc(async (name) => ({
+      data: name === "read_gate3_ready_probe_turn"
+        ? { sessionId: "PRIVATE SESSION", questionId: "PRIVATE QUESTION",
+          answerId: "PRIVATE ANSWER", turnId: "PRIVATE TURN",
+          sourceVersion: "PRIVATE VERSION", transcriptRevision: "PRIVATE REVISION",
+          browserUploadConfirmedAtMs: 123.456, probesUsed: 0, maxProbes: 1,
+          decisionDeadlineAtMs: Date.now() + 900,
+          sourceText: "PRIVATE SOURCE" }
+        : { status: "stale", reason: "PRIVATE REASON" }, error: null,
+    }), (...items) => { complete.push(items); });
+    await exact("read_gate3_ready_probe_turn", {});
+    await exact("commit_gate3_probe_decision", {
+      supplied_session_id: "PRIVATE SESSION",
+      supplied_question_id: "PRIVATE QUESTION",
+      supplied_answer_id: "PRIVATE ANSWER",
+      supplied_turn_id: "PRIVATE TURN",
+      supplied_source_version: "PRIVATE VERSION",
+      supplied_transcript_revision: "PRIVATE REVISION",
+      supplied_decision: { action: "probe", turnId: "PRIVATE TURN",
+        text: "PRIVATE TEXT?", uploadConfirmedAtMs: 123.456 },
+    });
+    expect(complete[1]?.[3]).toMatchObject({ identityMatches: true,
+      clockMatches: true, shapeValid: true, capAvailable: true });
+    expect(JSON.stringify(complete)).not.toContain("PRIVATE");
+
     const malicious: unknown[][] = [];
     const unexpected = createFictionalProbeDiagnosticRpc(async () => ({
       data: { status: "PRIVATE STATUS SENTINEL" }, error: null,

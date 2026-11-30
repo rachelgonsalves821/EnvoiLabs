@@ -23,8 +23,11 @@ const diagnosticRpcNames = new Set([
 export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
   report: (stage: string, result: "value" | "missing" | "error" | "threw",
     elapsedMs: number, timing?: { deadlineStartMs: number | null;
-      deadlineEndMs: number | null; commitStatus?: "committed" | "stale" | "other" }) => void): ProbeRpc {
+      deadlineEndMs: number | null; commitStatus?: "committed" | "stale" | "other";
+      identityMatches?: boolean | null; clockMatches?: boolean | null;
+      shapeValid?: boolean | null; capAvailable?: boolean | null }) => void): ProbeRpc {
   let deadlineAtMs: number | null = null;
+  let readyIdentity: Record<string, unknown> | null = null;
   const remaining = () => deadlineAtMs === null ? null :
     Math.max(-10_000, Math.min(10_000, Math.trunc(deadlineAtMs - Date.now())));
   return async (name, args) => {
@@ -32,6 +35,33 @@ export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
     const stage = diagnosticRpcNames.has(name) ? name : "other_rpc";
     const deadlineStartMs = name === "commit_gate3_probe_decision"
       ? remaining() : null;
+    const decision = name === "commit_gate3_probe_decision" && args.supplied_decision &&
+      typeof args.supplied_decision === "object" &&
+      !Array.isArray(args.supplied_decision)
+      ? args.supplied_decision as Record<string, unknown> : null;
+    const shapeValid = decision ? decision.action === "probe"
+      ? Object.keys(decision).length === 4 &&
+        typeof decision.text === "string" && decision.text.trim().length > 0 &&
+        decision.text.length <= 240 && decision.text.endsWith("?") &&
+        typeof decision.uploadConfirmedAtMs === "number" &&
+        Number.isFinite(decision.uploadConfirmedAtMs)
+      : decision.action === "next" && Object.keys(decision).length === 3 &&
+        ["no_probe", "error", "timeout", "superseded"].includes(
+          String(decision.outcome)) : null;
+    const identityMatches = readyIdentity && decision ?
+      args.supplied_session_id === readyIdentity.sessionId &&
+      args.supplied_question_id === readyIdentity.questionId &&
+      args.supplied_answer_id === readyIdentity.answerId &&
+      args.supplied_turn_id === readyIdentity.turnId &&
+      args.supplied_source_version === readyIdentity.sourceVersion &&
+      args.supplied_transcript_revision === readyIdentity.transcriptRevision &&
+      decision.turnId === readyIdentity.turnId : null;
+    const clockMatches = readyIdentity && decision && decision.action === "probe"
+      ? decision.uploadConfirmedAtMs === readyIdentity.browserUploadConfirmedAtMs
+      : null;
+    const capAvailable = readyIdentity && typeof readyIdentity.probesUsed === "number"
+      && typeof readyIdentity.maxProbes === "number"
+      ? readyIdentity.probesUsed < readyIdentity.maxProbes : null;
     try {
       const result = await call(name, args);
       if (name === "read_gate3_ready_probe_turn" && result.data &&
@@ -40,6 +70,14 @@ export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
         deadlineAtMs = typeof value.decisionDeadlineAtMs === "number" &&
           Number.isFinite(value.decisionDeadlineAtMs)
           ? value.decisionDeadlineAtMs : null;
+        readyIdentity = {
+          sessionId: value.sessionId, questionId: value.questionId,
+          answerId: value.answerId, turnId: value.turnId,
+          sourceVersion: value.sourceVersion,
+          transcriptRevision: value.transcriptRevision,
+          browserUploadConfirmedAtMs: value.browserUploadConfirmedAtMs,
+          probesUsed: value.probesUsed, maxProbes: value.maxProbes,
+        };
       }
       const commitStatus = name === "commit_gate3_probe_decision"
         && result.data && typeof result.data === "object" &&
@@ -51,6 +89,7 @@ export function createFictionalProbeDiagnosticRpc(call: ProbeRpc,
           deadlineStartMs, deadlineEndMs: remaining(),
           commitStatus: commitStatus === "committed" || commitStatus === "stale"
             ? commitStatus : "other",
+          identityMatches, clockMatches, shapeValid, capAvailable,
         } : name === "read_gate3_ready_probe_turn" ? {
           deadlineStartMs: remaining(), deadlineEndMs: remaining(),
         } : undefined);
@@ -94,7 +133,11 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
       `fictional-probe-rpc ${stage} ${result} ${elapsedMs}ms` +
       (timing ? ` deadline_start_ms=${timing.deadlineStartMs}` +
         ` deadline_end_ms=${timing.deadlineEndMs}` +
-        (timing.commitStatus ? ` commit_status=${timing.commitStatus}` : "") : ""))) : rpc;
+        (timing.commitStatus ? ` commit_status=${timing.commitStatus}` +
+          ` identity_match=${timing.identityMatches}` +
+          ` clock_match=${timing.clockMatches}` +
+          ` shape_valid=${timing.shapeValid}` +
+          ` cap_available=${timing.capAvailable}` : "") : ""))) : rpc;
   if (answerId) await awaitGate3ProbeBeforeDispatch(answerId);
   const mode = process.env.ENVOI_GATE3_PROBE_FIXTURE_OUTCOME as
     "probe" | "no_probe" | "error" | "timeout" | undefined;
