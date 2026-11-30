@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
-import { StudyReportPanel, type ReportPanelController } from "../../app/(researcher)/app/studies/[studyId]/study-report-panel";
+import { expect, it, vi } from "vitest";
+import { requestMountedReportExport, StudyReportPanel, type ReportPanelController } from "../../app/(researcher)/app/studies/[studyId]/study-report-panel";
 
 type PanelState = ReturnType<ReportPanelController["getState"]>;
 
@@ -64,4 +64,26 @@ it("makes a passively changed report reviewable before CSV is enabled", () => {
   expect(html).toContain("The report changed. Review the current version before downloading.");
   expect(html).not.toContain("Download themes and quotes CSV");
   expect(html).not.toContain('aria-disabled="true"');
+});
+
+it("discards a pending CSV when its panel unmounts before the authorized read settles", async () => {
+  let complete!: (csv: string) => void;
+  const pending = new Promise<string>((resolve) => { complete = resolve; });
+  const controller = { requestExport: vi.fn(() => pending) } as unknown as ReportPanelController;
+  const save = vi.fn();
+  let mounted = true;
+  const result = requestMountedReportExport(controller, () => mounted, save);
+  mounted = false;
+  complete("fictional,current,quote");
+  expect(await result).toBe("stale");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("does not start a report read for a stale panel and saves only a current result", async () => {
+  const controller = { requestExport: vi.fn(async () => "fictional,current,quote") } as ReportPanelController;
+  const save = vi.fn();
+  expect(await requestMountedReportExport(controller, () => false, save)).toBe("stale");
+  expect(controller.requestExport).not.toHaveBeenCalled();
+  expect(await requestMountedReportExport(controller, () => true, save)).toBe("saved");
+  expect(save).toHaveBeenCalledExactlyOnceWith("fictional,current,quote");
 });

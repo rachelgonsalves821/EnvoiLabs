@@ -19,6 +19,17 @@ export interface ReportPanelController {
   requestExport(): Promise<string | null>;
 }
 
+/** A pending export belongs to the mounted panel that requested it. */
+export async function requestMountedReportExport(controller: ReportPanelController,
+  isCurrent: () => boolean, save: (content: string) => void): Promise<"saved" | "unavailable" | "stale"> {
+  if (!isCurrent()) return "stale";
+  const payload = await controller.requestExport();
+  if (!isCurrent()) return "stale";
+  if (!payload) return "unavailable";
+  save(payload);
+  return "saved";
+}
+
 function saveCsv(content: string) {
   const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
   const anchor = document.createElement("a");
@@ -34,6 +45,7 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
 }) {
   const currentController = useRef(controller);
   currentController.current = controller;
+  const mounted = useRef(false);
   const [view, setView] = useState(() => ({ controller, state: controller.getState() }));
   const state: State = view.controller === controller
     ? view.state : { kind: "loading", canExport: false };
@@ -45,6 +57,7 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
   const headingId = useId();
 
   useEffect(() => {
+    mounted.current = true;
     const unsubscribe = controller.subscribe((next) => {
       if (currentController.current === controller) setView({ controller, state: next });
     });
@@ -54,24 +67,24 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
       if (!document.hidden && controller.getState().kind === "ready") void controller.revalidate();
     }, 5_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => { unsubscribe(); window.clearInterval(interval);
+    return () => { mounted.current = false; unsubscribe(); window.clearInterval(interval);
       document.removeEventListener("visibilitychange", refresh); };
   }, [controller]);
 
   async function download() {
     setExportNotice("none");
     try {
-      const payload = await controller.requestExport();
-      if (currentController.current !== controller) return;
-      if (!payload) {
+      const result = await requestMountedReportExport(controller,
+        () => mounted.current && currentController.current === controller, save);
+      if (result === "stale") return;
+      if (result === "unavailable") {
         // The withheld state already explains a revoked report. A newer ready
         // version needs review before its first download.
         if (controller.getState().kind === "ready") setExportNotice("changed");
         return;
       }
-      save(payload);
     } catch {
-      if (currentController.current === controller) setExportNotice("failed");
+      if (mounted.current && currentController.current === controller) setExportNotice("failed");
     }
   }
 
