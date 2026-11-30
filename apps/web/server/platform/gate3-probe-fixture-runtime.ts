@@ -149,12 +149,24 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
     await awaitGate3ProbeAfterProvider(answerId);
     return result;
   } } : selected;
+  const runSaved = createSavedProbeDispatchRunner(heldProvider);
   try {
     const outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: observedRpc,
       buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
         promptVersion: "fictional-probe-replay-v1", system: source.questionText,
         messages: [{ role: "user", content: source.sourceText }] }),
-      runSaved: createSavedProbeDispatchRunner(heldProvider),
+      runSaved: async (candidate, port) => {
+        const result = await runSaved(candidate, port);
+        if (result.status !== "stale") return result;
+        // The ready read may expire before the final commit. Resolve only the
+        // exact current answer under the server's source/consent/deadline lock.
+        // A still-open window or withdrawn source remains stale for retry.
+        try {
+          const terminal = await port.recordTimeout(candidate.answerId);
+          return terminal.status === "committed"
+            ? { status: "committed" as const } : result;
+        } catch { return result; }
+      },
     });
     if (answerId) noteGate3ProbeWorkerOutcome(answerId, outcome);
     if (trace) console.info(`fictional-probe-worker ${outcome}`);
