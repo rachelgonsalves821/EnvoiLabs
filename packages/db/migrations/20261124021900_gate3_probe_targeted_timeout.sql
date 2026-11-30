@@ -1,3 +1,39 @@
+-- Consent changes must share the study-then-respondent lock order with a
+-- timeout writer. The earlier shared trigger omitted ai_followup.
+create or replace function internal.gate2_lock_screening_consent_write()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+    study_ids uuid[] := array[]::uuid[];
+    respondent_ids uuid[] := array[]::uuid[];
+    locked_id uuid;
+begin
+    if tg_op in ('UPDATE', 'DELETE') then
+        if old.purpose in ('ai_screening', 'ai_followup', 'retention', 'recording',
+            'transcription_vendor', 'researcher_access') then
+            study_ids := array_append(study_ids, old.study_id);
+            respondent_ids := array_append(respondent_ids, old.respondent_id);
+        end if;
+    end if;
+    if tg_op in ('INSERT', 'UPDATE') then
+        if new.purpose in ('ai_screening', 'ai_followup', 'retention', 'recording',
+            'transcription_vendor', 'researcher_access') then
+            study_ids := array_append(study_ids, new.study_id);
+            respondent_ids := array_append(respondent_ids, new.respondent_id);
+        end if;
+    end if;
+    for locked_id in select distinct id from unnest(study_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.studies where id = locked_id for update;
+    end loop;
+    for locked_id in select distinct id from unnest(respondent_ids) as id
+        where id is not null order by id loop
+        perform 1 from public.respondents where id = locked_id for update;
+    end loop;
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+end;
+$$;
+
 -- Keep the original opportunity receipt authoritative for both direct and
 -- answer-ID-only timeout callers, under the session lock.
 create or replace function public.record_gate3_probe_timeout(
@@ -6,6 +42,7 @@ create or replace function public.record_gate3_probe_timeout(
 declare
     answer public.answers%rowtype;
     interview public.sessions%rowtype;
+    owner_id uuid;
     source public.transcripts%rowtype;
     job internal.gate1_answer_jobs%rowtype;
     turn internal.gate3_probe_turns%rowtype;
@@ -15,6 +52,14 @@ declare
     deadline timestamptz;
 begin
     select * into answer from public.answers where id = supplied_answer_id;
+    if not found then return jsonb_build_object('status', 'stale'); end if;
+    select offer.respondent_id into owner_id from public.sessions as owned
+    join public.invites as offer on offer.id = owned.invite_id
+    where owned.id = answer.session_id and owned.study_id = answer.study_id;
+    if owner_id is null then return jsonb_build_object('status', 'stale'); end if;
+    perform 1 from public.studies where id = answer.study_id for update;
+    if not found then return jsonb_build_object('status', 'stale'); end if;
+    perform 1 from public.respondents where id = owner_id for update;
     if not found then return jsonb_build_object('status', 'stale'); end if;
     select * into interview from public.sessions where id = answer.session_id for update;
     if not found then return jsonb_build_object('status', 'stale'); end if;
