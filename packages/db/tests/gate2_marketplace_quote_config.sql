@@ -12,7 +12,8 @@ select ok(not has_function_privilege('authenticated',
     'public.freeze_gate2_marketplace_quote(uuid,integer,uuid,integer,jsonb,integer,integer,uuid)',
     'EXECUTE'), 'clients cannot bypass the service quote freeze');
 
-update public.studies set state = 'brief_ready', target_completes = 10
+update public.studies set state = 'brief_ready', target_completes = 10,
+    length_minutes = 10
 where id = '90600000-0000-4000-8000-000000000001';
 insert into public.brief_versions (study_id, version, brief_json, created_by)
 values ('90600000-0000-4000-8000-000000000001', 1, '{}',
@@ -40,6 +41,36 @@ select throws_ok($$select public.freeze_gate2_marketplace_quote(
     '23514', null, 'elapsed fieldwork deadline blocks a new marketplace quote');
 reset role;
 update public.studies set deadline_at = clock_timestamp() + interval '3 days'
+where id = '90600000-0000-4000-8000-000000000001';
+update public.studies set length_minutes = 15
+where id = '90600000-0000-4000-8000-000000000001';
+set local role service_role;
+select throws_ok($$select public.freeze_gate2_marketplace_quote(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 101), 101,
+    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
+    10000, 500, '90200000-0000-4000-8000-000000000001')$$,
+    '23514', null, 'legacy fifteen-minute interview cannot freeze a marketplace quote');
+reset role;
+update public.studies set length_minutes = 10
+where id = '90600000-0000-4000-8000-000000000001';
+update public.studies set target_completes = 9
+where id = '90600000-0000-4000-8000-000000000001';
+set local role service_role;
+select throws_ok($$select public.freeze_gate2_marketplace_quote(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 101), 101,
+    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":9,"unitPriceCents":200,"amountCents":9000}]',
+    9000, 500, '90200000-0000-4000-8000-000000000001')$$,
+    '23514', null, 'fewer than ten respondents cannot freeze a new marketplace quote');
+select throws_ok($$select public.freeze_gate2_quote(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 101), 101,
+    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":9,"unitPriceCents":200,"amountCents":9000}]',
+    9000, 500, '{"expectedCompletes":9,"hours":24}')$$,
+    '23514', null, 'legacy service RPC cannot bypass marketplace minimum');
+reset role;
+update public.studies set target_completes = 10
 where id = '90600000-0000-4000-8000-000000000001';
 set local role service_role;
 select throws_ok($$select public.freeze_gate2_quote(
@@ -69,6 +100,12 @@ select is((select feasibility_json -> 'fillHours' from public.gate2_quote_snapsh
     where study_id = '90600000-0000-4000-8000-000000000001'),
     'null'::jsonb, 'quote cannot freeze an invented fill time');
 reset role;
+select throws_ok($$update public.studies set length_minutes = 15
+    where id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'frozen marketplace quote keeps its ten-minute scope');
+select throws_ok($$update public.studies set target_completes = 11
+    where id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'frozen marketplace quote keeps its purchased slot count');
 update public.studies set deadline_at = clock_timestamp() - interval '1 minute'
 where id = '90600000-0000-4000-8000-000000000001';
 set local role service_role;
@@ -93,22 +130,6 @@ select throws_ok($$select public.freeze_gate2_marketplace_quote(
     '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":100,"amountCents":5000}]',
     5000, 200, '90200000-0000-4000-8000-000000000001')$$,
     '23514', null, 'old active Gate 1 pricing cannot make a marketplace quote');
-reset role;
-update public.studies set target_completes = 9
-where id = '90600000-0000-4000-8000-000000000001';
-set local role service_role;
-select throws_ok($$select public.freeze_gate2_marketplace_quote(
-    '90600000-0000-4000-8000-000000000001', 1,
-    (select id from public.pricing_configs where version = 101), 101,
-    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":9,"unitPriceCents":200,"amountCents":9000}]',
-    9000, 500, '90200000-0000-4000-8000-000000000001')$$,
-    '23514', null, 'fewer than ten respondents cannot freeze a new marketplace quote');
-select throws_ok($$select public.freeze_gate2_quote(
-    '90600000-0000-4000-8000-000000000001', 1,
-    (select id from public.pricing_configs where version = 101), 101,
-    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":9,"unitPriceCents":200,"amountCents":9000}]',
-    9000, 500, '{"expectedCompletes":9,"hours":24}')$$,
-    '23514', null, 'legacy service RPC cannot bypass marketplace minimum');
 reset role;
 select throws_ok($$update public.pricing_configs
     set params_json = '{"unitPriceCents":300,"incentivePerQuestionCents":100}'
