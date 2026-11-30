@@ -1,13 +1,14 @@
 param(
   [switch]$Run,
   [switch]$NoEchoExclusion,
+  [switch]$ProvenEchoExclusion,
   [Parameter(Mandatory = $true)][string]$BuildReceipt,
   [Parameter(Mandatory = $true)][string]$SupabaseCli
 )
 
 $ErrorActionPreference = 'Stop'
-if (-not $Run -or -not $NoEchoExclusion) {
-  throw 'Explicit -Run -NoEchoExclusion is required for the disposable diagnostic.'
+if (-not $Run -or ([bool]$NoEchoExclusion -eq [bool]$ProvenEchoExclusion)) {
+  throw 'Explicit -Run with exactly one of -NoEchoExclusion or -ProvenEchoExclusion is required.'
 }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $root = [IO.Path]::GetFullPath((Join-Path $repo 'apps\web\.next\gate4-stack'))
@@ -46,6 +47,14 @@ try {
   if (-not (Test-Path -LiteralPath $next -PathType Leaf) -or
       -not (Test-Path -LiteralPath $reaperPath -PathType Leaf)) {
     throw 'Built Next dependencies or scoped reaper are missing'
+  }
+  if ($ProvenEchoExclusion) {
+    & $node (Join-Path $PSScriptRoot 'check-interview-bundle.mjs') `
+      --build-dir (Join-Path $repo 'apps\web\.next') `
+      --source-sha $sourceCommit --build-id $buildId *> $null
+    if ($LASTEXITCODE -ne 0) {
+      throw 'The exact build does not prove an exclusive, under-budget Echo renderer chunk'
+    }
   }
   foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324)) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
@@ -141,10 +150,12 @@ try {
       Start-Sleep -Seconds 1
     }
     if (-not $ready) { throw 'Built local app did not become ready' }
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File `
-      (Join-Path $PSScriptRoot 'run-mobile-lcp.ps1') -Run -NoEchoExclusion
+    $measurementArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+      (Join-Path $PSScriptRoot 'run-mobile-lcp.ps1'), '-Run')
+    if ($NoEchoExclusion) { $measurementArgs += '-NoEchoExclusion' }
+    & powershell.exe @measurementArgs
     $diagnosticExit = $LASTEXITCODE
-    Write-Output "Gate 4 diagnostic child exited $diagnosticExit; inspect its verdict and samples"
+    Write-Output "Gate 4 measurement child exited $diagnosticExit; inspect its verdict and samples"
   } finally {
     $issues = @()
     if ($web) {
