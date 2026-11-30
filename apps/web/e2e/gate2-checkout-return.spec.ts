@@ -45,9 +45,43 @@ test.describe("signed-in TEST Checkout return", () => {
           currency: "usd", paymentStatus: currentStatus,
           simulationProvenance: "fictional" }) });
     });
+    const feasibility = { studyId, eligibleProfileCount: 10,
+      history: { offered: 0, accepted: 0, completed: 0 },
+      projectedCompletes: null, fillHours: null, basis: "insufficient_history",
+      asOf: new Date().toISOString() };
+    const checkoutUrl = "https://checkout.stripe.com/c/pay/synthetic-fictional-browser";
+    await page.route("**/api/researcher/studies", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      await route.fulfill({ status: 201, contentType: "application/json",
+        body: JSON.stringify({ studyId, state: "draft" }) });
+    });
+    await page.route(`**/api/researcher/studies/${studyId}/scope`, async (route) => {
+      const body = route.request().method() === "GET"
+        ? { studyId, state: "draft", briefVersion: 1,
+          guideDigest: "a".repeat(64), criteriaDigest: "b".repeat(64),
+          targetCompletes: 10, coreQuestionCount: 4,
+          coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+          criteria: [{ kind: "must", text: "Currently a student",
+            attributeKey: "student", operator: "eq", value: true }],
+          lengthMinutes: 15, deadlineAt: null }
+        : { studyId, state: "brief_ready" };
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify(body) });
+    });
+    await page.route(`**/api/researcher/studies/${studyId}/feasibility`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify(feasibility) });
+    });
     await page.route(`**/api/researcher/studies/${studyId}/checkout`, async (route) => {
       checkoutPosts++;
-      await route.abort();
+      await route.fulfill({ status: 200, contentType: "application/json",
+        body: JSON.stringify({ quoteId, totalCents: 8000, currency: "usd",
+          feasibility, checkoutUrl }) });
+    });
+    await page.route("https://checkout.stripe.com/**", async (route) => {
+      await route.fulfill({ status: 302, headers: {
+        location: `${origin}/app/studies/${studyId}/checkout-return?checkout=returned`,
+      }, body: "" });
     });
 
     try {
@@ -63,19 +97,40 @@ test.describe("signed-in TEST Checkout return", () => {
       await page.getByRole("button", { name: "Verify and continue" }).click();
       await expect(page).toHaveURL(/\/app$/);
 
-      await page.goto(`/app/studies/${studyId}/checkout-return?checkout=returned`);
+      await page.getByLabel("Study title").fill("Fictional Checkout review");
+      await page.getByLabel("Target completes").fill("10");
+      await page.getByLabel("Criterion 1", { exact: true })
+        .selectOption("Ordered food after 10 pm in the last 30 days");
+      await page.getByLabel("Criterion 2", { exact: true })
+        .selectOption("Prefers ordering food in an app");
+      for (let index = 1; index <= 4; index++)
+        await page.getByLabel(`Question ${index}`, { exact: true }).fill(`Question ${index}?`);
+      await page.getByRole("button", { name: "Create draft" }).click();
+      await expect(page.getByRole("heading", { name: "Study draft created" })).toBeVisible();
+      await page.getByRole("button", { name: "Review study scope" }).click();
+      await expect(page.getByText("Confirm the current study scope")).toBeVisible();
+      await page.getByLabel("Fieldwork deadline")
+        .fill(new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 16));
+      await page.getByRole("button", { name: "Approve this scope" }).click();
+      await expect(page.getByText("Scope approved.", { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "Check available profiles" }).click();
+      await expect(page.getByText("Eligible verified profiles: 10.", { exact: false })).toBeVisible();
+      await page.getByRole("button", { name: "Prepare TEST checkout" }).click();
+      await expect(page.getByText("Frozen study quote: $80.00 USD.", { exact: false })).toBeVisible();
+      await page.getByRole("link", { name: "Continue to Stripe TEST checkout" }).click();
+      await expect(page).toHaveURL(`/app/studies/${studyId}/checkout-return?checkout=returned`);
       await expect(page.getByRole("heading", { name: "TEST checkout status" })).toBeVisible();
       await expect(page.getByText("The return link does not confirm payment.",
         { exact: false })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: "checkout created" })).toBeVisible();
       await expect(page.getByText("Fictional product test. No card was charged.")).toBeVisible();
-      expect(checkoutPosts).toBe(0);
+      expect(checkoutPosts).toBe(1);
 
       currentStatus = "paid";
       await page.reload();
       await expect(page.getByRole("status").filter({ hasText: "Recorded payment status: paid." })).toBeVisible();
       expect(receiptReads).toBeGreaterThanOrEqual(2);
-      expect(checkoutPosts).toBe(0);
+      expect(checkoutPosts).toBe(1);
 
       await page.goto(`/app/studies/${studyId}/checkout-return?checkout=cancelled`);
       await expect(page.getByText("You left TEST checkout.", { exact: false })).toBeVisible();
