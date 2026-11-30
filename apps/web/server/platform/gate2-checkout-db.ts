@@ -45,6 +45,7 @@ export function createGate2CheckoutDatabase(
     async readApprovedScope(studyId) {
       const study = await allowedStudy(studyId);
       if (!study || !["brief_ready", "awaiting_payment"].includes(study.state) ||
+        study.target_completes < 10 || study.length_minutes !== 10 ||
         !study.deadline_at || Date.parse(study.deadline_at) <= Date.now()) return null;
       const brief = readData(await client.from("brief_versions")
         .select("*").eq("study_id", studyId)

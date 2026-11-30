@@ -23,7 +23,7 @@ function fixture({ otherOrganization = false, existingCheckout = false,
     researchers: [{ id: researcher.id, organization_id: organizationId,
       auth_user_id: researcher.authUserId }],
     studies: [{ id: studyId, organization_id: otherOrganization ? "other" : organizationId,
-      state: "brief_ready", target_completes: 10,
+      state: "brief_ready", target_completes: 10, length_minutes: 10,
       deadline_at: "2999-11-24T20:00:00.000Z" }],
     brief_versions: [{ study_id: studyId, version: 1 }],
     guide_questions: Array.from({ length: 5 }, (_, index) => ({ study_id: studyId, position: index + 1 })),
@@ -99,6 +99,18 @@ describe("Gate 2 checkout database scope", () => {
     expect(rpc).toHaveBeenCalledWith("freeze_gate2_marketplace_quote", expect.objectContaining({
       supplied_study_id: studyId, supplied_total_cents: 10_000,
       supplied_config_version: 101 }));
+  });
+
+  it("withholds checkout scope for a draft, short cohort or 15-minute legacy interview", async () => {
+    const { db, rows } = fixture();
+    const study = rows.studies![0]!;
+    for (const [field, value] of [["state", "draft"],
+      ["target_completes", 9], ["length_minutes", 15]] as const) {
+      const previous = study[field];
+      study[field] = value;
+      expect(await db.readApprovedScope(studyId)).toBeNull();
+      study[field] = previous;
+    }
   });
 
   it("rejects another organization's study before quote or checkout writes", async () => {
