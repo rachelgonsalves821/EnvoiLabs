@@ -237,6 +237,67 @@ test.describe("Gate 3 fictional signed-in journey", () => {
     });
 });
 
+test("a saved core answer advances after a disabled probe clock response",
+  async ({ browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium" || process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
+      || process.env.ENVOI_GATE3_MIXED_CLOCK_FIXTURE !== "1",
+    "Requires disposable Auth and a pinned clock-enabled fictional browser build.");
+    test.setTimeout(45_000);
+    const respondent = await respondentPage(browser, loopbackOrigin(baseURL));
+    try {
+      const following = { id: "a97a0000-0000-4000-8000-000000000006",
+        text: "What else did you consider?" };
+      let reads = 0;
+      let savedAnswerId = "";
+      await respondent.page.route("**/api/respondent/sessions/start", async (route) => {
+        reads++;
+        const current = session(false, null);
+        await route.fulfill({ status: 200, json: reads === 1 ? current : {
+          ...current, nextQuestion: following,
+          progress: { ...current.progress, currentQuestion: 3 },
+        } });
+      });
+      await respondent.page.route("**/api/respondent/answers/record", async (route) => {
+        const input = route.request().postDataJSON() as { answerId: string };
+        savedAnswerId = input.answerId;
+        const now = new Date().toISOString();
+        await route.fulfill({ status: 200, json: { answer: {
+          id: input.answerId, sessionId, guideQuestionId: questionId,
+          kind: "text", probeId: null, durationMs: null, sequence: 2,
+          createdAt: now, updatedAt: now,
+        } } });
+      });
+      let clockCalls = 0;
+      await respondent.page.route("**/api/respondent/probes/upload-clock", async (route) => {
+        clockCalls++;
+        await route.fulfill({ status: 404, json: { ok: false } });
+      });
+      await respondent.page.goto(`/r/interviews/${inviteId}`);
+      await expect(respondent.page.getByRole("heading", { name: nextQuestion.text })).toBeVisible();
+      await respondent.page.getByLabel("Type your answer").fill("A fictional saved answer.");
+      const recorded = respondent.page.waitForResponse((response) =>
+        response.url().endsWith("/api/respondent/answers/record"));
+      const clock = respondent.page.waitForResponse((response) =>
+        response.url().endsWith("/api/respondent/probes/upload-clock"));
+      const selected = respondent.page.waitForResponse((response) =>
+        response.url().endsWith("/api/respondent/sessions/start") && reads > 1);
+      await respondent.page.getByRole("button", { name: "Save answer" }).click();
+      const saved = await recorded;
+      expect(saved.status()).toBe(200);
+      expect((await saved.json()).answer).toMatchObject({ id: savedAnswerId,
+        sessionId, guideQuestionId: questionId, probeId: null });
+      expect((await clock).status()).toBe(404);
+      const next = await selected;
+      expect(next.status()).toBe(200);
+      expect(await next.json()).toMatchObject({ nextQuestion: following,
+        currentProbe: null, probePending: false });
+      await expect(respondent.page.getByRole("heading", { name: following.text })).toBeVisible();
+      expect(savedAnswerId).toMatch(/^[0-9a-f-]{36}$/i);
+      expect(clockCalls).toBe(1);
+      expect(reads).toBeGreaterThanOrEqual(2);
+    } finally { await respondent.context.close(); }
+  });
+
 test("a fictional probe committed after five seconds is still shown by pending polling",
   async ({ browser, baseURL, browserName }) => {
     test.skip(browserName !== "chromium" || process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1"
