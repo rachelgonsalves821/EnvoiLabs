@@ -70,7 +70,25 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         const context = await browser.newContext({ baseURL: origin });
         try {
           const profilePage = await context.newPage();
-          await profilePage.goto("/r/signup");
+          try {
+            await profilePage.goto("/r/signup");
+          } catch (error) {
+            // Keep only the navigation class and local readiness. Never print
+            // fictional email, callback URL, cookies or page contents.
+            const navigationClass = String(error).match(/net::ERR_[A-Z_]+/)?.[0]
+              ?? "navigation_other";
+            const appStatus = await fetch(`${origin}/r/signup`, {
+              method: "HEAD", signal: AbortSignal.timeout(2_000),
+            }).then((response) => response.status).catch(() => 0);
+            let dbReady = false;
+            try {
+              const health = await db.from("studies").select("id", { head: true }).limit(1);
+              dbReady = !health.error;
+            } catch { /* The byte-free receipt records an unavailable database. */ }
+            throw new Error(`Fictional signup navigation failed at profile ${respondentIds.length + 1}: ` +
+              `${navigationClass}; browser=${browser.isConnected()}; pageClosed=${profilePage.isClosed()}; ` +
+              `contextPages=${context.pages().length}; appStatus=${appStatus}; dbReady=${dbReady}`);
+          }
           await profilePage.getByLabel("Email address").fill(email);
           await profilePage.getByRole("checkbox", { name: /18 or older/ }).check();
           await profilePage.getByRole("button", { name: "Email me a sign-in link" }).click();
