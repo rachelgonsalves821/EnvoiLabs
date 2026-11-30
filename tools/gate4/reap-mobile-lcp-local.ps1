@@ -54,16 +54,25 @@ foreach ($role in @('web', 'watcher')) {
   }
   $ownedProcesses += [pscustomobject]@{ role = $role; id = $processId }
 }
+$cli = [IO.Path]::GetFullPath([string]$marker.supabaseCli)
+$cliCache = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'))
+if (-not $cli.StartsWith($cliCache + [IO.Path]::DirectorySeparatorChar) -or
+    $cli -notmatch 'node_modules\\\.bin\\supabase\.CMD$' -or
+    -not (Test-Path -LiteralPath $cli -PathType Leaf) -or
+    (& $cli --version) -ne '2.84.2') {
+  throw 'Pinned local Supabase CLI is unavailable for scoped recovery'
+}
+$preStopNames = @(& docker ps -a --filter "name=$($marker.projectId)" --format '{{.Names}}')
+if ($LASTEXITCODE -ne 0) { throw 'Could not inventory owned containers before cleanup' }
+foreach ($name in $preStopNames) {
+  if ($name -notmatch "^supabase_[a-z0-9_]+_$([regex]::Escape($marker.projectId))$") {
+    throw "Unexpected container in project filter: $name"
+  }
+}
 foreach ($ownedProcess in $ownedProcesses) {
   if ($ownedProcess.id -eq $PID) { continue }
   & taskkill.exe /PID $ownedProcess.id /T /F *> $null
   if ($LASTEXITCODE -ne 0) { throw "Could not stop owned $($ownedProcess.role) process" }
-}
-$cli = [IO.Path]::GetFullPath([string]$marker.supabaseCli)
-if (-not (Test-Path -LiteralPath $cli -PathType Leaf) -or
-    (Split-Path $cli -Leaf) -ne 'supabase.CMD' -or
-    (& $cli --version) -ne '2.84.2') {
-  throw 'Pinned local Supabase CLI is unavailable for scoped recovery'
 }
 & $cli stop --workdir $target --no-backup *> (Join-Path $target 'stop.log')
 if ($LASTEXITCODE -ne 0) { throw 'Scoped Supabase stop failed; marker retained' }

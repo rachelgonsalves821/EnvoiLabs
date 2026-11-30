@@ -27,7 +27,7 @@ $base = [ordered]@{
   watcherPid = 0
   watcherStartTicks = 0
 }
-function Invoke-ExpectedRefusal([string]$message) {
+function Invoke-ExpectedRefusal([string]$message, [int]$survivorPid = $PID) {
   $prior = $ErrorActionPreference
   $ErrorActionPreference = 'Continue'
   try {
@@ -37,11 +37,13 @@ function Invoke-ExpectedRefusal([string]$message) {
   } finally { $ErrorActionPreference = $prior }
   if ($code -eq 0 -or $output -notmatch [regex]::Escape($message) -or
       -not (Test-Path -LiteralPath $markerPath -PathType Leaf) -or
-      -not (Get-Process -Id $PID -ErrorAction SilentlyContinue)) {
+      -not (Get-Process -Id $survivorPid -ErrorAction SilentlyContinue) -or
+      (Test-Path -LiteralPath (Join-Path $target 'stop.log'))) {
     throw "Recovery did not fail closed before side effects: $output"
   }
 }
 New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
+$helper = $null
 try {
   Set-Content -LiteralPath (Join-Path $target 'supabase\config.toml') `
     -Value "project_id = `"$projectId`""
@@ -55,8 +57,22 @@ try {
   $base.webStartTicks = $testOwner.StartTime.ToUniversalTime().Ticks + 1
   $base | ConvertTo-Json | Set-Content -LiteralPath $markerPath
   Invoke-ExpectedRefusal 'was reused; refusing to stop it'
-  Write-Output '2/2 file-only recovery refusals passed; no service or container command reached.'
+
+  $helper = Start-Process -FilePath 'powershell.exe' -PassThru -WindowStyle Hidden `
+    -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 60'
+  $base.webPid = $helper.Id
+  $base.webStartTicks = $helper.StartTime.ToUniversalTime().Ticks
+  $base.supabaseCli = 'forged-supabase.CMD'
+  $base | ConvertTo-Json | Set-Content -LiteralPath $markerPath
+  Invoke-ExpectedRefusal 'Pinned local Supabase CLI is unavailable for scoped recovery' $helper.Id
+  Write-Output '3/3 file-only recovery refusals passed; no stop or delete reached.'
 } finally {
+  if ($helper) {
+    $running = Get-Process -Id $helper.Id -ErrorAction SilentlyContinue
+    if ($running -and $running.StartTime -eq $helper.StartTime) {
+      Stop-Process -Id $helper.Id -Force
+    }
+  }
   if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
     $current = Get-Content -LiteralPath $markerPath -Raw | ConvertFrom-Json
     if ($current.projectId -ne $projectId) { throw 'Recovery marker changed owner; refusing cleanup.' }

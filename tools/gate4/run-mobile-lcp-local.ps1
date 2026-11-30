@@ -35,7 +35,10 @@ try {
     throw 'Build receipt, clean source, lockfile and BUILD_ID must match exactly'
   }
   $cli = (Resolve-Path -LiteralPath $SupabaseCli).Path
-  if ((Split-Path $cli -Leaf) -ne 'supabase.CMD' -or (& $cli --version) -ne '2.84.2') {
+  $cliCache = [IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'))
+  if (-not $cli.StartsWith($cliCache + [IO.Path]::DirectorySeparatorChar) -or
+      $cli -notmatch 'node_modules\\\.bin\\supabase\.CMD$' -or
+      (& $cli --version) -ne '2.84.2') {
     throw 'A local cached Supabase CLI 2.84.2 is required'
   }
   $node = (Get-Command node -ErrorAction Stop).Source
