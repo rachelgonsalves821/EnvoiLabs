@@ -85,6 +85,14 @@ it("withholds changed source membership or human review during quote wait", asyn
   expect(await prepareRestrictedNextStudy(fixtureReview.port, studyId)).toBeNull();
 });
 
+it("withholds a proposal with two versions of one transcript", async () => {
+  const duplicateVersion = fixture();
+  duplicateVersion.setCurrent({ ...frozen,
+    members: [...frozen.members, { ...frozen.members[0]!, sourceVersion: id(99) }] });
+  expect(await prepareRestrictedNextStudy(duplicateVersion.port, studyId)).toBeNull();
+  expect(duplicateVersion.port.quoteReviewedBrief).not.toHaveBeenCalled();
+});
+
 it("withholds unsupported score, changed price and absent human approval", async () => {
   const badScore = fixture();
   badScore.setCurrent({ ...frozen, reviewed: { ...reviewed,

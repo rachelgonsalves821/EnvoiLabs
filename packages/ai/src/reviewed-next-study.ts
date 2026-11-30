@@ -72,12 +72,15 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
     || new Set(approvedRespondentIds).size !== approvedRespondentIds.length
     || members.length === 0) return null;
   const owners = new Map<string, string>();
+  const transcriptIds = new Set<string>();
   for (const member of members) {
     const source = `${member.transcriptId}:${member.sourceVersion}`;
     if (!uuid.test(member.transcriptId) || !uuid.test(member.sourceVersion)
       || !uuid.test(member.respondentId) || owners.has(source)
+      || transcriptIds.has(member.transcriptId.toLowerCase())
       || !approvedRespondentIds.includes(member.respondentId)) return null;
     owners.set(source, member.respondentId);
+    transcriptIds.add(member.transcriptId.toLowerCase());
   }
   for (const theme of reviewed.themes) {
     const support = new Set<string>();
