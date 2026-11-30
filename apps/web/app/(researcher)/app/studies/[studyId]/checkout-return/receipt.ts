@@ -8,6 +8,19 @@ export type CheckoutReceipt = {
   simulationProvenance: "fictional" | "unverified";
 };
 
+export type CheckoutReceiptView = {
+  studyId: string;
+  quoteId: string;
+  state: "loading" | "ready" | "unavailable";
+  receipt: CheckoutReceipt | null;
+};
+
+export function currentReceiptView(view: CheckoutReceiptView, studyId: string,
+  quoteId: string): Pick<CheckoutReceiptView, "state" | "receipt"> {
+  return view.studyId === studyId && view.quoteId === quoteId
+    ? view : { state: "loading", receipt: null };
+}
+
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 export function parseCurrentCheckoutReceipt(value: unknown, studyId: string,

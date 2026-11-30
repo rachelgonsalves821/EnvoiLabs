@@ -32,8 +32,20 @@ test.describe("signed-in TEST Checkout return", () => {
     let currentStatus: "checkout_created" | "paid" | "withheld" = "checkout_created";
     let receiptReads = 0;
     let checkoutPosts = 0;
+    let holdNextPaid = false;
+    let releaseHeldPaid: (() => void) | undefined;
     await page.route(`**/api/researcher/studies/${studyId}/receipt`, async (route) => {
       receiptReads++;
+      if (holdNextPaid) {
+        holdNextPaid = false;
+        await new Promise<void>((resolve) => { releaseHeldPaid = resolve; });
+        await route.fulfill({ status: 200, contentType: "application/json",
+          headers: { "cache-control": "private, no-store" },
+          body: JSON.stringify({ studyId, quoteId, totalCents: 10000,
+            currency: "usd", paymentStatus: "paid",
+            simulationProvenance: "fictional" }) });
+        return;
+      }
       if (currentStatus === "withheld") {
         await route.fulfill({ status: 404, contentType: "application/json",
           headers: { "cache-control": "private, no-store" }, body: '{"ok":false}' });
@@ -142,6 +154,19 @@ test.describe("signed-in TEST Checkout return", () => {
       currentStatus = "withheld";
       await page.getByRole("button", { name: "Refresh current receipt" }).click();
       await expect(page.getByRole("status").filter({ hasText: "current receipt is unavailable" })).toBeVisible();
+      await expect(page.getByText("Recorded payment status: paid.")).toHaveCount(0);
+
+      // A successful response started first must not undo a later access denial.
+      holdNextPaid = true;
+      await page.getByRole("button", { name: "Refresh current receipt" }).click();
+      await expect.poll(() => releaseHeldPaid !== undefined).toBe(true);
+      await page.getByRole("button", { name: "Refresh current receipt" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "current receipt is unavailable" })).toBeVisible();
+      const lateSuccess = page.waitForResponse((response) => response.url().endsWith(
+        `/api/researcher/studies/${studyId}/receipt`) && response.status() === 200);
+      releaseHeldPaid?.();
+      await lateSuccess;
+      await page.waitForTimeout(100);
       await expect(page.getByText("Recorded payment status: paid.")).toHaveCount(0);
     } finally {
       await service.from("researchers").delete().eq("auth_user_id", account.data.user.id);

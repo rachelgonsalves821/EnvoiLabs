@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import CheckoutReturnPage from
   "../app/(researcher)/app/studies/[studyId]/checkout-return/page";
-import { readCurrentCheckoutReceipt } from
+import { currentReceiptView, readCurrentCheckoutReceipt } from
   "../app/(researcher)/app/studies/[studyId]/checkout-return/receipt";
 
 vi.mock("./auth/identity", () => ({ requireResearcher: vi.fn(async () => ({})) }));
@@ -20,6 +20,16 @@ function response(body: unknown, status = 200, cacheControl = "private, no-store
 }
 
 describe("Checkout return and reload", () => {
+  it("shows no prior amount or status while a new quote identity is loading", () => {
+    const prior = { studyId, quoteId, state: "ready" as const,
+      receipt: receipt as NonNullable<ReturnType<typeof currentReceiptView>["receipt"]> };
+    expect(currentReceiptView(prior, studyId, quoteId)).toMatchObject({
+      state: "ready", receipt });
+    expect(currentReceiptView(prior, studyId, "33333333-3333-4333-8333-333333333333"))
+      .toEqual({ state: "loading", receipt: null });
+    expect(currentReceiptView(prior, "44444444-4444-4444-8444-444444444444", quoteId))
+      .toEqual({ state: "loading", receipt: null });
+  });
   it("does not expose the return page while TEST checkout is disabled", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "false");
     await expect(CheckoutReturnPage({ params: Promise.resolve({ studyId }),
