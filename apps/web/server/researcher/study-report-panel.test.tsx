@@ -9,6 +9,7 @@ function render(state: PanelState) {
     getState: () => state,
     subscribe: () => () => {},
     refresh: async () => state,
+    revalidate: async () => state,
     requestExport: async () => null,
   };
   return renderToStaticMarkup(<StudyReportPanel controller={controller} />);

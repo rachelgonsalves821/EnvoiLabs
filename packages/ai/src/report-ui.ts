@@ -11,6 +11,7 @@ export type ReportUiState =
 export class ReportUiController {
   private state: ReportUiState = { kind: "loading", canExport: false };
   private generation = 0;
+  private revalidating = false;
   private readonly listeners = new Set<(state: ReportUiState) => void>();
 
   constructor(private readonly port: QualifiedReportReadPort,
@@ -39,6 +40,21 @@ export class ReportUiController {
       ? { kind: "ready", canExport: true, report: result.report }
       : { kind: "withheld", canExport: false });
     return this.state;
+  }
+
+  /** Visible-tab check; exports still perform their own fresh read. */
+  async revalidate(): Promise<ReportUiState> {
+    if (this.state.kind !== "ready" || this.revalidating) return this.state;
+    this.revalidating = true;
+    const request = ++this.generation;
+    try {
+      const result = await readReportDisplay(this.port, this.studyId);
+      if (request !== this.generation) return this.state;
+      this.setState(result.kind === "ready"
+        ? { kind: "ready", canExport: true, report: result.report }
+        : { kind: "withheld", canExport: false });
+      return this.state;
+    } finally { this.revalidating = false; }
   }
 
   /** Shared gate for any export format; never hand a stale or unseen report to a renderer. */

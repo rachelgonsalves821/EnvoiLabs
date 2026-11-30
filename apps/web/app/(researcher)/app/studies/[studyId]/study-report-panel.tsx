@@ -15,6 +15,7 @@ export interface ReportPanelController {
   getState(): State;
   subscribe(listener: (state: State) => void): () => void;
   refresh(): Promise<State>;
+  revalidate(): Promise<State>;
   requestExport(): Promise<string | null>;
 }
 
@@ -50,7 +51,7 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
     void controller.refresh();
     const refresh = () => { if (!document.hidden) { setExportNotice("none"); void controller.refresh(); } };
     const interval = window.setInterval(() => {
-      if (!document.hidden && controller.getState().kind === "ready") void controller.refresh();
+      if (!document.hidden && controller.getState().kind === "ready") void controller.revalidate();
     }, 5_000);
     document.addEventListener("visibilitychange", refresh);
     return () => { unsubscribe(); window.clearInterval(interval);

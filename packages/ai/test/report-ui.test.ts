@@ -23,6 +23,21 @@ describe("researcher report display and export flow", () => {
     unsubscribe();
   });
 
+  it("withholds a visible report after a passive consent recheck without exporting old quotes", async () => {
+    let resolveRead: (value: unknown) => void = () => undefined;
+    const port = { readCurrent: vi.fn().mockResolvedValueOnce(current)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveRead = resolve; })) };
+    const controller = new ReportUiController(port, studyId);
+    await controller.refresh();
+    const pending = controller.revalidate();
+    expect(controller.getState()).toMatchObject({ kind: "ready", report: current });
+    resolveRead(null); // Fictional researcher-access withdrawal on the fresh read.
+    expect(await pending).toEqual({ kind: "withheld", canExport: false });
+    expect(JSON.stringify(controller.getState())).not.toContain("ordered");
+    expect(await controller.requestExport()).toBeNull();
+    expect(port.readCurrent).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the directional label, counts, price and Unicode quote in a safe small-study CSV", async () => {
     const safe = { ...current, summary: { ...current.summary,
       executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",
