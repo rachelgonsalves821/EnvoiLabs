@@ -1,5 +1,13 @@
 # December 5 fictional marketplace walkthrough
 
+**133 selector source check, 2026-11-29:** Gate 5's default-off runner now
+requires exactly 133 migration files and the pinned Gate 2 migration 217
+hash before startup, then an applied 133/217 receipt in any future local run.
+The new selector refused an exact 132-file source and an exact 133-file source
+paired with the older 132 build receipt; both refusals occurred before Auth,
+Docker, or a browser. This is preflight evidence only. Gate 2/3's corrected
+causal source and an actual 133 browser run are still pending.
+
 **133-migration causal rerun plan (pending owner fixes):** Coordinator source
 `7686a3d` has 133 migration files through migration 217 and Gate 3's
 text-free snapshot diagnostic, but it has no browser proof resolving the two
