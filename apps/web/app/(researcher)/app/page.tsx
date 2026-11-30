@@ -17,7 +17,9 @@ export default async function ResearcherPage() {
       </nav>
       <main className={styles.main} id="new-study" tabIndex={-1}>
         <h1>{copy.title}</h1>
-        <StudyDraftForm launchEnabled={allowsTestLaunch()} />
+        <StudyDraftForm launchEnabled={allowsTestLaunch()}
+          checkoutEnabled={process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED === "true"
+            && process.env.VERCEL_ENV !== "production"} />
       </main>
     </div>
   );

@@ -75,6 +75,10 @@
   gap: var(--space-3);
 }
 
+.checkoutReview {
+  margin-block: var(--space-4);
+}
+
 .trackingLink { text-decoration: none; }
 
 .draftFields,

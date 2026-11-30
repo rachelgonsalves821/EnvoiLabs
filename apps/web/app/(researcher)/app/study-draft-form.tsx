@@ -1,6 +1,7 @@
 "use client";
 
-import { CreateGate1StudyRequestSchema, StudyMutationResponseSchema, type StudyMutationResponse } from "@envoi-labs/contracts";
+import { CreateGate1StudyRequestSchema, MarketplaceFeasibilitySchema,
+  StudyMutationResponseSchema, type StudyMutationResponse } from "@envoi-labs/contracts";
 import { gate1CriterionChoices } from "@envoi-labs/services/study-draft-criteria";
 import { Button, Field } from "@envoi-labs/ui";
 import Link from "next/link";
@@ -11,8 +12,15 @@ import styles from "./researcher.module.css";
 const criterionNumbers = [1, 2];
 const questionNumbers = [1, 2, 3, 4];
 
-export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
-  const [saved, setSaved] = useState<{ title: string; study: StudyMutationResponse }>();
+type Checkout = { quoteId: string; totalCents: number; checkoutUrl: string };
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
+  { launchEnabled: boolean; checkoutEnabled: boolean }) {
+  const [saved, setSaved] = useState<{ title: string; target: number;
+    study: StudyMutationResponse }>();
+  const [feasibility, setFeasibility] = useState<ReturnType<typeof MarketplaceFeasibilitySchema.parse>>();
+  const [checkout, setCheckout] = useState<Checkout>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const attempt = useRef<{ body: string; id: string } | null>(null);
@@ -31,7 +39,8 @@ export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
       })),
       coreQuestions: questionNumbers.map((number) => form.get(`question-${number}`)?.toString().trim()),
     });
-    if (!draft.success || new Set(draft.data.criteria.map(({ text }) => text)).size !== criterionNumbers.length) {
+    if (!draft.success || (checkoutEnabled && draft.data.targetCompletes < 10)
+      || new Set(draft.data.criteria.map(({ text }) => text)).size !== criterionNumbers.length) {
       setError(copy.invalid);
       return;
     }
@@ -56,7 +65,9 @@ export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
         setError(copy.saveFailed);
         return;
       }
-      setSaved({ title: draft.data.title, study: result.data });
+      setSaved({ title: draft.data.title, target: draft.data.targetCompletes, study: result.data });
+      setFeasibility(undefined);
+      setCheckout(undefined);
       attempt.current = null;
     } catch {
       setError(copy.saveFailed);
@@ -100,6 +111,60 @@ export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
     }
   }
 
+  async function checkFeasibility() {
+    if (!checkoutEnabled || !saved || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError(undefined);
+    setFeasibility(undefined);
+    setCheckout(undefined);
+    try {
+      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/feasibility`,
+        { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+      if (!response.ok) { setError(copy.feasibilityFailed); return; }
+      const result = MarketplaceFeasibilitySchema.safeParse(await response.json());
+      if (!result.success || result.data.studyId !== saved.study.studyId) {
+        setError(copy.feasibilityFailed); return;
+      }
+      setFeasibility(result.data);
+    } catch { setError(copy.feasibilityFailed); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
+
+  async function prepareCheckout() {
+    if (!checkoutEnabled || !saved || !feasibility || inFlight.current
+      || feasibility.eligibleProfileCount < saved.target
+      || (feasibility.projectedCompletes !== null
+        && feasibility.projectedCompletes < saved.target)) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/checkout`, {
+        method: "POST", body: "{}", headers: { "content-type": "application/json" },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (response.status === 409) { setError(copy.checkoutConflict); return; }
+      if (!response.ok) { setError(copy.checkoutFailed); return; }
+      const result: unknown = await response.json();
+      if (!result || typeof result !== "object") { setError(copy.checkoutFailed); return; }
+      const value = result as Record<string, unknown>;
+      const url = typeof value.checkoutUrl === "string" ? new URL(value.checkoutUrl) : null;
+      const frozenFeasibility = MarketplaceFeasibilitySchema.safeParse(value.feasibility);
+      if (typeof value.quoteId !== "string" || !uuid.test(value.quoteId)
+        || typeof value.totalCents !== "number" || !Number.isSafeInteger(value.totalCents)
+        || value.totalCents <= 0
+        || value.totalCents !== questionNumbers.length * saved.target * 200
+        || value.currency !== "usd" || url?.origin !== "https://checkout.stripe.com"
+        || !frozenFeasibility.success || frozenFeasibility.data.studyId !== saved.study.studyId) {
+        setError(copy.checkoutFailed); return;
+      }
+      setCheckout({ quoteId: value.quoteId, totalCents: Number(value.totalCents),
+        checkoutUrl: url.href });
+    } catch { setError(copy.checkoutFailed); }
+    finally { inFlight.current = false; setSaving(false); }
+  }
+
   if (saved !== undefined) {
     const fielding = saved.study.state === "fielding";
     return (
@@ -108,16 +173,43 @@ export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
           {fielding ? copy.launched : copy.saved}
         </h2>
         <p>{saved.title}</p>
+        {checkoutEnabled && !fielding && (
+          <div className={styles.checkoutReview}>
+            <p>{copy.checkoutTestOnly}</p>
+            {feasibility && <p>{copy.eligibleProfiles}: {feasibility.eligibleProfileCount}.
+              {feasibility.projectedCompletes === null
+                ? ` ${copy.noFillEstimate}`
+                : ` ${copy.projectedCompletes}: ${feasibility.projectedCompletes}.`}</p>}
+            {checkout && <p>{copy.frozenQuote}: ${(checkout.totalCents / 100).toFixed(2)} USD.
+              {` ${copy.noChargeYet}`}</p>}
+            {checkout && <p>{questionNumbers.length} {copy.coreQuestionsAtPrice}
+              {` × ${saved.target} ${copy.respondentsAtPrice}`}</p>}
+            {checkout && <a href={checkout.checkoutUrl} className={`ev-button ${styles.trackingLink}`}>
+              {copy.continueTestCheckout}
+            </a>}
+          </div>
+        )}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div className={styles.savedActions}>
-          {launchEnabled && saved.study.state === "draft" &&
+          {checkoutEnabled && saved.study.state === "draft" && !checkout && <>
+            <Button onClick={checkFeasibility} disabled={saving}>
+              {saving ? copy.checking : copy.checkFeasibility}</Button>
+            {feasibility && <Button onClick={prepareCheckout} disabled={saving
+              || feasibility.eligibleProfileCount < saved.target
+              || (feasibility.projectedCompletes !== null
+                && feasibility.projectedCompletes < saved.target)}>
+              {saving ? copy.preparingCheckout : copy.prepareCheckout}</Button>}
+          </>}
+          {!checkoutEnabled && launchEnabled && saved.study.state === "draft" &&
             <Button onClick={launch} disabled={saving}>{saving ? copy.launching : copy.launch}</Button>}
           {fielding && (
             <Link href={`/app/studies/${saved.study.studyId}`} className={`ev-button ${styles.trackingLink}`}>
               {copy.viewTracking}
             </Link>
           )}
-          <Button variant="secondary" disabled={saving} onClick={() => { setError(undefined); setSaved(undefined); }}>
+          <Button variant="secondary" disabled={saving} onClick={() => {
+            setError(undefined); setSaved(undefined); setFeasibility(undefined); setCheckout(undefined);
+          }}>
             {copy.another}
           </Button>
         </div>
@@ -130,7 +222,7 @@ export function StudyDraftForm({ launchEnabled }: { launchEnabled: boolean }) {
       <fieldset className={styles.draftFields} disabled={saving}>
         <div className={styles.details}>
           <Field id="title" name="title" label={copy.studyTitle} required />
-          <Field id="target" name="target" type="number" min={1} max={2147483647} required
+          <Field id="target" name="target" type="number" min={checkoutEnabled ? 10 : 1} max={2147483647} required
             label={copy.target} hint={copy.targetHint} />
         </div>
         <fieldset className={styles.group} aria-describedby="criteria-hint">
