@@ -159,6 +159,24 @@ describe("saved-answer probe dispatch with a fake provider", () => {
     expect(port.recordTimeout).toHaveBeenCalledExactlyOnceWith("answer-1");
   });
 
+  it.each(["not_due", "unavailable"] as const)(
+    "never publishes late model text when the locked timeout returns %s", async (terminal) => {
+      const { port } = fixture();
+      let clock = 300;
+      vi.mocked(port.readReadyTurn).mockImplementation(async () =>
+        clock < ready.turn.decisionDeadlineAtMs ? ready : null);
+      vi.mocked(port.recordTimeout).mockResolvedValue({ status: terminal });
+      const generate = vi.fn(async () => {
+        clock = ready.turn.decisionDeadlineAtMs + 1;
+        return response({ action: "probe", text: "Late model text?" });
+      });
+      expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+        500, () => clock)).toEqual({ status: terminal === "unavailable" ? "unavailable" : "stale" });
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(port.recordTimeout).toHaveBeenCalledExactlyOnceWith("answer-1");
+      expect(port.commitDecision).not.toHaveBeenCalled();
+    });
+
   it("does not accept a terminal receipt for rotated authority, another answer or turn", async () => {
     const { port } = fixture();
     vi.mocked(port.readReadyTurn).mockResolvedValue(null);

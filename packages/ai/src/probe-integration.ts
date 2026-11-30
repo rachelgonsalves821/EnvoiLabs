@@ -150,6 +150,7 @@ export async function dispatchSavedProbeAnswer(port: SavedAnswerProbePort, provi
     if (!turnId) return { status: "stale" };
     const settleTimeout = async (ready?: ReadyProbeTurn): Promise<ProbeIntegrationResult> => {
       const terminal = await port.recordTimeout(answerId);
+      if (terminal.status === "unavailable") return { status: "unavailable" };
       if (terminal.status !== "committed") return { status: "stale" };
       const saved = committedSnapshot(terminal.value, sessionId, turnId);
       return saved && saved.answerId === answerId
