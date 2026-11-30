@@ -14,6 +14,9 @@ export const researcherCopy = {
   criterionKinds: { must: "Required", nice: "Preferred", exclude: "Exclude" },
   guide: "Interview guide",
   guideHint: "Add four open questions in the order respondents will hear them.",
+  marketplaceGuideHint: "Add 4 to 10 open questions in the order respondents will hear them. Five are shown to start.",
+  addQuestion: "Add question",
+  removeQuestion: "Remove last question",
   question: "Question",
   save: "Create draft",
   saving: "Creating draft…",
@@ -55,6 +58,7 @@ export const researcherCopy = {
   continueTestCheckout: "Continue to Stripe TEST checkout",
   another: "Create another study",
   invalid: "Enter a title, a target, two different criteria and four questions.",
+  marketplaceInvalid: "Enter a title, at least ten respondents, two different criteria and 4 to 10 questions.",
   signInAgain: "Sign in again to create a study.",
   saveFailed: "The draft could not be confirmed. Try again.",
 } as const;

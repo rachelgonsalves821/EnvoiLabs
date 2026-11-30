@@ -1,6 +1,7 @@
 "use client";
 
 import { ApproveMarketplaceScopeRequestSchema, CreateGate1StudyRequestSchema,
+  CreateMarketplaceStudyRequestSchema,
   MarketplaceFeasibilitySchema, MarketplaceScopeDraftSchema,
   StudyMutationResponseSchema, type StudyMutationResponse } from "@envoi-labs/contracts";
 import { gate1CriterionChoices } from "@envoi-labs/services/study-draft-criteria";
@@ -11,7 +12,6 @@ import { researcherCopy as copy } from "./copy";
 import styles from "./researcher.module.css";
 
 const criterionNumbers = [1, 2];
-const questionNumbers = [1, 2, 3, 4];
 
 type Checkout = { quoteId: string; totalCents: number; checkoutUrl: string };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -19,7 +19,9 @@ const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-
 export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
   { launchEnabled: boolean; checkoutEnabled: boolean }) {
   const [saved, setSaved] = useState<{ title: string; target: number;
-    study: StudyMutationResponse }>();
+    questionCount: number; study: StudyMutationResponse }>();
+  const [questionCount, setQuestionCount] = useState(checkoutEnabled ? 5 : 4);
+  const questionNumbers = Array.from({ length: questionCount }, (_, index) => index + 1);
   const [feasibility, setFeasibility] = useState<ReturnType<typeof MarketplaceFeasibilitySchema.parse>>();
   const [scopeDraft, setScopeDraft] = useState<ReturnType<typeof MarketplaceScopeDraftSchema.parse>>();
   const [deadlineInput, setDeadlineInput] = useState("");
@@ -33,7 +35,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
     event.preventDefault();
     if (inFlight.current) return;
     const form = new FormData(event.currentTarget);
-    const draft = CreateGate1StudyRequestSchema.safeParse({
+    const draft = (checkoutEnabled ? CreateMarketplaceStudyRequestSchema :
+      CreateGate1StudyRequestSchema).safeParse({
       title: form.get("title")?.toString().trim(),
       targetCompletes: Number(form.get("target")),
       criteria: criterionNumbers.map((number) => ({
@@ -44,7 +47,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
     });
     if (!draft.success || (checkoutEnabled && draft.data.targetCompletes < 10)
       || new Set(draft.data.criteria.map(({ text }) => text)).size !== criterionNumbers.length) {
-      setError(copy.invalid);
+      setError(checkoutEnabled ? copy.marketplaceInvalid : copy.invalid);
       return;
     }
 
@@ -68,7 +71,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         setError(copy.saveFailed);
         return;
       }
-      setSaved({ title: draft.data.title, target: draft.data.targetCompletes, study: result.data });
+      setSaved({ title: draft.data.title, target: draft.data.targetCompletes,
+        questionCount: draft.data.coreQuestions.length, study: result.data });
       setScopeDraft(undefined);
       setDeadlineInput("");
       setFeasibility(undefined);
@@ -150,8 +154,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
       if (!parsed.success || parsed.data.studyId !== saved.study.studyId
         || parsed.data.state !== "draft"
         || parsed.data.targetCompletes !== saved.target
-        || parsed.data.coreQuestionCount !== questionNumbers.length
-        || parsed.data.coreQuestions.length !== questionNumbers.length
+        || parsed.data.coreQuestionCount !== saved.questionCount
+        || parsed.data.coreQuestions.length !== saved.questionCount
         || parsed.data.criteria.length < 1 || !parsed.data.briefVersion
         || !parsed.data.guideDigest) { setError(copy.scopeChanged); return; }
       setScopeDraft(parsed.data);
@@ -216,7 +220,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
       if (typeof value.quoteId !== "string" || !uuid.test(value.quoteId)
         || typeof value.totalCents !== "number" || !Number.isSafeInteger(value.totalCents)
         || value.totalCents <= 0
-        || value.totalCents !== questionNumbers.length * saved.target * 200
+        || value.totalCents !== saved.questionCount * saved.target * 200
         || value.currency !== "usd" || url?.origin !== "https://checkout.stripe.com"
         || !frozenFeasibility.success || frozenFeasibility.data.studyId !== saved.study.studyId) {
         setError(copy.checkoutFailed); return;
@@ -261,7 +265,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
                 : ` ${copy.projectedCompletes}: ${feasibility.projectedCompletes}.`}</p>}
             {checkout && <p>{copy.frozenQuote}: ${(checkout.totalCents / 100).toFixed(2)} USD.
               {` ${copy.noChargeYet}`}</p>}
-            {checkout && <p>{questionNumbers.length} {copy.coreQuestionsAtPrice}
+            {checkout && <p>{saved.questionCount} {copy.coreQuestionsAtPrice}
               {` × ${saved.target} ${copy.respondentsAtPrice}`}</p>}
             {checkout && <a href={checkout.checkoutUrl} className={`ev-button ${styles.trackingLink}`}>
               {copy.continueTestCheckout}
@@ -295,6 +299,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
           <Button variant="secondary" disabled={saving} onClick={() => {
             setError(undefined); setSaved(undefined); setFeasibility(undefined);
             setScopeDraft(undefined); setDeadlineInput(""); setCheckout(undefined);
+            setQuestionCount(checkoutEnabled ? 5 : 4);
           }}>
             {copy.another}
           </Button>
@@ -336,11 +341,19 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         </fieldset>
         <fieldset className={styles.group} aria-describedby="guide-hint">
           <legend>{copy.guide}</legend>
-          <p id="guide-hint">{copy.guideHint}</p>
+          <p id="guide-hint">{checkoutEnabled ? copy.marketplaceGuideHint : copy.guideHint}</p>
           {questionNumbers.map((number) => (
             <Field key={number} id={`question-${number}`} name={`question-${number}`}
               label={`${copy.question} ${number}`} required />
           ))}
+          {checkoutEnabled && <div className={styles.savedActions}>
+            <Button type="button" variant="secondary" disabled={questionCount >= 10 || saving}
+              onClick={() => setQuestionCount((count) => Math.min(10, count + 1))}>
+              {copy.addQuestion}</Button>
+            <Button type="button" variant="secondary" disabled={questionCount <= 4 || saving}
+              onClick={() => setQuestionCount((count) => Math.max(4, count - 1))}>
+              {copy.removeQuestion}</Button>
+          </div>}
         </fieldset>
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div><Button type="submit">{saving ? copy.saving : copy.save}</Button></div>

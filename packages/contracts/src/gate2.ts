@@ -1,8 +1,20 @@
 import { z } from "zod";
+import { CreateGate1StudyRequestSchema } from "./api.js";
 import { cents, exampleDate, exampleId, exampleRow, id, positive, row, text, timestamp, withExample } from "./contract.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const exampleDigest = "a".repeat(64);
+
+export const CreateMarketplaceStudyRequestSchema = withExample(
+  CreateGate1StudyRequestSchema.safeExtend({
+    targetCompletes: z.int().min(10),
+    coreQuestions: z.array(text).min(4).max(10),
+  }), { title: "Meal decisions", targetCompletes: 10,
+    criteria: [{ kind: "must", text: "Orders delivery" },
+      { kind: "exclude", text: "Works for app" }],
+    coreQuestions: ["What did you choose?", "Why that option?",
+      "What happened next?", "What mattered most?", "Would you repeat it?"],
+  });
 
 export const ApproveMarketplaceScopeRequestSchema = withExample(z.strictObject({
   briefVersion: z.int().positive(),

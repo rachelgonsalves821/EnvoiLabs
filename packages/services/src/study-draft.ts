@@ -1,5 +1,6 @@
 import {
   CreateGate1StudyRequestSchema,
+  CreateMarketplaceStudyRequestSchema,
   StudyMutationResponseSchema,
   StudyTrackingRequestSchema,
   type CreateGate1StudyRequest,
@@ -21,8 +22,10 @@ type DraftDatabase = {
   }): PromiseLike<{ data: unknown; error: { code: string } | null }>;
 };
 
-export async function createGate1Study(db: DraftDatabase, researcher: ResearcherScope, requestId: string | null, input: unknown) {
-  const draft = CreateGate1StudyRequestSchema.safeParse(input);
+async function createStudy(db: DraftDatabase, researcher: ResearcherScope,
+  requestId: string | null, input: unknown, marketplace: boolean) {
+  const draft = (marketplace ? CreateMarketplaceStudyRequestSchema :
+    CreateGate1StudyRequestSchema).safeParse(input);
   const id = StudyTrackingRequestSchema.safeParse({ studyId: requestId });
   if (!id.success || !draft.success || draft.data.targetCompletes > 2_147_483_647) return { status: 400 } as const;
   const predicates: Predicate[] = [];
@@ -44,4 +47,14 @@ export async function createGate1Study(db: DraftDatabase, researcher: Researcher
   const response = StudyMutationResponseSchema.safeParse(result.data);
   if (result.error || !response.success) return { status: 503 } as const;
   return { status: 201, study: response.data } as const;
+}
+
+export function createGate1Study(db: DraftDatabase, researcher: ResearcherScope,
+  requestId: string | null, input: unknown) {
+  return createStudy(db, researcher, requestId, input, false);
+}
+
+export function createMarketplaceStudy(db: DraftDatabase, researcher: ResearcherScope,
+  requestId: string | null, input: unknown) {
+  return createStudy(db, researcher, requestId, input, true);
 }

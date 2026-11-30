@@ -41,7 +41,7 @@ test.describe("signed-in TEST Checkout return", () => {
       }
       await route.fulfill({ status: 200, contentType: "application/json",
         headers: { "cache-control": "private, no-store" },
-        body: JSON.stringify({ studyId, quoteId, totalCents: 8000,
+        body: JSON.stringify({ studyId, quoteId, totalCents: 10000,
           currency: "usd", paymentStatus: currentStatus,
           simulationProvenance: "fictional" }) });
     });
@@ -59,8 +59,8 @@ test.describe("signed-in TEST Checkout return", () => {
       const body = route.request().method() === "GET"
         ? { studyId, state: "draft", briefVersion: 1,
           guideDigest: "a".repeat(64), criteriaDigest: "b".repeat(64),
-          targetCompletes: 10, coreQuestionCount: 4,
-          coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+          targetCompletes: 10, coreQuestionCount: 5,
+          coreQuestions: ["First?", "Second?", "Third?", "Fourth?", "Fifth?"],
           criteria: [{ kind: "must", text: "Currently a student",
             attributeKey: "student", operator: "eq", value: true }],
           lengthMinutes: 15, deadlineAt: null }
@@ -75,7 +75,7 @@ test.describe("signed-in TEST Checkout return", () => {
     await page.route(`**/api/researcher/studies/${studyId}/checkout`, async (route) => {
       checkoutPosts++;
       await route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify({ quoteId, totalCents: 8000, currency: "usd",
+        body: JSON.stringify({ quoteId, totalCents: 10000, currency: "usd",
           feasibility, checkoutUrl }) });
     });
     await page.route("https://checkout.stripe.com/**", async (route) => {
@@ -103,7 +103,11 @@ test.describe("signed-in TEST Checkout return", () => {
         .selectOption("Ordered food after 10 pm in the last 30 days");
       await page.getByLabel("Criterion 2", { exact: true })
         .selectOption("Prefers ordering food in an app");
-      for (let index = 1; index <= 4; index++)
+      await page.getByRole("button", { name: "Add question" }).click();
+      await expect(page.getByLabel("Question 6", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "Remove last question" }).click();
+      await expect(page.getByLabel("Question 6", { exact: true })).toHaveCount(0);
+      for (let index = 1; index <= 5; index++)
         await page.getByLabel(`Question ${index}`, { exact: true }).fill(`Question ${index}?`);
       await page.getByRole("button", { name: "Create draft" }).click();
       await expect(page.getByRole("heading", { name: "Study draft created" })).toBeVisible();
@@ -116,7 +120,7 @@ test.describe("signed-in TEST Checkout return", () => {
       await page.getByRole("button", { name: "Check available profiles" }).click();
       await expect(page.getByText("Eligible verified profiles: 10.", { exact: false })).toBeVisible();
       await page.getByRole("button", { name: "Prepare TEST checkout" }).click();
-      await expect(page.getByText("Frozen study quote: $80.00 USD.", { exact: false })).toBeVisible();
+      await expect(page.getByText("Frozen study quote: $100.00 USD.", { exact: false })).toBeVisible();
       await page.getByRole("link", { name: "Continue to Stripe TEST checkout" }).click();
       await expect(page).toHaveURL(`/app/studies/${studyId}/checkout-return?checkout=returned`);
       await expect(page.getByRole("heading", { name: "TEST checkout status" })).toBeVisible();

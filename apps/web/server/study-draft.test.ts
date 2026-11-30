@@ -34,6 +34,21 @@ function post(body: unknown = draft, requestOrigin = origin) {
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("Gate 1 study draft route", () => {
+  it("accepts the separate five-question marketplace draft while preserving Gate 1 four-question validation", async () => {
+    getResearcher.mockResolvedValue(researcher);
+    rpc.mockResolvedValue({ data: { studyId, state: "draft" }, error: null });
+    const five = { ...draft, targetCompletes: 10,
+      coreQuestions: [...draft.coreQuestions, "What would you choose next time?"] };
+    expect((await post(five)).status).toBe(400);
+    vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
+    expect((await post(five)).status).toBe(201);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith("create_gate1_study",
+      expect.objectContaining({ draft: five }));
+    expect((await post({ ...five, targetCompletes: 9 })).status).toBe(400);
+    expect((await post({ ...five, coreQuestions: Array.from({ length: 11 },
+      (_, index) => `Question ${index + 1}?`) })).status).toBe(400);
+  });
+
   it("fails closed for other origins and sessions without researcher access", async () => {
     expect((await post(draft, "https://elsewhere.example")).status).toBe(403);
     expect(getResearcher).not.toHaveBeenCalled();
