@@ -34,7 +34,9 @@ const snapshot: AnalystMapReduceSnapshot = { studyId,
   hypotheses: [hypothesis],
   guideQuestions: [2, 3, 4, 5].map((n) => ({ id: id(n), text: `Question ${n}?` })),
   sources };
-const prompt = { studyId, providerModel: "offline-fixture-v1", timeoutMs: 10_000,
+// Leave room for forty maps and one reduce under parallel package-test load;
+// the timeout negatives below override this fictional success-path budget.
+const prompt = { studyId, providerModel: "offline-fixture-v1", timeoutMs: 30_000,
   mapPromptVersion: "heldout-map-v1", mapSystemPrompt: "Map exact fictional spans v1.",
   reducePromptVersion: "heldout-reduce-v1", reduceSystemPrompt: "Reduce fictional codes v1." };
 const span = (source: typeof sources[number]) => {
