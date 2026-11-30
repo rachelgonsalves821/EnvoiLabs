@@ -888,8 +888,12 @@ select is(public.write_gate3_private_analysis_proposal(
 reset role;
 rollback to savepoint stale_analysis_source;
 savepoint stale_analysis_guide;
+-- Reproduce a legacy/stale guide write under a privileged test fixture. The
+-- approved-scope guard itself is asserted in gate2_marketplace_scope_approval.
+alter table public.guide_questions disable trigger lock_gate2_guide_study;
 update public.guide_questions set text = 'Changed after quote'
 where id = 'a9910000-0000-4000-8000-000000000001';
+alter table public.guide_questions enable trigger lock_gate2_guide_study;
 set local role service_role;
 select is(public.read_gate3_analyst_snapshot(
     'a9900000-0000-4000-8000-000000000001',

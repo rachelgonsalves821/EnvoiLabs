@@ -57,8 +57,13 @@ select id, study_id, 'cs_test_matching', 'paid:matching',
     'paid', total_cents, 'usd', clock_timestamp()
 from public.gate2_quote_snapshots
 where study_id = 'a9840000-0000-4000-8000-000000000001';
+-- Simulate a deadline elapsed after an immutable approval. Only this
+-- privileged, rolled-back fixture bypasses the edit lock; production writes
+-- still cannot alter approved scope.
+alter table public.studies disable trigger gate2_lock_approved_scope_update;
 update public.studies set deadline_at = clock_timestamp() - interval '1 minute'
 where id = 'a9840000-0000-4000-8000-000000000001';
+alter table public.studies enable trigger gate2_lock_approved_scope_update;
 set local role service_role;
 select is(public.launch_gate2_paid_study_checked(
     'a9840000-0000-4000-8000-000000000001',
@@ -73,8 +78,12 @@ select throws_ok($$select public.launch_gate2_paid_study(
     'paid:matching')$$, '23514', null,
     'legacy privileged launch cannot bypass the table deadline guard');
 reset role;
-update public.studies set deadline_at = clock_timestamp() + interval '3 days'
+alter table public.studies disable trigger gate2_lock_approved_scope_update;
+update public.studies set deadline_at = (
+    select deadline_at from internal.gate2_marketplace_scope_approvals
+    where study_id = 'a9840000-0000-4000-8000-000000000001')
 where id = 'a9840000-0000-4000-8000-000000000001';
+alter table public.studies enable trigger gate2_lock_approved_scope_update;
 set local role service_role;
 select ok(public.launch_gate2_paid_study_checked(
     'a9840000-0000-4000-8000-000000000001',

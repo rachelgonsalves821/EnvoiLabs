@@ -68,8 +68,12 @@ select is(public.expire_gate2_paid_after_deadline(
     'evt_deadline_paid'), null,
     'a still-current deadline cannot be cancelled or refunded');
 reset role;
+-- Simulate an elapsed approved deadline inside this rolled-back fixture.
+-- The application never receives a grant to disable the immutable-scope lock.
+alter table public.studies disable trigger gate2_lock_approved_scope_update;
 update public.studies set deadline_at = clock_timestamp() - interval '1 minute'
 where id = 'a9f40000-0000-4000-8000-000000000001';
+alter table public.studies enable trigger gate2_lock_approved_scope_update;
 set local role service_role;
 select is(public.expire_gate2_paid_after_deadline(
     'a9f40000-0000-4000-8000-000000000001',
