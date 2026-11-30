@@ -74,6 +74,9 @@ describe("disabled test-mode researcher checkout route", () => {
       checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_fixture" });
     expect(makeDb).toHaveBeenCalledWith({}, {
       id: quoteId, organizationId: studyId, authUserId: quoteId });
+    expect(makeProvider).toHaveBeenCalledWith({ secretKey: "sk_test_fixture",
+      successUrl: `${origin}/app/studies/${studyId}/checkout-return?checkout=returned`,
+      cancelUrl: `${origin}/app/studies/${studyId}/checkout-return?checkout=cancelled` });
     expect(prepare).toHaveBeenCalledWith({}, {}, studyId);
     prepare.mockResolvedValueOnce({ status: "blocked" });
     expect((await post()).status).toBe(409);

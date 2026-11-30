@@ -30,7 +30,7 @@ export async function POST(request: NextRequest,
   if (!trusted || !origin?.startsWith("https://") || !secretKey?.startsWith("sk_test_"))
     return session.commit(failure(503));
   try {
-    const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}`;
+    const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}/checkout-return`;
     const provider = createStripeTestCheckoutProvider({ secretKey,
       successUrl: `${returnPath}?checkout=returned`,
       cancelUrl: `${returnPath}?checkout=cancelled` });

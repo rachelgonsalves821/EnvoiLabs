@@ -1,0 +1,24 @@
+import "@envoi-labs/ui/styles.css";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { requireResearcher } from "../../../../../../server/auth/identity";
+import { previewFictionalMoneyWithheld } from "../../../../../../server/gate5/fictional-preview";
+import { CheckoutReturnStatus } from "./status";
+
+export const metadata: Metadata = { title: "TEST checkout status | Envoi Labs" };
+
+export default async function CheckoutReturnPage({ params, searchParams }: {
+  params: Promise<{ studyId: string }>;
+  searchParams: Promise<{ checkout?: string }>;
+}) {
+  if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") notFound();
+  await requireResearcher();
+  if (previewFictionalMoneyWithheld()) notFound();
+  const { studyId } = await params;
+  const { checkout } = await searchParams;
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(studyId)
+    || (checkout !== "returned" && checkout !== "cancelled")) notFound();
+  return <main id="checkout-status">
+    <CheckoutReturnStatus studyId={studyId} returnKind={checkout} />
+  </main>;
+}
