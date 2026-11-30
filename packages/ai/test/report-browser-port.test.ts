@@ -111,3 +111,27 @@ it("denies export when the synthetic qualified endpoint withholds the newest rep
   expect(loader).toHaveBeenNthCalledWith(2, db, studyId);
   expect(endpoint).toHaveBeenCalledTimes(2);
 });
+
+it("withholds a caller field that disguises one quote on opposing evidence sides", async () => {
+  const quote = { studyId,
+    transcriptId: "a9700000-0000-4000-8000-000000000003",
+    sourceVersion: "a9700000-0000-4000-8000-000000000004",
+    startChar: 0, endChar: 7, exactText: "ordered", confidence: 0.9 };
+  const current = { ...report, summary: { ...report.summary,
+    themes: [{ claim: "One fictional order", count: 1, total: 10,
+      confidence: "low", supportingQuotes: [quote], contradictingQuotes: [] }] } };
+  const disguised = { ...current, summary: { ...current.summary,
+    themes: [{ ...current.summary.themes[0]!, contradictingQuotes: [
+      { ...quote, extraDirectCallerField: "invented private note" }] }] } };
+  const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200,
+    headers: { "cache-control": "private, no-store" } });
+  const fetcher = vi.fn().mockResolvedValueOnce(response(current))
+    .mockResolvedValue(response(disguised));
+  const controller = new ReportUiController(reportBrowserPort(fetcher), studyId);
+  expect((await controller.refresh()).kind).toBe("ready");
+  expect(await controller.requestExport()).toBeNull();
+  expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+  expect(JSON.stringify(controller.getState())).not.toContain("invented private note");
+  expect(await controller.requestExport()).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
