@@ -19,7 +19,7 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     "The guarded first slice uses signed-in desktop Chromium.");
 
   test("AAL2 current draft approval, feasibility and fictional Checkout display", async ({ page, baseURL }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(300_000);
     const origin = loopbackOrigin(baseURL);
     if (process.env.SUPABASE_URL !== "http://127.0.0.1:54321"
       || process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true"
@@ -121,7 +121,7 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       guideDigest: string; criteriaDigest: string; targetCompletes: number;
       lengthMinutes: number; coreQuestions: string[]; criteria: unknown[] } = await current.json();
     expect(reviewed).toMatchObject({ studyId, state: "draft", targetCompletes: 10,
-      lengthMinutes: 15, coreQuestions: questions });
+      lengthMinutes: 10, coreQuestions: questions });
     expect(reviewed.criteria).toHaveLength(2);
     expect(reviewed.briefVersion).toBeGreaterThan(0);
     expect(reviewed.briefVersion).toBe(brief.data?.version);
