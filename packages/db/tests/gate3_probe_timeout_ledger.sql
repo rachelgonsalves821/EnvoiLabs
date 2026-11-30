@@ -1,7 +1,8 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select no_plan();
+-- Pin the full TAP count across the fixture's restricted-role sections.
+select plan(64);
 
 update public.studies set state = 'fielding'
 where id = '90600000-0000-4000-8000-000000000001';

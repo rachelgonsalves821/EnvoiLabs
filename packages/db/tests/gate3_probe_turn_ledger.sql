@@ -375,6 +375,8 @@ reset role;
 savepoint late_provider_commit;
 alter table internal.gate3_probe_turns disable trigger gate3_keep_probe_turn_identity;
 update internal.gate3_probe_turns set
+    server_upload_confirmed_at = clock_timestamp() - interval '10 seconds',
+    transcript_ready_at = clock_timestamp() - interval '9 seconds',
     decision_deadline_at = clock_timestamp() - interval '1 second'
 where id = (select turn_id from probe_binding);
 alter table internal.gate3_probe_turns enable trigger gate3_keep_probe_turn_identity;
