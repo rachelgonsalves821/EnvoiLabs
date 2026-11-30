@@ -1,10 +1,11 @@
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/researcher/studies/[studyId]/refund/route";
 
-const { getClaims, researcherRow, studyRow, reserve, settle, makeDb, makeProvider } =
+const { getClaims, researcherRow, studyRow, reserve, settle, makeDb, makeProvider, isolated } =
   vi.hoisted(() => ({ getClaims: vi.fn(), researcherRow: vi.fn(), studyRow: vi.fn(),
-    reserve: vi.fn(), settle: vi.fn(), makeDb: vi.fn(), makeProvider: vi.fn() }));
+    reserve: vi.fn(), settle: vi.fn(), makeDb: vi.fn(), makeProvider: vi.fn(),
+    isolated: vi.fn() }));
 vi.mock("./auth/supabase", async (importOriginal) => ({
   ...await importOriginal<typeof import("./auth/supabase")>(),
   requestSession: () => ({ client: { auth: { getClaims }, from: (table: string) => {
@@ -19,6 +20,8 @@ vi.mock("@envoi-labs/services/refund-settlement", () => ({ settleReservedRefund:
 vi.mock("./platform/gate2-refund-db", () => ({ createGate2RefundDatabase: makeDb }));
 vi.mock("./platform/gate2-stripe-refund-test", () =>
   ({ createStripeTestRefundProvider: makeProvider }));
+vi.mock("./platform/gate2-test-provider-isolation", () =>
+  ({ gate2TestProviderIsolated: isolated }));
 
 const origin = "https://labs.example.test";
 const studyId = "11111111-1111-4111-8111-111111111111";
@@ -40,9 +43,18 @@ function authorized() {
   studyRow.mockResolvedValue({ data: { id: studyId }, error: null });
   makeDb.mockReturnValue({}); makeProvider.mockReturnValue({});
 }
+beforeEach(() => isolated.mockReturnValue(true));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("test-mode proportional refund route", () => {
+  it("denies a flagged route outside the isolated provider project", async () => {
+    vi.stubEnv("ENVOI_GATE2_TEST_REFUND_ENABLED", "true");
+    isolated.mockReturnValue(false);
+    expect((await post()).status).toBe(503);
+    expect(getClaims).not.toHaveBeenCalled();
+    expect(makeProvider).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+  });
   it("stays disabled and denies cross-origin or extra body fields", async () => {
     expect((await post()).status).toBe(404);
     authorized();

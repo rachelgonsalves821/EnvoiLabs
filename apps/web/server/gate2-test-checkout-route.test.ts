@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/researcher/studies/[studyId]/checkout/route";
 
-const { getClaims, membership, prepare, makeDb, makeProvider } = vi.hoisted(() => ({
+const { getClaims, membership, prepare, makeDb, makeProvider, isolated } = vi.hoisted(() => ({
   getClaims: vi.fn(), membership: vi.fn(), prepare: vi.fn(),
-  makeDb: vi.fn(), makeProvider: vi.fn(),
+  makeDb: vi.fn(), makeProvider: vi.fn(), isolated: vi.fn(),
 }));
 vi.mock("./auth/supabase", async (importOriginal) => ({
   ...await importOriginal<typeof import("./auth/supabase")>(),
@@ -18,6 +18,8 @@ vi.mock("./auth/supabase", async (importOriginal) => ({
 }));
 vi.mock("./platform/gate2-checkout-db", () => ({ createGate2CheckoutDatabase: makeDb }));
 vi.mock("./platform/gate2-stripe-test", () => ({ createStripeTestCheckoutProvider: makeProvider }));
+vi.mock("./platform/gate2-test-provider-isolation", () =>
+  ({ gate2TestProviderIsolated: isolated }));
 vi.mock("@envoi-labs/services/checkout", () => ({ prepareStudyCheckout: prepare }));
 
 const origin = "https://labs.example.test";
@@ -30,9 +32,18 @@ function post(body: unknown = {}, requestOrigin = origin) {
   }), { params: Promise.resolve({ studyId }) });
 }
 
+beforeEach(() => isolated.mockReturnValue(true));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("disabled test-mode researcher checkout route", () => {
+  it("denies a flagged route outside the isolated provider project", async () => {
+    vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
+    isolated.mockReturnValue(false);
+    expect((await post()).status).toBe(503);
+    expect(getClaims).not.toHaveBeenCalled();
+    expect(makeProvider).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
   it("denies use until explicitly enabled and rejects cross-origin input", async () => {
     expect((await post()).status).toBe(404);
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");

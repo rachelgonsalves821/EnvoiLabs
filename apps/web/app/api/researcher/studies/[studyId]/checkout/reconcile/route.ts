@@ -4,12 +4,14 @@ import { failure, input, reply } from "../../../../../../../server/auth/http";
 import { requestSession, trustedClient } from "../../../../../../../server/auth/supabase";
 import { createGate2PaidStudyDatabase } from "../../../../../../../server/platform/gate2-paid-study-db";
 import { createStripeTestPaymentObserver } from "../../../../../../../server/platform/gate2-stripe-payment-test";
+import { gate2TestProviderIsolated } from "../../../../../../../server/platform/gate2-test-provider-isolation";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 export async function POST(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
   if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const parsed = await input(request);
   if (parsed.error !== undefined) return failure(parsed.error);
   const { quoteId } = parsed.body;

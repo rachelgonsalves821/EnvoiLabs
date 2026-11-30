@@ -4,10 +4,12 @@ import { failure, input, reply } from "../../../../../../server/auth/http";
 import { appOrigin, requestSession, trustedClient } from "../../../../../../server/auth/supabase";
 import { createGate2CheckoutDatabase } from "../../../../../../server/platform/gate2-checkout-db";
 import { createStripeTestCheckoutProvider } from "../../../../../../server/platform/gate2-stripe-test";
+import { gate2TestProviderIsolated } from "../../../../../../server/platform/gate2-test-provider-isolation";
 
 export async function POST(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
   if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const parsed = await input(request);
   if (parsed.error !== undefined) return failure(parsed.error);
   if (Object.keys(parsed.body).length !== 0) return failure(400);
