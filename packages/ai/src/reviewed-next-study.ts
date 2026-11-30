@@ -8,6 +8,8 @@ export interface FrozenReviewedNextStudy {
   readonly members: readonly { readonly transcriptId: string;
     readonly sourceVersion: string; readonly respondentId: string }[];
   readonly approvedRespondentIds: readonly string[];
+  /** The current original-study brief version, read independently of review. */
+  readonly currentStudyBriefVersion: number;
   /** Separately persisted human approval of this follow-up brief. */
   readonly brief: Brief;
   readonly briefApprovalReceiptId: string;
@@ -44,6 +46,7 @@ export interface RestrictedNextStudyProposal {
   readonly consentRevision: string;
   readonly decisionReceiptId: string;
   readonly briefApprovalReceiptId: string;
+  readonly currentStudyBriefVersion: number;
   readonly reviewedDigest: string;
   readonly populationDigest: string;
   readonly briefDigest: string;
@@ -57,13 +60,16 @@ const digest = /^[0-9a-f]{64}$/i;
 async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
   reviewedDigest: string; populationDigest: string; briefDigest: string;
   entire: string } | null> {
-  const { reviewed, members, approvedRespondentIds, brief,
+  const { reviewed, members, approvedRespondentIds, currentStudyBriefVersion, brief,
     briefApprovalReceiptId } = value;
   if (reviewed.scope !== "restricted_reviewed_text_proposal"
     || reviewed.studyId !== studyId || !uuid.test(briefApprovalReceiptId)
     || !uuid.test(reviewed.proposalId) || !uuid.test(reviewed.decisionReceiptId)
     || !uuid.test(reviewed.sourceSetVersion) || !uuid.test(reviewed.consentRevision)
     || !digest.test(reviewed.bindingDigest) || !digest.test(reviewed.reviewDigest)
+    || !Number.isSafeInteger(currentStudyBriefVersion)
+    || currentStudyBriefVersion < 1
+    || reviewed.briefVersion !== currentStudyBriefVersion
     || !BriefSchema.safeParse(brief).success || brief.targetCompletes < 10
     || reviewed.hypotheses.length === 0 || reviewed.themes.length === 0
     || brief.hypotheses.length !== reviewed.hypotheses.length
@@ -130,7 +136,7 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
   const briefDigest = await analystTextDigest(JSON.stringify(brief));
   return { populationDigest, reviewedDigest, briefDigest,
     entire: JSON.stringify({ reviewedDigest, populationDigest, briefDigest,
-      briefApprovalReceiptId }) };
+      briefApprovalReceiptId, currentStudyBriefVersion }) };
 }
 
 /** Restricted output only. The locked Gate 2 sink must recheck every receipt. */
@@ -166,6 +172,7 @@ export async function prepareRestrictedNextStudy(port: RestrictedNextStudyPort,
       consentRevision: first.reviewed.consentRevision,
       decisionReceiptId: first.reviewed.decisionReceiptId,
       briefApprovalReceiptId: first.briefApprovalReceiptId,
+      currentStudyBriefVersion: first.currentStudyBriefVersion,
       reviewedDigest: binding.reviewedDigest,
       populationDigest: binding.populationDigest,
       briefDigest: binding.briefDigest, brief: structuredClone(first.brief),

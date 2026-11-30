@@ -95,6 +95,7 @@ it("withholds absent independent review and scores current memberships before a 
   };
   const frozen: FrozenReviewedNextStudy = { reviewed, members,
     approvedRespondentIds: members.map((member) => member.respondentId),
+    currentStudyBriefVersion: 1,
     briefApprovalReceiptId: id(13), brief: {
       title: "Fictional follow-up", decision: "Which format works?",
       hypotheses: [reviewed.hypotheses[0]!.reviewedText], criteria: [],
@@ -107,7 +108,10 @@ it("withholds absent independent review and scores current memberships before a 
       populationDigest: string; briefDigest: string }) => {
       calls++;
       return { quoteId: id(14), studyId, pricingConfigVersion: 4,
-        ...input, currency: "USD" as const, totalCents: 8_000,
+        reviewedDigest: input.reviewedDigest,
+        populationDigest: input.populationDigest,
+        briefDigest: input.briefDigest,
+        currency: "USD" as const, totalCents: 8_000,
         targetCompletes: 10, coreQuestionCount: 4 };
     } };
   const positive = await prepareRestrictedNextStudy(port, studyId);

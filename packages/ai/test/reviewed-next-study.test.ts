@@ -34,6 +34,7 @@ const reviewed: RestrictedReviewedTextProposal = {
 };
 const frozen: FrozenReviewedNextStudy = { reviewed, members,
   approvedRespondentIds: members.map((item) => item.respondentId),
+  currentStudyBriefVersion: 1,
   briefApprovalReceiptId: id(12), brief: {
     title: "Fictional follow-up", decision: "Which receipt works?",
     hypotheses: [reviewed.hypotheses[0]!.reviewedText], criteria: [],
@@ -83,6 +84,13 @@ it("withholds changed source membership or human review during quote wait", asyn
     return quoteReview(input);
   };
   expect(await prepareRestrictedNextStudy(fixtureReview.port, studyId)).toBeNull();
+});
+
+it("withholds a stale original-study brief before requesting a price", async () => {
+  const stale = fixture();
+  stale.setCurrent({ ...frozen, currentStudyBriefVersion: 2 });
+  expect(await prepareRestrictedNextStudy(stale.port, studyId)).toBeNull();
+  expect(stale.port.quoteReviewedBrief).not.toHaveBeenCalled();
 });
 
 it("withholds a proposal with two versions of one transcript", async () => {
