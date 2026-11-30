@@ -801,6 +801,7 @@ try {
   }
   if ($Spec -eq 'gate2-marketplace.spec.ts') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
     if ($RequireIntegrated119 -or $RequireIntegrated122 -or $RequireIntegrated123 -or
         $RequireIntegrated130) {
       $env:ENVOI_GATE5_ONE_CREATE_119 = '1'
