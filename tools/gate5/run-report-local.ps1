@@ -305,15 +305,17 @@ if ($causalMode) {
   }
 }
 if ($marketplace133Mode -and
-    ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'true' -or
+    ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false' -or
      $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
      $env:TREMENDOUS_TEST_API_KEY -or $env:STRIPE_SECRET_KEY -or
      $env:VERCEL_ENV -or $env:OPENAI_API_KEY -or $env:GROQ_API_KEY)) {
-  throw 'Exact 133 fictional marketplace requires the clock-bound local build and disabled provider/hosted keys'
+  throw 'Exact 133 fictional marketplace requires the clock-disabled local build and disabled provider/hosted keys'
 }
 if ($causalMode -or $marketplace133Mode) {
   $buildRoot = Join-Path $repo 'apps\web\.next'
-  $buildReceiptPath = Join-Path $buildRoot 'gate5-causal-build-receipt.json'
+  $buildReceiptPath = Join-Path $buildRoot $(if ($marketplace133Mode) {
+    'gate5-marketplace-build-receipt.json'
+  } else { 'gate5-causal-build-receipt.json' })
   if (-not (Test-Path -LiteralPath $buildReceiptPath -PathType Leaf)) {
     throw 'Exact 133/causal runner requires a source-bound build receipt before service startup'
   }
@@ -328,11 +330,11 @@ if ($causalMode -or $marketplace133Mode) {
   } else { '' }
   if ($LASTEXITCODE -ne 0 -or $buildReceipt.sourceCommit -ne $sourceCommit -or
       $buildReceipt.lockHash -ne $lockHash -or $buildReceipt.buildId -ne $buildId -or
-      $buildReceipt.clockEnabled -ne $true -or -not $chunkPath -or
+      $buildReceipt.clockEnabled -ne (-not $marketplace133Mode) -or -not $chunkPath -or
       -not $chunkPath.StartsWith((Join-Path $buildRoot 'static') + [IO.Path]::DirectorySeparatorChar) -or
       -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
       $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
-      -not (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
+      ((Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"') -eq $marketplace133Mode)) {
     throw 'Exact 133/causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
   }
   $dirtyRuntime = @(& git -C $repo status --porcelain -- apps/web/app apps/web/components `
