@@ -7,7 +7,7 @@ import { ApproveMarketplaceScopeRequestSchema, CreateGate1StudyRequestSchema,
 import { gate1CriterionChoices } from "@envoi-labs/services/study-draft-criteria";
 import { Button, Field } from "@envoi-labs/ui";
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { researcherCopy as copy } from "./copy";
 import styles from "./researcher.module.css";
 
@@ -30,6 +30,13 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
   const [saving, setSaving] = useState(false);
   const attempt = useRef<{ body: string; id: string } | null>(null);
   const inFlight = useRef(false);
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  const savedStudyId = saved?.study.studyId;
+  const savedStudyState = saved?.study.state;
+
+  useEffect(() => {
+    if (savedStudyId) savedHeading.current?.focus();
+  }, [savedStudyId, savedStudyState]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -235,7 +242,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
     const fielding = saved.study.state === "fielding";
     return (
       <section className={styles.saved} aria-labelledby="draft-created">
-        <h2 key={saved.study.state} id="draft-created" tabIndex={-1} ref={(heading) => { heading?.focus(); }}>
+        <h2 id="draft-created" tabIndex={-1} ref={savedHeading}>
           {fielding ? copy.launched : copy.saved}
         </h2>
         <p>{saved.title}</p>
