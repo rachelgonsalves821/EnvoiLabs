@@ -58,10 +58,14 @@ describe("default-off saved-answer processing wake", () => {
     localFixture();
     const provider = fictionalProbeProvider("probe");
     const generate = vi.spyOn(provider, "generate");
-    const call = vi.fn().mockResolvedValue({ data: null, error: null });
+    const call = vi.fn().mockResolvedValueOnce({ data: null, error: null })
+      .mockResolvedValueOnce({ data: { status: "stale" }, error: null });
     const qualified = { name: "envoi/gate1.answer-qualified", data: { answerId } };
     expect(await runGate3ProbeFixtureEvent(qualified, call, provider)).toBe("stale");
-    expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenNthCalledWith(1, "read_gate3_probe_ready_answer",
+      { supplied_answer_id: answerId });
+    expect(call).toHaveBeenNthCalledWith(2, "record_gate3_probe_timeout_for_answer",
       { supplied_answer_id: answerId });
     expect(generate).not.toHaveBeenCalled();
   });
