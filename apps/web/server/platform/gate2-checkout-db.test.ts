@@ -46,6 +46,8 @@ function fixture({ otherOrganization = false, existingCheckout = false,
     const query = {
       select: () => query,
       eq: (field: string, value: unknown) => { values = values.filter((row) => row[field] === value); return query; },
+      gte: (field: string, value: number) => { values = values.filter((row) =>
+        typeof row[field] === "number" && row[field] >= value); return query; },
       order: (field: string, options: { ascending: boolean }) => {
         values.sort((a, b) => options.ascending
           ? Number(a[field]) - Number(b[field]) : Number(b[field]) - Number(a[field])); return query;
@@ -116,12 +118,21 @@ describe("Gate 2 checkout database scope", () => {
   it("rejects another organization's study before quote or checkout writes", async () => {
     const { db, rpc, rows } = fixture({ otherOrganization: true });
     expect(await db.readApprovedScope(studyId)).toBeNull();
+    expect(await db.readExistingQuote(studyId)).toBeNull();
     expect(await db.readSelectedPricing(studyId)).toBeNull();
     expect(await db.claimCheckoutIntent(studyId, quoteId)).toEqual({ status: "blocked" });
     await expect(db.recordCheckoutCreated(session, `checkout-created:${session.id}`,
       "2026-11-23T20:00:00Z")).rejects.toThrow("scope");
     expect(rpc).not.toHaveBeenCalled();
     expect(rows.gate2_payment_events).toHaveLength(0);
+  });
+
+  it("reads only the study's existing marketplace quote for a versioned retry", async () => {
+    const { db, rows } = fixture();
+    expect(await db.readExistingQuote(studyId)).toMatchObject({
+      id: quoteId, studyId, pricingConfigVersion: 101 });
+    rows.gate2_quote_snapshots![0]!.pricing_config_version = 100;
+    expect(await db.readExistingQuote(studyId)).toBeNull();
   });
 
   it("does not prepare marketplace checkout without a future fieldwork deadline", async () => {

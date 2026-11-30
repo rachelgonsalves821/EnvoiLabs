@@ -155,5 +155,83 @@ select throws_ok($$update public.pricing_configs
     set params_json = '{"unitPriceCents":300,"incentivePerQuestionCents":100}'
     where version = 101$$, '23514', null,
     'the used marketplace config cannot rewrite old quote economics');
+select throws_ok($$update public.pricing_configs
+    set marketplace_active = false,
+        params_json = '{"unitPriceCents":300,"incentivePerQuestionCents":100}'
+    where version = 101$$, '23514', null,
+    'deactivation cannot smuggle a rewrite into the used config');
+update public.pricing_configs set marketplace_active = false,
+    updated_at = clock_timestamp() where version = 101;
+select ok((select not marketplace_active and
+    params_json = '{"unitPriceCents":200,"incentivePerQuestionCents":100}'::jsonb
+    from public.pricing_configs where version = 101),
+    'used marketplace config can stop selection without changing its price');
+select ok(internal.gate2_marketplace_quote_approved(
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001')),
+    'old approved quote remains current after its config is deactivated');
+insert into public.pricing_configs (version, params_json, marketplace_active)
+values (102, '{"unitPriceCents":200,"incentivePerQuestionCents":100}', true);
+select is((select version from public.pricing_configs
+    where marketplace_active), 102,
+    'a new version can become active for future marketplace studies');
+select throws_ok($$update public.pricing_configs
+    set marketplace_active = true where version = 101$$,
+    '23514', null, 'a used config cannot be reactivated');
+select throws_ok($$delete from public.pricing_configs where version = 101$$,
+    '23514', null, 'a quoted config cannot be deleted');
+set local role service_role;
+select throws_ok($$select public.freeze_gate2_marketplace_quote(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 102), 102,
+    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
+    10000, 500, '90200000-0000-4000-8000-000000000001')$$,
+    '23505', null, 'active-version rotation cannot create a second price for one study');
+reset role;
+
+insert into public.studies (id, organization_id, title, state,
+    target_completes, length_minutes)
+values ('a9d00000-0000-4000-8000-000000000001',
+    '90100000-0000-4000-8000-000000000001',
+    'Next version synthetic study', 'draft', 10, 10);
+insert into public.brief_versions (study_id, version, brief_json, created_by)
+values ('a9d00000-0000-4000-8000-000000000001', 1,
+    '{"targetCompletes":10,"coreQuestions":["Next question 1","Next question 2","Next question 3","Next question 4","Next question 5"]}',
+    '90400000-0000-4000-8000-000000000001');
+insert into public.guide_questions (study_id, position, text)
+select 'a9d00000-0000-4000-8000-000000000001', position,
+    'Next question ' || position from generate_series(1, 5) as position;
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+values ('a9d00000-0000-4000-8000-000000000001',
+    'must', 'student', 'eq', 'true', 'Currently a student');
+create temporary table next_approved_scope_input as
+select public.gate2_guide_digest(
+    'a9d00000-0000-4000-8000-000000000001') as digest,
+    public.gate2_criteria_digest(
+        'a9d00000-0000-4000-8000-000000000001') as criteria_digest,
+    clock_timestamp() + interval '3 days' as deadline_at;
+grant select on next_approved_scope_input to authenticated;
+set local request.jwt.claims =
+    '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+set local role authenticated;
+select ok(public.approve_gate2_marketplace_scope(
+    'a9d00000-0000-4000-8000-000000000001', 1,
+    (select digest from next_approved_scope_input),
+    (select criteria_digest from next_approved_scope_input),
+    (select deadline_at from next_approved_scope_input)),
+    'AAL2 researcher approves a different study under the new config version');
+reset role;
+set local role service_role;
+select ok(public.freeze_gate2_marketplace_quote(
+    'a9d00000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 102), 102,
+    '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
+    10000, 500, '90200000-0000-4000-8000-000000000001') is not null,
+    'new study freezes a version-102 quote at the still-approved $2/$1 economics');
+reset role;
+select is((select pricing_config_version from public.gate2_quote_snapshots
+    where study_id = '90600000-0000-4000-8000-000000000001'), 101,
+    'old frozen quote retains its original version after a successor is quoted');
 select * from finish();
 rollback;

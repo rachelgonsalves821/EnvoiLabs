@@ -61,6 +61,13 @@ export function createGate2CheckoutDatabase(
       return { studyId, briefVersion: brief.version, coreQuestionCount: questions.length,
         targetRespondents: study.target_completes, feasibility: feasibility.data };
     },
+    async readExistingQuote(studyId) {
+      if (!await allowedStudy(studyId)) return null;
+      const row = readData(await client.from("gate2_quote_snapshots").select("*")
+        .eq("study_id", studyId).gte("pricing_config_version", 101)
+        .maybeSingle()) as QuoteRow | null;
+      return row ? mapGate2Quote(row) : null;
+    },
     async readSelectedPricing(studyId) {
       const study = await allowedStudy(studyId);
       if (!study) return null;

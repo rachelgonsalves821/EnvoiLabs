@@ -19,6 +19,7 @@ const checkout = { id: "cs_test_1", studyId: quote.studyId, quoteId: quote.id,
 function setup() {
   const db = {
     readApprovedScope: vi.fn().mockResolvedValue(scope),
+    readExistingQuote: vi.fn().mockResolvedValue(null),
     readSelectedPricing: vi.fn().mockResolvedValue(config),
     freezeQuote: vi.fn().mockResolvedValue(quote.id),
     readQuote: vi.fn().mockResolvedValue(quote),
@@ -74,6 +75,23 @@ describe("synthetic quote to checkout", () => {
     expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({ status: "blocked" });
     provider.get.mockResolvedValue({ ...checkout, url: "https://checkout.stripe.com.evil.test/cs_test_1" });
     expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({ status: "blocked" });
+  });
+
+  it("resumes the original frozen quote after the active pricing version rotates", async () => {
+    const { db, provider } = setup();
+    db.readExistingQuote.mockResolvedValue(quote);
+    db.readSelectedPricing.mockResolvedValue({ ...config, version: config.version + 1 });
+    db.claimCheckoutIntent.mockResolvedValue({ status: "known",
+      checkoutId: checkout.id, fictional: false });
+    expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({
+      status: "ready", quote, checkout });
+    expect(db.readSelectedPricing).not.toHaveBeenCalled();
+    expect(db.freezeQuote).not.toHaveBeenCalled();
+    expect(provider.create).not.toHaveBeenCalled();
+    expect(provider.get).toHaveBeenCalledWith(checkout.id);
+    db.readExistingQuote.mockResolvedValue({ ...quote, totalCents: 400 });
+    expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({ status: "blocked" });
+    expect(provider.get).toHaveBeenCalledTimes(1);
   });
 
   it("fails closed on stale scope, changed quote economics or intent outage", async () => {
