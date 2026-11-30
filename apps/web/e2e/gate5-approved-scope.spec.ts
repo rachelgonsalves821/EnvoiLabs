@@ -133,7 +133,9 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     const deadline = new Date(Date.now() + 48 * 3_600_000);
     const localInput = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60_000)
       .toISOString().slice(0, 16);
-    await page.getByLabel("Fieldwork deadline").fill(localInput);
+    const deadlineControl = page.getByLabel("Fieldwork deadline");
+    await deadlineControl.fill(localInput);
+    await expect(deadlineControl).toBeFocused();
     const [approved] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith(scopePath)
         && response.request().method() === "POST"),
@@ -177,6 +179,8 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       await availability.json();
     expect(feasibility.studyId).toBe(studyId);
     expect(feasibility.eligibleProfileCount).toBeGreaterThanOrEqual(10);
+    await expect(page.getByRole("button", { name: "Check available profiles" }))
+      .toBeFocused();
 
     // Checkout is intercepted at this single route. No Stripe route or provider is called.
     const quoteId = randomUUID();
