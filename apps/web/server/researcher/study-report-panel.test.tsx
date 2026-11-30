@@ -49,3 +49,19 @@ it("renders only the current report evidence with an export action", () => {
   expect(html.match(/<button /g)).toHaveLength(1);
   expect(html).not.toContain('aria-disabled="true"');
 });
+
+it("makes a passively changed report reviewable before CSV is enabled", () => {
+  const html = render({ kind: "ready", canExport: false, report: {
+    reportId: "fictional-newer-report", summary: {
+      executiveAnswer: "A newer fictional answer",
+      themes: [{ claim: "The updated evidence", count: 1, total: 10,
+        confidence: "low", supportingQuotes: [{ exactText: "A current quote.",
+          transcriptId: "fictional-transcript" }], contradictingQuotes: [] }],
+      hypotheses: [],
+    },
+  } });
+  expect(html).toContain("Review updated report");
+  expect(html).toContain("The report changed. Review the current version before downloading.");
+  expect(html).not.toContain("Download themes and quotes CSV");
+  expect(html).not.toContain('aria-disabled="true"');
+});

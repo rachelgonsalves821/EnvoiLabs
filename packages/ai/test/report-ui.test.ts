@@ -38,6 +38,37 @@ describe("researcher report display and export flow", () => {
     expect(port.readCurrent).toHaveBeenCalledTimes(2);
   });
 
+  it("requires explicit review when passive revalidation finds a newer report", async () => {
+    const newer = { ...current, reportId: id(7), summary: { ...current.summary,
+      executiveAnswer: "A newer fictional answer", themes: [
+        { ...current.summary.themes[0]!, claim: "The newer report explains soup" }] } };
+    const port = { readCurrent: vi.fn().mockResolvedValueOnce(current)
+      .mockResolvedValue(newer) };
+    const controller = new ReportUiController(port, studyId);
+    await controller.refresh();
+    expect(await controller.revalidate()).toMatchObject({ kind: "ready",
+      canExport: false, report: newer });
+    expect(await controller.requestExport()).toBeNull();
+    expect(port.readCurrent).toHaveBeenCalledTimes(2);
+    await controller.refresh(); // Explicit review action from the mounted panel.
+    expect(await controller.requestExport()).toContain("The newer report explains soup");
+  });
+
+  it("does not restore a withdrawn report from a late passive read after export denial", async () => {
+    let resolveOld: (value: unknown) => void = () => undefined;
+    const port = { readCurrent: vi.fn().mockResolvedValueOnce(current)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; }))
+      .mockResolvedValueOnce(null) };
+    const controller = new ReportUiController(port, studyId);
+    await controller.refresh();
+    const old = controller.revalidate();
+    expect(await controller.requestExport()).toBeNull();
+    expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+    resolveOld(current);
+    await old;
+    expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+  });
+
   it("keeps the directional label, counts, price and Unicode quote in a safe small-study CSV", async () => {
     const safe = { ...current, summary: { ...current.summary,
       executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",

@@ -111,18 +111,22 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
           </>}
         </>
       )}
-      <button type="button" aria-disabled={state.kind === "loading"
-        || (state.kind === "ready" && !state.canExport)} onClick={() => {
+      <button type="button" aria-disabled={state.kind === "loading"} onClick={() => {
           if (state.kind === "withheld") {
+            setExportNotice("none");
+            void controller.refresh();
+          } else if (state.kind === "ready" && !state.canExport) {
             setExportNotice("none");
             void controller.refresh();
           } else if (state.kind === "ready" && state.canExport) void download();
         }}>
         {state.kind === "withheld" ? "Check again"
           : state.kind === "ready" && state.canExport
-            ? "Download themes and quotes CSV" : "Checking report…"}
+            ? "Download themes and quotes CSV" : state.kind === "ready"
+              ? "Review updated report" : "Checking report…"}
       </button>
-      {exportNotice === "changed" && state.kind === "ready" &&
+      {(exportNotice === "changed" || (state.kind === "ready" && !state.canExport))
+        && state.kind === "ready" &&
         <p role="status">The report changed. Review the current version before downloading.</p>}
       {exportNotice === "failed" && state.kind === "ready" &&
         <p role="status">The download failed. Try again.</p>}

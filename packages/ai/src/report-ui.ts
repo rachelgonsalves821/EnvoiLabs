@@ -45,13 +45,16 @@ export class ReportUiController {
   /** Visible-tab check; exports still perform their own fresh read. */
   async revalidate(): Promise<ReportUiState> {
     if (this.state.kind !== "ready" || this.revalidating) return this.state;
+    const visible = this.state.report;
+    const previouslyReviewed = this.state.canExport;
     this.revalidating = true;
     const request = ++this.generation;
     try {
       const result = await readReportDisplay(this.port, this.studyId);
       if (request !== this.generation) return this.state;
       this.setState(result.kind === "ready"
-        ? { kind: "ready", canExport: true, report: result.report }
+        ? { kind: "ready", canExport: previouslyReviewed
+          && JSON.stringify(result.report) === JSON.stringify(visible), report: result.report }
         : { kind: "withheld", canExport: false });
       return this.state;
     } finally { this.revalidating = false; }
