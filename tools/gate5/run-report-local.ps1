@@ -30,6 +30,7 @@ param(
   [switch]$RequireIntegrated130,
   [switch]$RequireIntegrated131,
   [switch]$RequireIntegrated132,
+  [switch]$RequireIntegrated133,
   [ValidateSet('none', 'probe', 'no_probe', 'error', 'timeout')][string]$CausalOutcome = 'none',
   [switch]$RecoveryDrill,
   [switch]$DualQuote,
@@ -42,7 +43,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $mailPort = if ($InbucketPort -eq 0) { $PortBase + 3 } else { $InbucketPort }
 $integrated130OrLater = $RequireIntegrated130 -or $RequireIntegrated131 -or
-  $RequireIntegrated132
+  $RequireIntegrated132 -or $RequireIntegrated133
 $report125OrLater = $RequireIntegrated125 -or $RequireIntegrated126 -or
   $RequireIntegrated127 -or $integrated130OrLater
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -61,13 +62,18 @@ if (@($RequireIntegrated112, $RequireIntegrated113, $RequireIntegrated114,
     $RequireIntegrated122, $RequireIntegrated123,
     $RequireIntegrated125, $RequireIntegrated126, $RequireIntegrated127,
     $RequireIntegrated130, $RequireIntegrated131,
-    $RequireIntegrated132).Where({ $_ }).Count -gt 1) {
+    $RequireIntegrated132, $RequireIntegrated133).Where({ $_ }).Count -gt 1) {
   throw 'Choose one exact integrated migration receipt'
 }
+if ($RequireIntegrated133) { $RequireIntegrated132 = $true }
 if ($RequireIntegrated132) { $RequireIntegrated131 = $true }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
 $causalMode = $RequireIntegrated132 -and $Spec -eq 'gate3-full.spec.ts'
-$refund132Mode = $RequireIntegrated132 -and $Spec -eq 'gate5-refund-12-11.spec.ts'
+$refund132Mode = $RequireIntegrated132 -and -not $RequireIntegrated133 -and
+  $Spec -eq 'gate5-refund-12-11.spec.ts'
+if ($RequireIntegrated133 -and (-not $causalMode -or $RecoveryDrill)) {
+  throw 'Exact 133 mode requires one causal browser case after owner source review'
+}
 if ($RecoveryDrill -and (-not $causalMode -or $CausalOutcome -ne 'probe' -or
     $env:ENVOI_GATE5_RECOVERY_DRILL -ne '1')) {
   throw 'Recovery drill requires an explicit exact-132 local causal selector'
@@ -80,10 +86,10 @@ if ($RequireIntegrated132 -and (-not ($causalMode -or $refund132Mode) -or
     ($causalMode -and $RefundRehearsal) -or $DualQuote -or $RetiredSupporter -or
     $RetiredSupporterReredaction -or $MoneyTransition -or $IssuerRecovery -or
     $Gate4Recovery -or $MobileTrace)) {
-  throw 'Exact 132 mode requires one selected causal or fictional refund desktop case'
+  throw 'Exact 132/133 mode requires one selected causal or fictional refund desktop case'
 }
 if ($CausalOutcome -ne 'none' -and -not $causalMode) {
-  throw 'Causal mode requires the exact 132 migration guard'
+  throw 'Causal mode requires the exact 132/133 migration guard'
 }
 if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
       'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts',
@@ -444,13 +450,23 @@ if ($report125OrLater) {
       'packages\db\migrations\20261124021500_gate2_screening_storage_write_fence.sql') -PathType Leaf)) {
     throw 'Exact 131 screening Storage fence migration 215 is absent'
   }
-  $expectedSourceCount = if ($RequireIntegrated132) { 132 }
+  $expectedSourceCount = if ($RequireIntegrated133) { 133 }
+    elseif ($RequireIntegrated132) { 132 }
     elseif ($RequireIntegrated131) { 131 }
     elseif ($RequireIntegrated130) { 130 }
     elseif ($RequireIntegrated127) { 127 }
     elseif ($RequireIntegrated126) { 126 } else { 125 }
   if (@(Get-ChildItem -LiteralPath (Join-Path $repo 'packages\db\migrations') -Filter '*.sql' -File).Count -ne $expectedSourceCount) {
     throw "Exact $expectedSourceCount migration source count differs"
+  }
+  if ($RequireIntegrated133) {
+    $budgetMigration = Join-Path $repo `
+      'packages\db\migrations\20261124021700_gate2_test_webhook_provider_read_budget.sql'
+    if (-not (Test-Path -LiteralPath $budgetMigration -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $budgetMigration -Algorithm SHA256).Hash -ne
+          '8A7C12BE02D4DBB3125E67B32D7EF6EC0D76E12FB5539780BF293AEB4E1103F1') {
+      throw 'Exact 133 Gate 2 TEST webhook read-budget migration 217 is absent or changed'
+    }
   }
 }
 if ($DualQuote) {
@@ -546,7 +562,8 @@ try {
   if ($RequireIntegrated131) {
     $screeningFence = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124021500') from supabase_migrations.schema_migrations"
-    $expectedScreening = if ($RequireIntegrated132) { '132|t' } else { '131|t' }
+    $expectedScreening = if ($RequireIntegrated133) { '133|t' }
+      elseif ($RequireIntegrated132) { '132|t' } else { '131|t' }
     if ($LASTEXITCODE -ne 0 -or $screeningFence -ne $expectedScreening) {
       throw "Exact 131 screening Storage fence was not applied: $screeningFence"
     }
@@ -555,16 +572,26 @@ try {
   if ($RequireIntegrated132) {
     $causalMigration = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124021600') from supabase_migrations.schema_migrations"
-    if ($LASTEXITCODE -ne 0 -or $causalMigration -ne '132|t') {
-      throw "Exact 132 probe deadline migration 216 was not applied: $causalMigration"
+    $expectedCausal = if ($RequireIntegrated133) { '133|t' } else { '132|t' }
+    if ($LASTEXITCODE -ne 0 -or $causalMigration -ne $expectedCausal) {
+      throw "Exact $expectedCausal probe deadline migration 216 was not applied: $causalMigration"
     }
-    Write-Output "Exact 132 applied probe deadline migration 216: $causalMigration"
+    Write-Output "Exact applied probe deadline migration 216: $causalMigration"
+  }
+  if ($RequireIntegrated133) {
+    $budgetReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
+      "select count(*),bool_or(version='20261124021700') from supabase_migrations.schema_migrations"
+    if ($LASTEXITCODE -ne 0 -or $budgetReceipt -ne '133|t') {
+      throw "Exact 133 Gate 2 TEST webhook read-budget migration 217 was not applied: $budgetReceipt"
+    }
+    Write-Output "Exact 133 applied TEST webhook read-budget migration 217: $budgetReceipt"
   }
   if ($RequireIntegrated118 -or $RequireIntegrated119 -or $RequireIntegrated122 -or
       $RequireIntegrated123 -or $report125OrLater) {
     $dualReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019100'),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100'),bool_or(version='20261124020200'),bool_or(version='20261124020300') from supabase_migrations.schema_migrations"
-    $expectedNamed = if ($RequireIntegrated132) { '132|t|t|t|t|t|t|t|t|t|t' }
+    $expectedNamed = if ($RequireIntegrated133) { '133|t|t|t|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated132) { '132|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated131) { '131|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t|t|t|t' }
@@ -627,7 +654,8 @@ try {
       $report125OrLater) {
     $storageReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
       "select count(*),bool_or(version='20261124019500'),bool_or(version='20261124019600'),bool_or(version='20261124019700'),bool_or(version='20261124019800'),bool_or(version='20261124019900'),bool_or(version='20261124020000'),bool_or(version='20261124020100') from supabase_migrations.schema_migrations"
-    $expected = if ($RequireIntegrated132) { '132|t|t|t|t|t|t|t' }
+    $expected = if ($RequireIntegrated133) { '133|t|t|t|t|t|t|t' }
+      elseif ($RequireIntegrated132) { '132|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated131) { '131|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated130) { '130|t|t|t|t|t|t|t' }
       elseif ($RequireIntegrated127) { '127|t|t|t|t|t|t|t' }
