@@ -245,8 +245,19 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
         await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
         await expect(visibleQuote).toHaveCount(0);
         if (dualQuote) await expect(visibleContrary).toHaveCount(0);
-        await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
+        await expect(action).toHaveCount(0);
+        const checkAgain = panel.getByRole("button", { name: "Check again" });
+        await expect(checkAgain).toBeVisible();
+        const recheck = page.waitForResponse((item) => item.url().endsWith(reportPath)
+          && item.status() === 404);
+        const staleDownload = page.waitForEvent("download", { timeout: 1500 })
+          .then(() => true, () => false);
+        await checkAgain.click();
+        expect((await recheck).headers()["cache-control"]).toBe("private, no-store");
+        expect(await staleDownload).toBe(false);
+        await expect(visibleQuote).toHaveCount(0);
         expect(downloads).toHaveLength(1);
+        expect(await seriousAxeViolations(page)).toEqual([]);
         await page.reload();
         await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
         return;
