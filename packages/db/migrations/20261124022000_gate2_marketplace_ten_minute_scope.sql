@@ -47,8 +47,7 @@ begin
         perform 1 from public.studies as study
         where study.id = new.study_id and study.length_minutes = 10
             and study.target_completes >= 10
-            and study.deadline_at > clock_timestamp()
-        for update;
+            and study.deadline_at > clock_timestamp();
         if not found then raise check_violation; end if;
     end if;
     return new;
