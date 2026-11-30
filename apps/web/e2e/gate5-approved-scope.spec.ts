@@ -156,10 +156,13 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     const currentScope = await page.request.get(scopePath);
     expect(currentScope.status()).toBe(200);
     expect(currentScope.headers()["cache-control"]).toBe("private, no-store");
-    expect(await currentScope.json()).toMatchObject({ studyId, state: "brief_ready",
+    const currentScopeBody: { deadlineAt: string } = await currentScope.json();
+    expect(currentScopeBody).toMatchObject({ studyId, state: "brief_ready",
       briefVersion: reviewed.briefVersion, guideDigest: reviewed.guideDigest,
-      criteriaDigest: reviewed.criteriaDigest, deadlineAt: approvalBody.deadlineAt,
+      criteriaDigest: reviewed.criteriaDigest,
       targetCompletes: 10, lengthMinutes: 10 });
+    expect(new Date(currentScopeBody.deadlineAt).getTime())
+      .toBe(new Date(String(approvalBody.deadlineAt)).getTime());
 
     const feasibilityPath = `/api/researcher/studies/${studyId}/feasibility`;
     const [availability] = await Promise.all([
