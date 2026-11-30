@@ -283,3 +283,128 @@ begin
     return new;
 end;
 $$;
+
+-- A quote frozen before this approval migration cannot be grandfathered into
+-- a new Checkout or fielding transition. Its immutable scope has no AAL2
+-- receipt, and approval deliberately refuses to certify an existing quote.
+create function internal.gate2_marketplace_quote_approved(supplied_quote_id uuid)
+returns boolean language sql volatile security definer set search_path = '' as $$
+    select exists (
+        select 1 from public.gate2_quote_snapshots as quote
+        join public.studies as study on study.id = quote.study_id
+        left join internal.gate2_marketplace_scope_approvals as approval
+            on approval.study_id = study.id
+        where quote.id = supplied_quote_id and (
+            quote.pricing_config_version < 101 or (
+                approval.study_id is not null
+                and study.length_minutes = 10
+                and study.target_completes >= 10
+                and study.deadline_at > pg_catalog.clock_timestamp()
+                and approval.length_minutes = study.length_minutes
+                and approval.target_completes = study.target_completes
+                and approval.deadline_at = study.deadline_at
+                and approval.brief_version = quote.brief_version
+                and approval.brief_version = (
+                    select max(brief.version) from public.brief_versions as brief
+                    where brief.study_id = study.id)
+                and approval.guide_digest = quote.guide_digest
+                and approval.guide_digest = public.gate2_guide_digest(study.id)
+                and approval.criteria_digest = public.gate2_criteria_digest(study.id)
+            )));
+$$;
+revoke all on function internal.gate2_marketplace_quote_approved(uuid)
+    from public, anon, authenticated, service_role;
+
+create or replace function internal.gate2_require_checkout_deadline()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+    if not internal.gate2_marketplace_quote_approved(new.quote_id)
+    then raise check_violation; end if;
+    return new;
+end;
+$$;
+
+create or replace function public.claim_gate2_checkout_intent(
+    supplied_study_id uuid, supplied_quote_id uuid
+) returns jsonb language plpgsql security definer set search_path = '' as $$
+declare
+    frozen public.gate2_quote_snapshots%rowtype;
+    intent internal.gate2_checkout_intents%rowtype;
+    checkout_id text;
+    observed_at timestamptz;
+begin
+    select * into frozen from public.gate2_quote_snapshots
+    where id = supplied_quote_id and study_id = supplied_study_id for update;
+    if not found then return jsonb_build_object('status', 'blocked'); end if;
+    -- This check precedes the known-Session early return and provider retry.
+    if not internal.gate2_marketplace_quote_approved(frozen.id)
+    then return jsonb_build_object('status', 'blocked'); end if;
+    select provider_checkout_id into checkout_id from public.gate2_payment_events
+    where quote_id = frozen.id and study_id = frozen.study_id
+        and event_kind = 'checkout_created';
+    if checkout_id is not null then return jsonb_build_object(
+        'status', 'known', 'checkoutId', checkout_id); end if;
+    observed_at := pg_catalog.clock_timestamp();
+    select * into intent from internal.gate2_checkout_intents
+    where quote_id = frozen.id for update;
+    if not found then
+        insert into internal.gate2_checkout_intents
+            (quote_id, study_id, idempotency_key, first_attempt_at,
+                lease_expires_at, attempts)
+        values (frozen.id, frozen.study_id, 'gate2-checkout:' || frozen.id::text,
+            observed_at, observed_at + interval '30 seconds', 1);
+        return jsonb_build_object('status', 'create',
+            'key', 'gate2-checkout:' || frozen.id::text);
+    end if;
+    if intent.first_attempt_at <= observed_at - interval '23 hours'
+        or intent.attempts >= 3 or intent.lease_expires_at > observed_at
+    then return jsonb_build_object('status', 'unavailable'); end if;
+    update internal.gate2_checkout_intents
+    set lease_expires_at = observed_at + interval '30 seconds',
+        attempts = attempts + 1 where quote_id = frozen.id;
+    return jsonb_build_object('status', 'create', 'key', intent.idempotency_key);
+end;
+$$;
+
+create or replace function internal.gate2_guard_fielding_deadline()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+    if new.state = 'fielding'
+        and exists (select 1 from public.gate2_quote_snapshots as quote
+            where quote.study_id = old.id and quote.pricing_config_version >= 101)
+        and (not exists (
+            select 1 from public.gate2_quote_snapshots as quote
+            join public.gate2_payment_events as payment
+                on payment.quote_id = quote.id and payment.event_kind = 'paid'
+            where quote.study_id = old.id and quote.pricing_config_version >= 101
+                and internal.gate2_marketplace_quote_approved(quote.id))
+            or exists (
+                select 1 from public.gate2_quote_snapshots as quote
+                join public.gate2_payment_events as payment
+                    on payment.quote_id = quote.id and payment.event_kind = 'paid'
+                where quote.study_id = old.id and quote.pricing_config_version >= 101
+                    and not internal.gate2_marketplace_quote_approved(quote.id)))
+    then raise check_violation; end if;
+    return new;
+end;
+$$;
+
+create or replace function public.launch_gate2_paid_study_checked(
+    supplied_study_id uuid, supplied_quote_id uuid,
+    supplied_provider_event_id text
+) returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+    target public.studies%rowtype;
+    frozen public.gate2_quote_snapshots%rowtype;
+begin
+    select * into target from public.studies
+        where id = supplied_study_id for update;
+    if not found then return false; end if;
+    select * into frozen from public.gate2_quote_snapshots
+        where id = supplied_quote_id and study_id = target.id for share;
+    if not found or not internal.gate2_marketplace_quote_approved(frozen.id)
+    then return false; end if;
+    return public.launch_gate2_paid_study(supplied_study_id,
+        supplied_quote_id, supplied_provider_event_id);
+end;
+$$;

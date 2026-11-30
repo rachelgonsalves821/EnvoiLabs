@@ -53,6 +53,72 @@ select throws_ok($$insert into public.gate2_quote_snapshots
       (select id from public.pricing_configs where version = 101),
       101, '[]', 8000, 400, '{}')$$,
     '23514', null, 'direct privileged quote insert needs an approved scope');
+-- Model a valid version-101 quote and intent that were committed before the
+-- additive approval migration. Disable only those new receipt triggers while
+-- seeding, then prove the live transition paths refuse the immutable legacy row.
+alter table public.gate2_quote_snapshots
+    disable trigger gate2_require_quote_deadline;
+set local role service_role;
+select ok(public.freeze_gate2_marketplace_quote(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select id from public.pricing_configs where version = 101), 101,
+    '[{"label":"Core questions","coreQuestionCount":4,"respondentCount":10,"unitPriceCents":200,"amountCents":8000}]',
+    8000, 400, '90200000-0000-4000-8000-000000000001') is not null,
+    'seeded pre-approval marketplace quote retains valid frozen economics');
+reset role;
+alter table public.gate2_quote_snapshots
+    enable trigger gate2_require_quote_deadline;
+select is(internal.gate2_marketplace_quote_approved(
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001')),
+    false, 'legacy quote without AAL2 receipt is not current for payment');
+alter table internal.gate2_checkout_intents
+    disable trigger gate2_require_checkout_deadline;
+insert into internal.gate2_checkout_intents (quote_id, study_id,
+    idempotency_key, first_attempt_at, lease_expires_at, attempts)
+select quote.id, quote.study_id, 'gate2-checkout:' || quote.id::text,
+    clock_timestamp(), clock_timestamp() + interval '30 seconds', 1
+from public.gate2_quote_snapshots as quote
+where quote.study_id = '90600000-0000-4000-8000-000000000001';
+alter table internal.gate2_checkout_intents
+    enable trigger gate2_require_checkout_deadline;
+set local role service_role;
+select is(public.claim_gate2_checkout_intent(
+    '90600000-0000-4000-8000-000000000001',
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001')) ->> 'status',
+    'blocked', 'pre-approval intent cannot retry a provider create');
+reset role;
+insert into public.gate2_payment_events (quote_id, study_id,
+    provider_checkout_id, provider_event_id, event_kind, amount_cents,
+    currency, provider_observed_at)
+select quote.id, quote.study_id, 'cs_test_preapproval',
+    'checkout-created:preapproval', 'checkout_created', quote.total_cents,
+    'usd', clock_timestamp()
+from public.gate2_quote_snapshots as quote
+where quote.study_id = '90600000-0000-4000-8000-000000000001';
+set local role service_role;
+select is(public.claim_gate2_checkout_intent(
+    '90600000-0000-4000-8000-000000000001',
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001')) ->> 'status',
+    'blocked', 'known pre-approval Session cannot bypass the scope receipt');
+select is(public.launch_gate2_paid_study_checked(
+    '90600000-0000-4000-8000-000000000001',
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    'paid:pre-approval'), false,
+    'pre-approval quote cannot launch through checked service');
+reset role;
+select throws_ok($$update internal.gate2_checkout_intents
+    set attempts = 2 where study_id =
+        '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'direct intent retry cannot bypass missing approval');
+update public.studies set state = 'awaiting_payment'
+where id = '90600000-0000-4000-8000-000000000001';
+select throws_ok($$update public.studies set state = 'fielding'
+    where id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'direct fielding transition cannot bypass missing approval');
 rollback to savepoint quote_without_approval;
 
 set local request.jwt.claims =
