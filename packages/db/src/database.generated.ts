@@ -1773,6 +1773,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      approve_gate2_marketplace_scope: {
+        Args: {
+          supplied_brief_version: number
+          supplied_deadline_at: string
+          supplied_guide_digest: string
+          supplied_study_id: string
+        }
+        Returns: boolean
+      }
       attest_gate3_analyst_snapshot: {
         Args: {
           supplied_actor_auth_user_id: string
@@ -2349,6 +2358,10 @@ export type Database = {
       }
       read_gate2_marketplace_feasibility: {
         Args: { supplied_auth_user_id: string; supplied_study_id: string }
+        Returns: Json
+      }
+      read_gate2_marketplace_scope_draft: {
+        Args: { supplied_study_id: string }
         Returns: Json
       }
       read_gate2_referral_self: { Args: never; Returns: Json }

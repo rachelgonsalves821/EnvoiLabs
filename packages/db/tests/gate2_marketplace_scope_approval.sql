@@ -1,0 +1,132 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+set local search_path = public, extensions;
+select no_plan();
+
+update public.studies set state = 'draft', target_completes = 10,
+    length_minutes = 15, deadline_at = null
+where id = '90600000-0000-4000-8000-000000000001';
+insert into public.brief_versions (study_id, version, brief_json, created_by)
+values ('90600000-0000-4000-8000-000000000001', 1,
+    '{"targetCompletes":10,"coreQuestions":["First question?","Second question?","Third question?","Fourth question?"]}',
+    '90400000-0000-4000-8000-000000000001');
+insert into public.guide_questions (study_id, position, text)
+values ('90600000-0000-4000-8000-000000000001', 1, 'First question?'),
+    ('90600000-0000-4000-8000-000000000001', 2, 'Second question?'),
+    ('90600000-0000-4000-8000-000000000001', 3, 'Third question?'),
+    ('90600000-0000-4000-8000-000000000001', 4, 'Fourth question?');
+create temporary table scope_review as select
+    public.gate2_guide_digest('90600000-0000-4000-8000-000000000001')
+        as guide_digest,
+    clock_timestamp() + interval '3 days' as deadline_at;
+grant select on scope_review to authenticated;
+
+select ok(not has_function_privilege('anon',
+    'public.approve_gate2_marketplace_scope(uuid,integer,text,timestamptz)',
+    'EXECUTE'), 'anonymous cannot approve a marketplace scope');
+select ok(not has_function_privilege('service_role',
+    'public.approve_gate2_marketplace_scope(uuid,integer,text,timestamptz)',
+    'EXECUTE'), 'generic service role cannot impersonate an AAL2 approval');
+select ok(not has_function_privilege('anon',
+    'public.read_gate2_marketplace_scope_draft(uuid)', 'EXECUTE'),
+    'anonymous cannot read private draft scope');
+select ok(not has_table_privilege('authenticated',
+    'internal.gate2_marketplace_scope_approvals', 'INSERT'),
+    'authenticated user cannot self-certify the private approval row');
+
+savepoint quote_without_approval;
+update public.studies set state = 'brief_ready', length_minutes = 10,
+    deadline_at = (select deadline_at from scope_review)
+where id = '90600000-0000-4000-8000-000000000001';
+select throws_ok($$insert into public.gate2_quote_snapshots
+    (study_id, brief_version, guide_digest, pricing_config_id,
+     pricing_config_version, line_items_json, total_cents,
+     incentive_cents_per_complete, feasibility_json)
+    values ('90600000-0000-4000-8000-000000000001', 1,
+      (select guide_digest from scope_review),
+      (select id from public.pricing_configs where version = 101),
+      101, '[]', 8000, 400, '{}')$$,
+    '23514', null, 'direct privileged quote insert needs an approved scope');
+rollback to savepoint quote_without_approval;
+
+set local request.jwt.claims =
+    '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal1"}';
+set local role authenticated;
+select throws_ok($$select public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001')$$,
+    '42501', null, 'AAL1 cannot read private draft scope');
+select throws_ok($$select public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    (select deadline_at from scope_review))$$,
+    '42501', null, 'AAL1 researcher cannot approve paid scope');
+reset role;
+set local request.jwt.claims =
+    '{"sub":"90300000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+set local role authenticated;
+select is(public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001'), null::jsonb,
+    'another account cannot read the researcher scope');
+select throws_ok($$select public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    (select deadline_at from scope_review))$$,
+    '42501', null, 'AAL2 non-researcher cannot approve another study');
+reset role;
+set local request.jwt.claims =
+    '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+set local role authenticated;
+select is(public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001') ->> 'guideDigest',
+    (select guide_digest from scope_review),
+    'researcher reads the canonical digest for explicit confirmation');
+select is(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    repeat('a', 64), (select deadline_at from scope_review)), false,
+    'reviewed guide digest must equal the current canonical guide');
+select is(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    clock_timestamp() - interval '1 minute'), false,
+    'elapsed researcher deadline cannot be approved');
+select ok(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    (select deadline_at from scope_review)),
+    'AAL2 researcher approves current brief, guide and explicit deadline');
+select ok(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from scope_review),
+    (select deadline_at from scope_review)),
+    'identical confirmation retries without a second receipt');
+reset role;
+select is((select count(*) from internal.gate2_marketplace_scope_approvals
+    where study_id = '90600000-0000-4000-8000-000000000001'),
+    1::bigint, 'one immutable scope approval is stored');
+select is((select state from public.studies
+    where id = '90600000-0000-4000-8000-000000000001'),
+    'brief_ready', 'approval advances the draft to feasibility-ready');
+select is((select length_minutes from public.studies
+    where id = '90600000-0000-4000-8000-000000000001'),
+    10, 'approval makes the marketplace interview ten minutes');
+select throws_ok($$update public.studies set deadline_at = clock_timestamp() + interval '4 days'
+    where id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'privileged direct write cannot extend approved deadline');
+select throws_ok($$update public.guide_questions set text = 'Changed question'
+    where study_id = '90600000-0000-4000-8000-000000000001' and position = 1$$,
+    '23514', null, 'privileged direct write cannot change approved guide');
+select throws_ok($$update public.brief_versions set brief_json = '{}'
+    where study_id = '90600000-0000-4000-8000-000000000001' and version = 1$$,
+    '23514', null, 'privileged direct write cannot change approved brief');
+select throws_ok($$insert into public.criteria
+    (study_id, kind, attribute_key, operator, value_json, text)
+    values ('90600000-0000-4000-8000-000000000001',
+      'must', 'age', 'gte', '18', 'Over 18')$$,
+    '23514', null, 'privileged direct write cannot change approved screen');
+select throws_ok($$update internal.gate2_marketplace_scope_approvals
+    set guide_digest = repeat('b', 64)
+    where study_id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'scope receipt itself is append-only');
+
+select * from finish();
+rollback;

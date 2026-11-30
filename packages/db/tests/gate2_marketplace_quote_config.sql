@@ -16,7 +16,8 @@ update public.studies set state = 'brief_ready', target_completes = 10,
     length_minutes = 10
 where id = '90600000-0000-4000-8000-000000000001';
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('90600000-0000-4000-8000-000000000001', 1, '{}',
+values ('90600000-0000-4000-8000-000000000001', 1,
+    '{"targetCompletes":10,"coreQuestions":["Marketplace question 1","Marketplace question 2","Marketplace question 3","Marketplace question 4","Marketplace question 5"]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 select '90600000-0000-4000-8000-000000000001', position,
@@ -79,6 +80,25 @@ select throws_ok($$select public.freeze_gate2_quote(
     '[{"label":"Core questions","coreQuestionCount":5,"respondentCount":10,"unitPriceCents":200,"amountCents":10000}]',
     10000, 500, '{"expectedCompletes":10,"hours":24}')$$,
     '23514', null, 'legacy privileged writer cannot insert invented fill time');
+reset role;
+update public.studies set state = 'draft', length_minutes = 15,
+    deadline_at = null
+where id = '90600000-0000-4000-8000-000000000001';
+create temporary table approved_scope_input as
+select public.gate2_guide_digest(
+    '90600000-0000-4000-8000-000000000001') as digest,
+    clock_timestamp() + interval '3 days' as deadline_at;
+grant select on approved_scope_input to authenticated;
+set local request.jwt.claims =
+    '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+set local role authenticated;
+select ok(public.approve_gate2_marketplace_scope(
+    '90600000-0000-4000-8000-000000000001', 1,
+    (select digest from approved_scope_input),
+    (select deadline_at from approved_scope_input)),
+    'AAL2 researcher confirms the exact guide and future fieldwork deadline');
+reset role;
+set local role service_role;
 select ok(public.freeze_gate2_marketplace_quote(
     '90600000-0000-4000-8000-000000000001', 1,
     (select id from public.pricing_configs where version = 101), 101,
@@ -106,17 +126,10 @@ select throws_ok($$update public.studies set length_minutes = 15
 select throws_ok($$update public.studies set target_completes = 11
     where id = '90600000-0000-4000-8000-000000000001'$$,
     '23514', null, 'frozen marketplace quote keeps its purchased slot count');
-update public.studies set deadline_at = clock_timestamp() - interval '1 minute'
-where id = '90600000-0000-4000-8000-000000000001';
-set local role service_role;
-select throws_ok($$select public.claim_gate2_checkout_intent(
-    '90600000-0000-4000-8000-000000000001',
-    (select id from public.gate2_quote_snapshots
-        where study_id = '90600000-0000-4000-8000-000000000001'))$$,
-    '23514', null, 'elapsed quote cannot claim a fresh provider Checkout');
-reset role;
-update public.studies set deadline_at = clock_timestamp() + interval '3 days'
-where id = '90600000-0000-4000-8000-000000000001';
+select throws_ok($$update public.studies
+    set deadline_at = clock_timestamp() - interval '1 minute'
+    where id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'approved quote cannot move its fieldwork deadline');
 set local role service_role;
 select throws_ok($$select public.freeze_gate2_marketplace_quote(
     '90600000-0000-4000-8000-000000000001', 1,

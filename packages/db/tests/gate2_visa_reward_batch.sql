@@ -30,6 +30,25 @@ select ok(not has_table_privilege('service_role',
     and not has_column_privilege('authenticated', 'public.payouts',
         'amount_cents', 'SELECT'),
     'mock marker writes and raw payout amounts are unavailable to clients');
+reset role;
+-- Legacy payout/report fixtures bypass only the interactive approval step;
+-- their frozen quote still has a matching immutable scope receipt.
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, target_completes,
+     length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+    study.target_completes, 10, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.state in ('brief_ready', 'awaiting_payment')
+    and study.length_minutes = 10
+    and study.target_completes >= 10 and study.deadline_at > clock_timestamp()
+    and exists (select 1 from public.brief_versions
+        where study_id = study.id and version = 1)
+    and exists (select 1 from public.guide_questions
+        where study_id = study.id)
+    and not exists (select 1 from internal.gate2_marketplace_scope_approvals
+        where study_id = study.id);
 set local role service_role;
 select is(count(public.freeze_gate2_marketplace_quote(id, 1,
     (select id from public.pricing_configs where version = 101), 101,

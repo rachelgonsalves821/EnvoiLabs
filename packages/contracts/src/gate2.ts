@@ -4,6 +4,25 @@ import { cents, exampleDate, exampleId, exampleRow, id, positive, row, text, tim
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const exampleDigest = "a".repeat(64);
 
+export const ApproveMarketplaceScopeRequestSchema = withExample(z.strictObject({
+  briefVersion: z.int().positive(),
+  guideDigest: digest,
+  deadlineAt: timestamp,
+}), { briefVersion: 1, guideDigest: exampleDigest, deadlineAt: exampleDate });
+
+export const MarketplaceScopeDraftSchema = withExample(z.strictObject({
+  studyId: id,
+  state: z.string(),
+  briefVersion: z.int().positive().nullable(),
+  guideDigest: digest.nullable(),
+  targetCompletes: z.int().positive(),
+  coreQuestionCount: z.int().nonnegative(),
+  lengthMinutes: z.int().positive(),
+  deadlineAt: timestamp.nullable(),
+}), { studyId: exampleId, state: "draft", briefVersion: 1,
+  guideDigest: exampleDigest, targetCompletes: 10,
+  coreQuestionCount: 4, lengthMinutes: 15, deadlineAt: null });
+
 export const MarketplaceFeasibilitySchema = withExample(z.strictObject({
   studyId: id,
   eligibleProfileCount: z.int().nonnegative(),
