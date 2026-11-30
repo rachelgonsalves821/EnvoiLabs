@@ -29,11 +29,16 @@ test.describe("signed-in TEST Checkout return", () => {
 
     const studyId = randomUUID();
     const quoteId = randomUUID();
-    let currentStatus: "checkout_created" | "paid" = "checkout_created";
+    let currentStatus: "checkout_created" | "paid" | "withheld" = "checkout_created";
     let receiptReads = 0;
     let checkoutPosts = 0;
     await page.route(`**/api/researcher/studies/${studyId}/receipt`, async (route) => {
       receiptReads++;
+      if (currentStatus === "withheld") {
+        await route.fulfill({ status: 404, contentType: "application/json",
+          headers: { "cache-control": "private, no-store" }, body: '{"ok":false}' });
+        return;
+      }
       await route.fulfill({ status: 200, contentType: "application/json",
         headers: { "cache-control": "private, no-store" },
         body: JSON.stringify({ studyId, quoteId, totalCents: 8000,
@@ -75,6 +80,10 @@ test.describe("signed-in TEST Checkout return", () => {
       await page.goto(`/app/studies/${studyId}/checkout-return?checkout=cancelled`);
       await expect(page.getByText("You left TEST checkout.", { exact: false })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: "Recorded payment status: paid." })).toBeVisible();
+      currentStatus = "withheld";
+      await page.getByRole("button", { name: "Refresh current receipt" }).click();
+      await expect(page.getByRole("status").filter({ hasText: "current receipt is unavailable" })).toBeVisible();
+      await expect(page.getByText("Recorded payment status: paid.")).toHaveCount(0);
     } finally {
       await service.from("researchers").delete().eq("auth_user_id", account.data.user.id);
       await service.from("organizations").delete().eq("id", organization.data.id);
