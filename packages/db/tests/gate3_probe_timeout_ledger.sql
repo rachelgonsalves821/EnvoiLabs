@@ -59,6 +59,12 @@ select ok(not has_function_privilege('authenticated',
 select ok(not has_function_privilege('authenticated',
     'public.record_gate3_probe_timeout_for_answer(uuid)', 'EXECUTE'),
     'respondents cannot resolve a targeted private timeout');
+select ok(not has_function_privilege('anon',
+    'public.record_gate3_probe_timeout(uuid,uuid)', 'EXECUTE'),
+    'anonymous callers cannot record a private timeout');
+select ok(not has_function_privilege('anon',
+    'public.record_gate3_probe_timeout_for_answer(uuid)', 'EXECUTE'),
+    'anonymous callers cannot resolve a targeted private timeout');
 select ok(not has_function_privilege('authenticated',
     'public.list_gate3_probe_due(integer)', 'EXECUTE'),
     'respondents cannot enumerate private overdue answers');
@@ -517,6 +523,24 @@ select is((select count(*) from jsonb_array_elements(
     where item ->> 'outcome' = 'withheld'), 3::bigint,
     'the three old opportunities remain withheld after a new qualified answer');
 reset role;
+savepoint regranted_old_timeout;
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-timeout-revoke');
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
+    'synthetic-timeout-regrant');
+set local role service_role;
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-00000000000e') ->> 'status', 'stale',
+    'regrant cannot time out an answer from the previous grant receipt');
+reset role;
+select is((select count(*) from internal.gate3_probe_turns
+    where answer_id = 'a9720000-0000-4000-8000-00000000000e'),
+    0::bigint, 'regrant creates no turn for the old qualified answer');
+rollback to savepoint regranted_old_timeout;
 delete from public.answers where id = 'a9720000-0000-4000-8000-000000000009';
 select is((select count(*) from internal.gate3_probe_opportunities
     where study_id = '90600000-0000-4000-8000-000000000001'),
