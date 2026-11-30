@@ -56,8 +56,8 @@ payment made” label and continues to forbid a delivery/receipt claim. The
 12/11 refund case scopes “No card charged” and the fictional $10 one-slot
 refund label to signed-in tracking. The protected TEST Visa route remains
 default-off, preview-only and pinned to one intent; a focused test proves its
-disabled flag calls neither batch nor referral issuer. These are source and
-unit checks until a fresh integrated browser stack runs. The current researcher
+disabled flag calls neither batch nor referral issuer. The three selected
+exact-133 local browser cases have since passed as recorded above. The current researcher
 study form still launches with `skip_payment: true`, while this case creates a
 frozen quote and paid observation through an injected fictional provider.
 Consequently, a researcher-visible $100 Checkout screen and real payment are
@@ -69,7 +69,8 @@ hash before startup, then an applied 133/217 receipt in any future local run.
 The new selector refused an exact 132-file source and an exact 133-file source
 paired with the older 132 build receipt; both refusals occurred before Auth,
 Docker, or a browser. This is preflight evidence only. Gate 2/3's corrected
-causal source and an actual 133 browser run are still pending.
+causal source and a passing 133 registered-worker browser run are still pending;
+the separate 133 marketplace cases have passed.
 
 **133-migration causal rerun plan (pending owner fixes):** Coordinator source
 `7686a3d` has 133 migration files through migration 217 and Gate 3's
