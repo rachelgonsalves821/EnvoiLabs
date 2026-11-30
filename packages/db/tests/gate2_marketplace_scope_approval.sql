@@ -144,6 +144,31 @@ select throws_ok($$update internal.gate2_marketplace_scope_approvals
     set guide_digest = repeat('b', 64)
     where study_id = '90600000-0000-4000-8000-000000000001'$$,
     '23514', null, 'scope receipt itself is append-only');
+select throws_ok($$delete from internal.gate2_marketplace_scope_approvals
+    where study_id = '90600000-0000-4000-8000-000000000001'$$,
+    '23514', null, 'direct approval deletion cannot erase current scope');
+
+savepoint scope_parent_erasure;
+insert into public.studies (id, organization_id, title, state,
+    target_completes, length_minutes, deadline_at)
+values ('a9c30000-0000-4000-8000-000000000001',
+    '90100000-0000-4000-8000-000000000001',
+    'Fictional disposable scope', 'draft', 10, 10,
+    clock_timestamp() + interval '1 day');
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, criteria_digest,
+     target_completes, length_minutes, deadline_at, approved_by)
+select study.id, 1, repeat('a', 64), repeat('b', 64),
+    study.target_completes, study.length_minutes, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where id = 'a9c30000-0000-4000-8000-000000000001';
+delete from public.studies
+where id = 'a9c30000-0000-4000-8000-000000000001';
+select is((select count(*) from internal.gate2_marketplace_scope_approvals
+    where study_id = 'a9c30000-0000-4000-8000-000000000001'),
+    0::bigint, 'parent study deletion cascades to its private scope receipt');
+rollback to savepoint scope_parent_erasure;
 
 select * from finish();
 rollback;

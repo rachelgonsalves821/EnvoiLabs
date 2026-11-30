@@ -31,6 +31,11 @@ revoke all on internal.gate2_marketplace_scope_approvals
 create function internal.gate2_immutable_scope_approval()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+    -- An FK cascade runs after the parent study is deleted. Permit only that
+    -- erasure path; a direct delete while the study exists stays forbidden.
+    if tg_op = 'DELETE' and not exists (select 1 from public.studies
+        where id = old.study_id)
+    then return old; end if;
     raise check_violation;
 end;
 $$;
