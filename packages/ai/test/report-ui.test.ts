@@ -69,6 +69,24 @@ describe("researcher report display and export flow", () => {
     expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
   });
 
+  it("lets an export-time withdrawal denial defeat a later-started stale visibility read", async () => {
+    let resolveExport: (value: unknown) => void = () => undefined;
+    let resolveVisibility: (value: unknown) => void = () => undefined;
+    const port = { readCurrent: vi.fn().mockResolvedValueOnce(current)
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveExport = resolve; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveVisibility = resolve; })) };
+    const controller = new ReportUiController(port, studyId);
+    await controller.refresh();
+    const exportPending = controller.requestExport();
+    const visibilityPending = controller.refresh();
+    resolveExport(null); // Withdrawn source reaches export first.
+    expect(await exportPending).toBeNull();
+    resolveVisibility(current); // Older positive source snapshot arrives later.
+    expect(await visibilityPending).toEqual({ kind: "withheld", canExport: false });
+    expect(JSON.stringify(controller.getState())).not.toContain("ordered");
+    expect(await controller.requestExport()).toBeNull();
+  });
+
   it("keeps the directional label, counts, price and Unicode quote in a safe small-study CSV", async () => {
     const safe = { ...current, summary: { ...current.summary,
       executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",

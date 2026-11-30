@@ -30,15 +30,21 @@ export class ReportUiController {
     for (const listener of this.listeners) listener(state);
   }
 
+  /** Any denied current read invalidates older positive reads, regardless of response order. */
+  private withhold(): ReportUiState {
+    ++this.generation;
+    this.setState({ kind: "withheld", canExport: false });
+    return this.state;
+  }
+
   /** Clears old claims while rechecking; an older response cannot restore them. */
   async refresh(): Promise<ReportUiState> {
     const request = ++this.generation;
     this.setState({ kind: "loading", canExport: false });
     const result = await readReportDisplay(this.port, this.studyId);
+    if (result.kind !== "ready") return this.withhold();
     if (request !== this.generation) return this.state;
-    this.setState(result.kind === "ready"
-      ? { kind: "ready", canExport: true, report: result.report }
-      : { kind: "withheld", canExport: false });
+    this.setState({ kind: "ready", canExport: true, report: result.report });
     return this.state;
   }
 
@@ -51,11 +57,10 @@ export class ReportUiController {
     const request = ++this.generation;
     try {
       const result = await readReportDisplay(this.port, this.studyId);
+      if (result.kind !== "ready") return this.withhold();
       if (request !== this.generation) return this.state;
-      this.setState(result.kind === "ready"
-        ? { kind: "ready", canExport: previouslyReviewed
-          && JSON.stringify(result.report) === JSON.stringify(visible), report: result.report }
-        : { kind: "withheld", canExport: false });
+      this.setState({ kind: "ready", canExport: previouslyReviewed
+        && JSON.stringify(result.report) === JSON.stringify(visible), report: result.report });
       return this.state;
     } finally { this.revalidating = false; }
   }
@@ -67,11 +72,11 @@ export class ReportUiController {
     const request = ++this.generation;
     this.setState({ kind: "loading", canExport: false });
     const display = await readReportDisplay(this.port, this.studyId);
-    if (request !== this.generation) return null;
     if (display.kind !== "ready") {
-      this.setState({ kind: "withheld", canExport: false });
+      this.withhold();
       return null;
     }
+    if (request !== this.generation) return null;
     const fresh = display.report;
     this.setState({ kind: "ready", report: fresh, canExport: true });
     return fresh.reportId === visible.reportId
