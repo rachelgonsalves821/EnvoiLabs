@@ -80,7 +80,7 @@ it("discards a pending CSV when its panel unmounts before the authorized read se
 });
 
 it("does not start a report read for a stale panel and saves only a current result", async () => {
-  const controller = { requestExport: vi.fn(async () => "fictional,current,quote") } as ReportPanelController;
+  const controller = { requestExport: vi.fn(async () => "fictional,current,quote") } as unknown as ReportPanelController;
   const save = vi.fn();
   expect(await requestMountedReportExport(controller, () => false, save)).toBe("stale");
   expect(controller.requestExport).not.toHaveBeenCalled();
