@@ -17,10 +17,13 @@ not a fourth mandatory run if the full typed case passes its same-key assertions
 The refund fixture seeds eleven quality-hold sessions directly, so it proves
 ledger and researcher display rather than eleven respondent journeys. All money
 remains simulated; the TEST Visa route is off and no real issuer order is made.
-The existing exact-133 runner selector is causal-only, and the marketplace
-selector currently stops at exact 131. A later reviewed runner change and a
-source-bound original-font build are required before any of these can be called
-an exact-133 runtime result. Prior 131 voice and 132 refund receipts remain
+The owned exact-133 runner now admits only these three guarded marketplace
+modes in addition to the causal selector. It requires exact migration 216/217
+source and applied receipts, plus the same source/lock/BUILD_ID/browser-chunk
+clock-enabled build receipt used by the causal runner. This source-only guard
+has not run a 133 browser or database; a coordinator-integrated clean source
+and original-font rebuild are required before runtime acceptance. Prior 131
+voice and 132 refund receipts remain
 historical, while the 132 registered-worker probe/timeout failures remain red.
 
 **133 selector source check, 2026-11-29:** Gate 5's default-off runner now

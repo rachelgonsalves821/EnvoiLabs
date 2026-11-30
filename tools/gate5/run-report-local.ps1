@@ -71,14 +71,24 @@ if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
 $causalMode = $RequireIntegrated132 -and $Spec -eq 'gate3-full.spec.ts'
 $refund132Mode = $RequireIntegrated132 -and -not $RequireIntegrated133 -and
   $Spec -eq 'gate5-refund-12-11.spec.ts'
-if ($RequireIntegrated133 -and (-not $causalMode -or $RecoveryDrill)) {
-  throw 'Exact 133 mode requires one causal browser case after owner source review'
+$marketplace133Mode = $RequireIntegrated133 -and $CausalOutcome -eq 'none' -and
+  (($Spec -eq 'gate2-marketplace.spec.ts' -and $FullWalkthrough -and
+    -not $RefundRehearsal -and -not $IssuerRecovery) -or
+   ($Spec -eq 'gate5-refund-12-11.spec.ts' -and $RefundRehearsal -and
+    -not $FullWalkthrough -and -not $VoiceCompletion -and -not $IssuerRecovery))
+if ($RequireIntegrated133 -and (-not ($causalMode -or $marketplace133Mode) -or
+    $RecoveryDrill -or $Project -ne 'desktop-chromium' -or
+    $PortBase -ne 54321 -or ($marketplace133Mode -and
+      ($DualQuote -or $RetiredSupporter -or $RetiredSupporterReredaction -or
+       $MoneyTransition -or $Gate4Recovery -or $MobileTrace)))) {
+  throw 'Exact 133 mode requires one causal, full typed, paid voice or 12/11 refund desktop case'
 }
 if ($RecoveryDrill -and (-not $causalMode -or $CausalOutcome -ne 'probe' -or
     $env:ENVOI_GATE5_RECOVERY_DRILL -ne '1')) {
   throw 'Recovery drill requires an explicit exact-132 local causal selector'
 }
-if ($RequireIntegrated132 -and (-not ($causalMode -or $refund132Mode) -or
+if ($RequireIntegrated132 -and -not $marketplace133Mode -and
+    (-not ($causalMode -or $refund132Mode) -or
     ($causalMode -and $CausalOutcome -eq 'none') -or
     ($refund132Mode -and ($CausalOutcome -ne 'none' -or -not $RefundRehearsal)) -or
     $Project -ne 'desktop-chromium' -or
@@ -91,7 +101,8 @@ if ($RequireIntegrated132 -and (-not ($causalMode -or $refund132Mode) -or
 if ($CausalOutcome -ne 'none' -and -not $causalMode) {
   throw 'Causal mode requires the exact 132/133 migration guard'
 }
-if ($RequireIntegrated131 -and ($Spec -notin @('gate3-full.spec.ts',
+if ($RequireIntegrated131 -and -not $marketplace133Mode -and
+    ($Spec -notin @('gate3-full.spec.ts',
       'researcher/mounted-report.spec.ts', 'gate2-marketplace.spec.ts',
       'gate5-refund-12-11.spec.ts') -or
     $Project -ne 'desktop-chromium' -or $PortBase -ne 54321 -or
@@ -292,10 +303,19 @@ if ($causalMode) {
       $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or $env:INNGEST_ENV) {
     throw 'Causal runner requires a clock-enabled local build and no model or hosted keys'
   }
+}
+if ($marketplace133Mode -and
+    ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'true' -or
+     $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
+     $env:TREMENDOUS_TEST_API_KEY -or $env:STRIPE_SECRET_KEY -or
+     $env:VERCEL_ENV -or $env:OPENAI_API_KEY -or $env:GROQ_API_KEY)) {
+  throw 'Exact 133 fictional marketplace requires the clock-bound local build and disabled provider/hosted keys'
+}
+if ($causalMode -or $marketplace133Mode) {
   $buildRoot = Join-Path $repo 'apps\web\.next'
   $buildReceiptPath = Join-Path $buildRoot 'gate5-causal-build-receipt.json'
   if (-not (Test-Path -LiteralPath $buildReceiptPath -PathType Leaf)) {
-    throw 'Causal runner requires a source-bound build receipt before service startup'
+    throw 'Exact 133/causal runner requires a source-bound build receipt before service startup'
   }
   $buildReceipt = Get-Content -LiteralPath $buildReceiptPath -Raw | ConvertFrom-Json
   $sourceCommit = (& git -C $repo rev-parse HEAD).Trim()
@@ -313,14 +333,16 @@ if ($causalMode) {
       -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
       $buildReceipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
       -not (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
-    throw 'Causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
+    throw 'Exact 133/causal build receipt does not match pinned source, lockfile, build ID, clock or browser chunk'
   }
   $dirtyRuntime = @(& git -C $repo status --porcelain -- apps/web/app apps/web/components `
     apps/web/server packages/contracts/src packages/core/src packages/db/src `
     packages/services/src packages/ai/src pnpm-lock.yaml)
   if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
-    throw 'Causal app runtime source is dirty after the recorded build'
+    throw 'Exact 133/causal app runtime source is dirty after the recorded build'
   }
+}
+if ($causalMode) {
   $inngestCli = 'C:\Users\Rachel\Downloads\Agents\Labs\envoilabs-expiry-smoke\inngest.exe'
   if (-not (Test-Path -LiteralPath $inngestCli -PathType Leaf) -or
       (Get-FileHash -LiteralPath $inngestCli -Algorithm SHA256).Hash -ne
@@ -460,9 +482,12 @@ if ($report125OrLater) {
     throw "Exact $expectedSourceCount migration source count differs"
   }
   if ($RequireIntegrated133) {
+    $deadlineMigration = Join-Path $repo `
+      'packages\db\migrations\20261124021600_gate1_probe_processing_deadline.sql'
     $budgetMigration = Join-Path $repo `
       'packages\db\migrations\20261124021700_gate2_test_webhook_provider_read_budget.sql'
-    if (-not (Test-Path -LiteralPath $budgetMigration -PathType Leaf) -or
+    if (-not (Test-Path -LiteralPath $deadlineMigration -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $budgetMigration -PathType Leaf) -or
         (Get-FileHash -LiteralPath $budgetMigration -Algorithm SHA256).Hash -ne
           '8A7C12BE02D4DBB3125E67B32D7EF6EC0D76E12FB5539780BF293AEB4E1103F1') {
       throw 'Exact 133 Gate 2 TEST webhook read-budget migration 217 is absent or changed'
