@@ -49,6 +49,9 @@ export interface ProbeDecisionPort {
 /** Gate 2 binds this to begin_gate3_probe_turn_with_clock using verified claims. */
 export interface SavedAnswerProbePort extends ProbeDecisionPort {
   beginCurrentTurn(answerId: string): Promise<string | null>;
+  /** Locked, ID-only terminal path; Platform rechecks current source and consent. */
+  recordTimeout(answerId: string): Promise<{ status: "committed"; value: CommittedProbe } |
+    { status: "not_due" | "stale" | "unavailable" }>;
 }
 
 /** Matches Gate 2's checked, ID-only ready selector. Gate 2 derives all three
@@ -145,6 +148,14 @@ export async function dispatchSavedProbeAnswer(port: SavedAnswerProbePort, provi
   try {
     const turnId = await port.beginCurrentTurn(answerId);
     if (!turnId) return { status: "stale" };
+    const settleTimeout = async (ready?: ReadyProbeTurn): Promise<ProbeIntegrationResult> => {
+      const terminal = await port.recordTimeout(answerId);
+      if (terminal.status !== "committed") return { status: "stale" };
+      const saved = committedSnapshot(terminal.value, sessionId, turnId);
+      return saved && saved.answerId === answerId
+        && (!ready || sameCommittedTurn(ready, saved))
+        ? { status: "committed", value: saved } : { status: "stale" };
+    };
     const prior = await port.readCommitted(sessionId, turnId);
     if (prior) {
       const saved = committedSnapshot(prior, sessionId, turnId);
@@ -152,11 +163,13 @@ export async function dispatchSavedProbeAnswer(port: SavedAnswerProbePort, provi
         ? { status: "committed", value: saved } : { status: "stale" };
     }
     const ready = await port.readReadyTurn(sessionId, turnId);
-    if (!ready || ready.turn.sessionId !== sessionId || ready.turn.answerId !== answerId
+    if (!ready) return settleTimeout();
+    if (ready.turn.sessionId !== sessionId || ready.turn.answerId !== answerId
       || ready.turn.turnId !== turnId) return { status: "stale" };
     // runProbeDecision re-reads current source/consent before provider dispatch,
     // and the Platform commit compares the same identities again after it.
     const result = await runProbeDecision(port, provider, sessionId, turnId, timeoutMs, now);
+    if (result.status === "stale") return settleTimeout(ready);
     return result.status === "committed" && result.value.answerId !== answerId
       ? { status: "stale" } : result;
   } catch { return { status: "unavailable" }; }

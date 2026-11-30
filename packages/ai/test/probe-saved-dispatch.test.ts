@@ -33,6 +33,7 @@ function fixture() {
       return { status: "committed" as const, value: saved };
     }),
     markShown: vi.fn(async () => "recorded" as const),
+    recordTimeout: vi.fn(async () => ({ status: "stale" as const })),
   };
   const dispatch = (provider: LLMProvider, timeoutMs = 500) =>
     dispatchSavedProbeAnswer(port, provider, "session-1", "answer-1", timeoutMs, () => 300);
@@ -131,6 +132,51 @@ describe("saved-answer probe dispatch with a fake provider", () => {
       expect(port.commitDecision).toHaveBeenCalledTimes(1);
       expect(generate).toHaveBeenCalledTimes(1);
     } finally { vi.useRealTimers(); }
+  });
+
+  it("records the locked timeout when the final ready read expires before commit", async () => {
+    const { port } = fixture();
+    let clock = 300;
+    vi.mocked(port.readReadyTurn).mockImplementation(async () =>
+      clock < ready.turn.decisionDeadlineAtMs ? ready : null);
+    vi.mocked(port.recordTimeout).mockResolvedValue({ status: "committed", value: {
+      sessionId: ready.turn.sessionId, questionId: ready.turn.questionId,
+      answerId: ready.turn.answerId, turnId: ready.turn.turnId,
+      transcriptRevision: ready.transcriptRevision, sourceVersion: ready.sourceVersion,
+      probeId: null, decision: { action: "next", turnId: ready.turn.turnId,
+        outcome: "timeout" },
+    } });
+    const generate = vi.fn(async () => {
+      clock = ready.turn.decisionDeadlineAtMs + 1;
+      return response({ action: "probe", text: "Too late to publish?" });
+    });
+    expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+      500, () => clock)).toMatchObject({ status: "committed", value: {
+        probeId: null, decision: { action: "next", outcome: "timeout" },
+      } });
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(port.commitDecision).not.toHaveBeenCalled();
+    expect(port.recordTimeout).toHaveBeenCalledExactlyOnceWith("answer-1");
+  });
+
+  it("does not accept a terminal receipt for a rotated source or another answer", async () => {
+    const { port } = fixture();
+    vi.mocked(port.readReadyTurn).mockResolvedValue(null);
+    const generate = vi.fn(async () => response({ action: "probe", text: "Never sent?" }));
+    vi.mocked(port.recordTimeout).mockResolvedValueOnce({ status: "stale" });
+    expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+      500, () => 1001)).toEqual({ status: "stale" });
+    vi.mocked(port.recordTimeout).mockResolvedValueOnce({ status: "committed", value: {
+      sessionId: ready.turn.sessionId, questionId: ready.turn.questionId,
+      answerId: "answer-2", turnId: ready.turn.turnId,
+      transcriptRevision: ready.transcriptRevision, sourceVersion: ready.sourceVersion,
+      probeId: null, decision: { action: "next", turnId: ready.turn.turnId,
+        outcome: "timeout" },
+    } });
+    expect(await dispatchSavedProbeAnswer(port, { generate }, "session-1", "answer-1",
+      500, () => 1001)).toEqual({ status: "stale" });
+    expect(generate).not.toHaveBeenCalled();
+    expect(port.commitDecision).not.toHaveBeenCalled();
   });
 
   it("does not dispatch when the captured receipt or current source is missing", async () => {
