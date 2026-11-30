@@ -120,8 +120,9 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     const reviewed: { studyId: string; state: string; briefVersion: number;
       guideDigest: string; criteriaDigest: string; targetCompletes: number;
       lengthMinutes: number; coreQuestions: string[]; criteria: unknown[] } = await current.json();
+    // Gate 1 creates a 15-minute draft; explicit marketplace approval freezes 10.
     expect(reviewed).toMatchObject({ studyId, state: "draft", targetCompletes: 10,
-      lengthMinutes: 10, coreQuestions: questions });
+      lengthMinutes: 15, coreQuestions: questions });
     expect(reviewed.criteria).toHaveLength(2);
     expect(reviewed.briefVersion).toBeGreaterThan(0);
     expect(reviewed.briefVersion).toBe(brief.data?.version);
