@@ -43,6 +43,8 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
       call = `public.claim_gate2_payout_issuer(${id(args.supplied_payout_id)}, 'fictional')`;
     } else if (name === "claim_gate2_sandbox_payout_create") {
       call = `public.claim_gate2_sandbox_payout_create(${id(args.supplied_payout_id)})`;
+    } else if (name === "mark_gate2_fictional_referral") {
+      call = `public.mark_gate2_fictional_referral(${id(args.supplied_vesting_id)})`;
     } else if (name === "record_gate2_fictional_sandbox_visa_observation") {
       const amount = args.requested_amount_cents;
       if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount < 0 || amount > 200000)
@@ -68,4 +70,12 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
     }
   };
   return { rpc } as unknown as SupabaseClient<Database>;
+}
+
+export async function markLocalFictionalReferral(vestingId: string) {
+  const issuer = localFictionalIssuerClient() as unknown as {
+    rpc(name: string, args: Record<string, unknown>): Promise<{
+      data: boolean | null; error: { message: string } | null }>;
+  };
+  return issuer.rpc("mark_gate2_fictional_referral", { supplied_vesting_id: vestingId });
 }

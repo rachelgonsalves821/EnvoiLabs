@@ -17,16 +17,21 @@ $required = switch ($Mode) {
   'full-typed' { @(
       'ENVOI_GATE5_FULL_WALKTHROUGH',
       'gate5-simulated-payment-inline', 'No card charged',
-      'gate5-mocked-payout-inline', 'No Visa sent', 'receipt is synthetic',
+      'Fictional product test reward. No real payment made.',
+      'markLocalFictionalReferral', 'gate5-mocked-referral-inline',
+      'gate5-mocked-payout-inline', 'Pending payout simulated. No Visa order placed.',
+      'No Visa sent', 'receipt is synthetic',
       'approvedSessions', 'toHaveLength(10)',
       'same-study', 'orderPosts).toBe(1)') }
   'paid-voice' { @(
       'ENVOI_GATE5_VOICE_COMPLETION', 'installSyntheticMicrophone',
       'Start recording', 'gate1-interview-audio',
       'recorded.sha256', 'Pending quality check',
-      'gate5-simulated-payment-inline', 'No card charged') }
+      'gate5-simulated-payment-inline', 'No card charged',
+      'Fictional product test reward. No real payment made.') }
   'refund-12-11' { @(
-      'ENVOI_GATE5_REFUND_REHEARSAL', 'Payment simulated',
+      'ENVOI_GATE5_REFUND_REHEARSAL', 'gate5-simulated-payment-inline',
+      'No card charged',
       'gate3-fictional-refund-inline',
       'Fictional refund recorded: $10.00 for 1 unfilled respondent slot.',
       'not.toContainText(/Stripe|TEST refund|card refunded/i)',

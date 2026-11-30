@@ -26,6 +26,24 @@ and original-font rebuild are required before runtime acceptance. Prior 131
 voice and 132 refund receipts remain
 historical, while the 132 registered-worker probe/timeout failures remain red.
 
+**Fictional money presentation audit, source-only:** The full browser case now
+requires the researcher tracking label beside the simulated $100 payment after
+launch and again at 10/10, the respondent's fictional $5 approved reward label,
+the pending payout's “No Visa order placed” label, and a mocked delivery label
+beside each synthetic receipt after narrow-screen reload. Its five invented
+verified referrals are marked through the separate disposable fictional issuer
+role before the $5 vested row is read; the case requires the adjacent “No real
+payment made” label and continues to forbid a delivery/receipt claim. The
+12/11 refund case scopes “No card charged” and the fictional $10 one-slot
+refund label to signed-in tracking. The protected TEST Visa route remains
+default-off, preview-only and pinned to one intent; a focused test proves its
+disabled flag calls neither batch nor referral issuer. These are source and
+unit checks until a fresh integrated browser stack runs. The current researcher
+study form still launches with `skip_payment: true`, while this case creates a
+frozen quote and paid observation through an injected fictional provider.
+Consequently, a researcher-visible $100 Checkout screen and real payment are
+**unrun**; Gate 2 owns the checkout product seam and preview-only wording.
+
 **133 selector source check, 2026-11-29:** Gate 5's default-off runner now
 requires exactly 133 migration files and the pinned Gate 2 migration 217
 hash before startup, then an applied 133/217 receipt in any future local run.

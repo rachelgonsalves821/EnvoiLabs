@@ -48,6 +48,11 @@ describe("default-off TEST Visa invocation", () => {
     expect((await POST(request(secret, { kind: "referral", vestingId }))).status)
       .toBe(404);
     enabled();
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_ENABLED", "false");
+    expect((await POST(request())).status).toBe(404);
+    expect((await POST(request(secret, { kind: "referral", vestingId }))).status)
+      .toBe(404);
+    vi.stubEnv("ENVOI_GATE5_VISA_TEST_ENABLED", "true");
     vi.stubEnv("VERCEL_ENV", "production");
     expect((await POST(request())).status).toBe(404);
     vi.stubEnv("VERCEL_ENV", "");

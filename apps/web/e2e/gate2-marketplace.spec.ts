@@ -15,7 +15,7 @@ import { createGate2SandboxBatchPayoutDatabase } from
 import { issueGate2SandboxVisaBatch } from "../server/platform/gate2-visa-batch-issue";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
-import { localFictionalIssuerClient } from "./support/local-fictional-issuer";
+import { localFictionalIssuerClient, markLocalFictionalReferral } from "./support/local-fictional-issuer";
 import { installSyntheticMicrophone } from "./respondent/voice-fixture";
 
 const core = [
@@ -487,13 +487,19 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           supplied_components: { synthetic: true }, supplied_reason: null,
         });
         expect(replay.error).toBeNull();
+        await respondent.reload();
+        await expect(respondent.locator(".respondent-earnings-list li").first()
+          .getByText("Fictional product test reward. No real payment made."))
+          .toBeVisible();
         if (voiceCompletion) {
           await page.goto(`/app/studies/${study.data.id}`);
-          await expect(page.getByRole("region", { name: "Study tracking" }))
+          const voiceTracking = page.getByRole("region", { name: "Study tracking" });
+          await expect(voiceTracking)
             .toContainText("1 of 10 completed interviews");
+          await expect(voiceTracking.getByTestId("gate5-simulated-payment-inline"))
+            .toContainText("No card charged");
           return;
         }
-        await respondent.reload();
         await expect(respondent.getByRole("heading", { name: "Earned" }).locator("..").getByText("$5.00"))
           .toBeVisible();
         await expect(respondent.getByRole("heading", { name: "Delivered" }).locator("..").getByText("$0.00"))
@@ -947,6 +953,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         await expect(respondent.getByRole("heading", { name: "Delivered" })
           .locator("..")).toContainText("$0.00");
         await expect(respondent.getByText("Payout pending").first()).toBeVisible();
+        await expect(respondent.locator(".respondent-earnings-list li").first()
+          .getByTestId("gate5-mocked-payout-inline"))
+          .toContainText("Pending payout simulated. No Visa order placed.");
         if (oneCreate119) {
           expect(await issueGate2SandboxVisaBatch(batchInput)).toBe("unavailable");
           expect(orderPosts).toBe(1);
@@ -1031,6 +1040,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await page.goto(`/app/studies/${study.data.id}`);
           await expect(page.getByRole("region", { name: "Study tracking" }))
             .toContainText("10 of 10 completed interviews");
+          await expect(page.getByRole("region", { name: "Study tracking" })
+            .getByTestId("gate5-simulated-payment-inline"))
+            .toContainText("No card charged");
           const quoteStillFrozen = await db.from("gate2_quote_snapshots")
             .select("id,total_cents").eq("study_id", study.data.id);
           expect(quoteStillFrozen.data).toEqual([{ id: prepared.quote.id, total_cents: 10_000 }]);
@@ -1081,14 +1093,26 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             } finally { await refereeContext.close(); }
           }
           const vested = await db.from("gate2_referral_vestings")
-            .select("bonus_cents,verified_profile_count")
+            .select("id,bonus_cents,verified_profile_count")
             .eq("referrer_id", first.respondent_id).single();
           expect(vested.error).toBeNull();
           expect(vested.data).toMatchObject({ bonus_cents: 500, verified_profile_count: 5 });
+          if (distinctIssuer) {
+            if (!vested.data) throw new Error("Fictional referral vesting missing.");
+            const ordinaryMark = await db.rpc("mark_gate2_fictional_referral" as never,
+              { supplied_vesting_id: vested.data.id } as never);
+            expect(ordinaryMark.data).not.toBe(true);
+            expect(await markLocalFictionalReferral(vested.data.id))
+              .toMatchObject({ data: true, error: null });
+          }
           await respondent.reload();
           await expect(respondent.getByText("5 verified profiles")).toBeVisible();
           await expect(respondent.getByText("$5.00 referral bonus vested")).toBeVisible();
           const referral = respondent.locator(".respondent-earnings-referral");
+          if (distinctIssuer) {
+            await expect(referral.getByTestId("gate5-mocked-referral-inline"))
+              .toContainText("Fictional product test bonus. No real payment made.");
+          }
           await expect(referral).not.toContainText("Delivered");
           await expect(referral).not.toContainText("Receipt");
           await expect(referral).not.toContainText("Visa sent");

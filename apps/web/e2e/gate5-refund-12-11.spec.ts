@@ -175,10 +175,12 @@ test.describe("fictional one-unfilled-of-twelve refund", () => {
       await page.getByRole("button", { name: "Verify and continue" }).click();
       await expect(page.getByRole("heading", { name: "New study" })).toBeVisible();
       await page.goto(`/app/studies/${studyId}`);
-      await expect(page.getByRole("region", { name: "Study tracking" }))
+      const tracking = page.getByRole("region", { name: "Study tracking" });
+      await expect(tracking)
         .toContainText("11 of 12 completed interviews");
-      await expect(page.getByText("Payment simulated")).toBeVisible();
-      const refundLabel = page.getByTestId("gate3-fictional-refund-inline");
+      await expect(tracking.getByTestId("gate5-simulated-payment-inline"))
+        .toContainText("No card charged");
+      const refundLabel = tracking.getByTestId("gate3-fictional-refund-inline");
       await expect(refundLabel).toHaveText(
         "Fictional refund recorded: $10.00 for 1 unfilled respondent slot.");
       await expect(refundLabel).not.toContainText(/Stripe|TEST refund|card refunded/i);

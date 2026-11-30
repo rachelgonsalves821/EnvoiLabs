@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { localFictionalIssuerClient } from "../e2e/support/local-fictional-issuer";
+import { localFictionalIssuerClient, markLocalFictionalReferral } from
+  "../e2e/support/local-fictional-issuer";
 
 const { exec, read } = vi.hoisted(() => ({ exec: vi.fn(), read: vi.fn() }));
 vi.mock("node:child_process", async (original) => ({
@@ -64,5 +65,16 @@ describe("disposable fictional issuer receipt", () => {
     expect(exec.mock.calls[0]?.[2]?.input).toContain(
       `public.claim_gate2_sandbox_payout_create('${payoutId}'::uuid)`);
     expect(exec.mock.calls[0]?.[2]?.input).toContain("set local role gate2_fictional_issuer");
+  });
+  it("marks only the pinned fictional referral vesting through the separate local role", async () => {
+    exec.mockReturnValueOnce("FICTIONAL_ISSUER:true\n");
+    expect(await markLocalFictionalReferral(payoutId))
+      .toMatchObject({ data: true, error: null });
+    expect(exec.mock.calls[0]?.[2]?.input).toContain(
+      `public.mark_gate2_fictional_referral('${payoutId}'::uuid)`);
+    expect(exec.mock.calls[0]?.[2]?.input).toContain("set local role gate2_fictional_issuer");
+    await expect(markLocalFictionalReferral("not-a-uuid"))
+      .rejects.toThrow(/Invalid disposable issuer UUID/u);
+    expect(exec).toHaveBeenCalledTimes(1);
   });
 });
