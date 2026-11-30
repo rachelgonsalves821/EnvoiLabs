@@ -18,6 +18,7 @@ try {
   }
   foreach ($file in @('apps/web/.next/BUILD_ID', 'apps/web/e2e/gate4-performance.spec.ts',
       'tools/gate4/check-interview-bundle.mjs', 'tools/gate4/summarize-interview-runs.mjs',
+      'tools/gate4/playwright-performance.config.mjs',
       'packages/ui/src/echo-webgl.ts')) {
     if (-not (Test-Path -LiteralPath $file)) { throw "Missing combined build or fixture: $file" }
   }
@@ -70,7 +71,7 @@ try {
     source = 'Fictional respondent on isolated loopback Auth and production Next build'
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'run-manifest.json')
 
-  pnpm exec playwright test --config tools/gate4/playwright.config.mjs `
+  pnpm exec playwright test --config tools/gate4/playwright-performance.config.mjs `
     gate4-performance.spec.ts --project desktop-chromium --workers 1 --retries 0
   $testExit = $LASTEXITCODE
   $samplesFile = Join-Path $output 'samples-voice-first.jsonl'
