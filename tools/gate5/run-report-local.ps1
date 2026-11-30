@@ -1069,8 +1069,16 @@ try {
           }
           $stageLog = Join-Path $target 'causal-web.log'
           if (Test-Path -LiteralPath $stageLog -PathType Leaf) {
+            # Only content-free stages and bounded timing/boolean receipts may leave
+            # the disposable web log. Never emit IDs, source, model text or errors.
+            $rpcStage = '(?:read_gate3_probe_ready_answer|begin_gate3_probe_turn_with_clock|read_gate3_committed_probe|read_gate3_ready_probe_turn|commit_gate3_probe_decision|other_rpc)'
+            $bool = '(?:true|false|null|undefined)'
+            $timing = '(?: deadline_start_ms=(?:-?\d{1,5}|null) deadline_end_ms=(?:-?\d{1,5}|null)(?: commit_status=(?:committed|stale|other) identity_match=' + $bool + ' clock_match=' + $bool + ' shape_valid=' + $bool + ' cap_available=' + $bool + ')?)?'
+            $safeRpc = '^fictional-probe-rpc ' + $rpcStage + ' (?:value|missing|error|threw) \d{1,5}ms' + $timing + '$'
+            $safeProvider = '^fictional-probe-provider (?:start|returned)$'
+            $safeWorker = '^fictional-probe-worker (?:committed|stale|unavailable|disabled|error|threw)$'
             $stages = @(Get-Content -LiteralPath $stageLog |
-              Where-Object { $_ -match '^fictional-probe-(rpc|provider|worker) [A-Za-z0-9_ -]+$' })
+              Where-Object { $_ -match $safeRpc -or $_ -match $safeProvider -or $_ -match $safeWorker })
             Write-Output "Causal local worker stages (no text): $($stages -join ';')"
           }
           $eventRaw = & $inngestCli api --api-host http://127.0.0.1 --api-port 8288 `
