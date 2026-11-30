@@ -372,6 +372,49 @@ describe("local-only probe fixture assembly", () => {
     expect(generate).toHaveBeenCalledTimes(3);
   });
 
+  it("uses the locked ID-only timeout when the final ready read disappears before commit", async () => {
+    localFixture();
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const questionId = "a9720000-0000-4000-8000-000000000008";
+    const sourceVersion = "a9720000-0000-4000-8000-000000000009";
+    const ready = { sessionId, questionId, answerId, turnId, sourceVersion,
+      transcriptRevision: "qualified-fixture-revision",
+      sourceText: "Fictional answer", questionText: "Why?",
+      probesUsed: 0, maxProbes: 1,
+      decisionDeadlineAtMs: Date.now() + 5_000,
+      serverUploadConfirmedAtMs: Date.now() - 1_000,
+      transcriptReadyAtMs: Date.now() - 500, browserUploadConfirmedAtMs: 1_200 };
+    const timeout = { sessionId, questionId, answerId, turnId, sourceVersion,
+      transcriptRevision: ready.transcriptRevision,
+      decision: { action: "next", turnId, outcome: "timeout" }, probeId: null };
+    let readyReads = 0;
+    const call = vi.fn(async (name: string) => {
+      if (name === "read_gate3_probe_ready_answer")
+        return { data: { answerId, sessionId, authUserId }, error: null };
+      if (name === "begin_gate3_probe_turn_with_clock")
+        return { data: turnId, error: null };
+      if (name === "read_gate3_committed_probe") return { data: null, error: null };
+      if (name === "read_gate3_ready_probe_turn")
+        return { data: ++readyReads <= 3 ? ready : null, error: null };
+      if (name === "record_gate3_probe_timeout")
+        return { data: { status: "not_due" }, error: null };
+      if (name === "record_gate3_probe_timeout_for_answer")
+        return { data: { status: "committed", value: timeout }, error: null };
+      return { data: null, error: new Error("unexpected fictional RPC") };
+    });
+    const generate = vi.fn(async () => ({ output: { action: "probe",
+      text: "What stood out most?" }, model: "fictional", inputTokens: 0,
+    outputTokens: 0, latencyMs: 0, costMicros: 0 }));
+    expect(await runGate3ProbeFixtureEvent({ name: uploadReceiptEvent,
+      data: { answerId } }, call, { generate } as LLMProvider)).toBe("committed");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(readyReads).toBe(4);
+    expect(call.mock.calls.some(([name]) => name === "commit_gate3_probe_decision"))
+      .toBe(false);
+    expect(call.mock.calls.filter(([name]) => name === "record_gate3_probe_timeout_for_answer"))
+      .toHaveLength(1);
+  });
+
   it("registers a local timer and persists decision and render timeouts without a model", async () => {
     localFixture();
     const timer = gate3ProbeTerminalFunction(new Inngest({ id: "fictional-probe" }));
