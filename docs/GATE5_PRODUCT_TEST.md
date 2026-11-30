@@ -1,5 +1,23 @@
 # December 5 fictional marketplace walkthrough
 
+**133-migration causal rerun plan (pending owner fixes):** Coordinator source
+`7686a3d` has 133 migration files through migration 217 and Gate 3's
+text-free snapshot diagnostic, but it has no browser proof resolving the two
+`0b49e47` probe failures. After Gate 2's stale-decision correction and Gate 3's
+snapshot review are integrated and exact-source checks pass, pin that new clean
+combined SHA in a separate disposable checkout. Build the original-font app
+with the public probe clock enabled; bind the source, lockfile, build ID, and
+typed interview page chunk in the build receipt. Require exactly 133 applied
+migrations, named 071/151/189/191/195–217, private local roles, a fresh Auth
+identity, and registered local worker functions before one signed-in Chromium
+`probe` case. Require the focused heading, shown acknowledgment, current
+rendered opportunity snapshot and same-clock equality. On failure, capture
+only Gate 2's per-answer booleans, Gate 3's snapshot comparisons and the
+loopback worker stage trace before project-scoped cleanup. Run `no_probe`,
+`error`, and `timeout` on separate fresh stacks only after the probe passes.
+The local TEST issuer, model, hosted preview and real participant paths remain
+off. The current 133-file baseline is a plan input, not an acceptance result.
+
 **2026-11-29 newer traced probe:** Exact combined `0b49e47`, 132 migrations,
 original-font clock-enabled BUILD_ID `x5uyi0Nh3ToyMdGBC4AIC` remains red on two
 fresh local Chromium probe runs. One run committed and displayed the fictional
