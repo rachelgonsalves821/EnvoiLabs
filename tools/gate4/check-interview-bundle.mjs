@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
+import { inspectTurbopackEcho } from "./turbopack-echo-graph.mjs";
 
 const route = "/(respondent)/r/interviews/[inviteId]/page";
 
@@ -45,6 +46,24 @@ function moduleEntry(loadable, name) {
 export function inspectBundle(next) {
   const routeManifest = json(resolve(next, "build-manifest.json"));
   const references = clientReferences(resolve(next, `server/app/${route.slice(1)}_client-reference-manifest.js`));
+  if (routeManifest.chunkLoadingGlobal === "TURBOPACK") {
+    const graph = inspectTurbopackEcho(next, routeManifest, references, route);
+    const initial = graph.initialPaths.map((file) => size(next, file));
+    const sharedLazyVoice = [size(next, graph.voicePath)];
+    const excludedLazyEcho = [size(next, graph.echoPath)];
+    const observedGzipBytes = [...initial, ...sharedLazyVoice]
+      .reduce((sum, file) => sum + file.gzipBytes, 0);
+    return {
+      route, voiceModuleKey: `${graph.viewModuleKey} -> ${graph.voiceModuleId}`,
+      echoModuleKey: `${graph.echoModuleKey} -> ${graph.echoModuleId}`,
+      budgetGzipBytes: 200_000, observedGzipBytes,
+      withinBuildBudget: observedGzipBytes < 200_000,
+      echoSeparated: true, echoSharedPaths: [],
+      echoImplementationInInitial: graph.echoImplementationInInitial,
+      initial, sharedLazyVoice, otherDynamic: sharedLazyVoice, excludedLazyEcho,
+      note: "Turbopack module graph proves the named WebGL renderer is the only module in its lazy chunk. Build gzip estimate includes initial and lazy VoiceAnswer JavaScript; browser-requested JS, exact Echo request, and LCP remain required for acceptance.",
+    };
+  }
   const loadable = json(resolve(next, "react-loadable-manifest.json"));
   if (!Array.isArray(routeManifest.rootMainFiles) || routeManifest.rootMainFiles.length === 0
     || !loadable || typeof loadable !== "object" || Array.isArray(loadable)
