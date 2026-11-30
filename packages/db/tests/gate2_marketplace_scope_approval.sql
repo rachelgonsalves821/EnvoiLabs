@@ -126,6 +126,42 @@ select is((select state from public.studies
 select is((select length_minutes from public.studies
     where id = '90600000-0000-4000-8000-000000000001'),
     10, 'approval makes the marketplace interview ten minutes');
+savepoint five_question_scope;
+insert into public.studies (id, organization_id, title, state,
+    target_completes, length_minutes)
+values ('a9c40000-0000-4000-8000-000000000001',
+    '90100000-0000-4000-8000-000000000001',
+    'Fictional five-question marketplace study', 'draft', 10, 15);
+insert into public.brief_versions (study_id, version, brief_json, created_by)
+values ('a9c40000-0000-4000-8000-000000000001', 1,
+    '{"targetCompletes":10,"coreQuestions":["First?","Second?","Third?","Fourth?","Fifth?"]}',
+    '90400000-0000-4000-8000-000000000001');
+insert into public.guide_questions (study_id, position, text)
+select 'a9c40000-0000-4000-8000-000000000001', position,
+    case position when 1 then 'First?' when 2 then 'Second?'
+        when 3 then 'Third?' when 4 then 'Fourth?' else 'Fifth?' end
+from generate_series(1, 5) as position;
+insert into public.criteria (study_id, kind, attribute_key,
+    operator, value_json, text)
+values ('a9c40000-0000-4000-8000-000000000001',
+    'must', 'student', 'eq', 'true', 'Currently a student');
+create temporary table five_question_review as select
+    public.gate2_guide_digest('a9c40000-0000-4000-8000-000000000001') as guide_digest,
+    public.gate2_criteria_digest('a9c40000-0000-4000-8000-000000000001') as criteria_digest,
+    clock_timestamp() + interval '3 days' as deadline_at;
+grant select on five_question_review to authenticated;
+set local role authenticated;
+select ok(public.approve_gate2_marketplace_scope(
+    'a9c40000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from five_question_review),
+    (select criteria_digest from five_question_review),
+    (select deadline_at from five_question_review)),
+    'AAL2 can approve a five-question ten-person scope');
+reset role;
+select is((select count(*) from public.guide_questions
+    where study_id = 'a9c40000-0000-4000-8000-000000000001'),
+    5::bigint, 'approved five-question guide retains every core question');
+rollback to savepoint five_question_scope;
 select throws_ok($$update public.studies set deadline_at = clock_timestamp() + interval '4 days'
     where id = '90600000-0000-4000-8000-000000000001'$$,
     '23514', null, 'privileged direct write cannot extend approved deadline');
