@@ -151,7 +151,7 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
   } } : selected;
   const runSaved = createSavedProbeDispatchRunner(heldProvider);
   try {
-    const outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: observedRpc,
+    let outcome = await dispatchGate3ProbeWake(event, { enabled: true, call: observedRpc,
       buildRequest: (_candidate, source) => ({ purpose: "ai_followup",
         promptVersion: "fictional-probe-replay-v1", system: source.questionText,
         messages: [{ role: "user", content: source.sourceText }] }),
@@ -168,6 +168,25 @@ export async function runGate3ProbeFixtureEvent(event: { name: string; data: unk
         } catch { return result; }
       },
     });
+    if (outcome === "stale" && answerId) {
+      // A late ID-only event has no model-ready candidate to supply an auth
+      // identity. This service-only RPC derives the stored respondent and
+      // applies the same locked currentness/deadline check as the due sweep.
+      const { data, error } = await observedRpc(
+        "record_gate3_probe_timeout_for_answer",
+        { supplied_answer_id: answerId });
+      if (error) outcome = "unavailable";
+      else if (data && typeof data === "object" && !Array.isArray(data)) {
+        const result = data as Record<string, unknown>;
+        if (result.status === "committed") {
+          const value = result.value;
+          outcome = value && typeof value === "object" && !Array.isArray(value)
+            && (value as Record<string, unknown>).answerId === answerId
+            ? "committed" : "unavailable";
+        } else if (result.status !== "stale" && result.status !== "not_due")
+          outcome = "unavailable";
+      } else outcome = "unavailable";
+    }
     if (answerId) noteGate3ProbeWorkerOutcome(answerId, outcome);
     if (trace) console.info(`fictional-probe-worker ${outcome}`);
     return outcome;

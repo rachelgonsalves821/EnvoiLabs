@@ -2554,6 +2554,10 @@ export type Database = {
         Args: { supplied_answer_id: string; supplied_auth_user_id: string }
         Returns: Json
       }
+      record_gate3_probe_timeout_for_answer: {
+        Args: { supplied_answer_id: string }
+        Returns: Json
+      }
       record_gate3_probe_upload_clock: {
         Args: {
           supplied_answer_id: string

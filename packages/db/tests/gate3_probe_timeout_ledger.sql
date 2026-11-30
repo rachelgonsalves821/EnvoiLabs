@@ -57,6 +57,9 @@ select ok(not has_function_privilege('authenticated',
     'public.record_gate3_probe_timeout(uuid,uuid)', 'EXECUTE'),
     'only the trusted worker can record a timeout');
 select ok(not has_function_privilege('authenticated',
+    'public.record_gate3_probe_timeout_for_answer(uuid)', 'EXECUTE'),
+    'respondents cannot resolve a targeted private timeout');
+select ok(not has_function_privilege('authenticated',
     'public.list_gate3_probe_due(integer)', 'EXECUTE'),
     'respondents cannot enumerate private overdue answers');
 select ok(not has_function_privilege('authenticated',
@@ -78,11 +81,23 @@ select is((select count(*) from jsonb_array_elements(
     public.list_gate3_probe_due(10)) as due
     where due ->> 'answerId' = 'a9720000-0000-4000-8000-000000000005'),
     1::bigint, 'late qualified transcription is in the private due sweep');
+reset role;
+savepoint targeted_timeout_withdrawn;
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-targeted-withdrawal');
+set local role service_role;
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000005') ->> 'status', 'stale',
+    'targeted expiry cannot revive a withdrawn answer');
+reset role;
+rollback to savepoint targeted_timeout_withdrawn;
+set local role service_role;
 create temporary table missed_transcript (result jsonb not null);
 grant select, insert on missed_transcript to service_role;
-insert into missed_transcript select public.record_gate3_probe_timeout(
-    'a9720000-0000-4000-8000-000000000005',
-    '90300000-0000-4000-8000-000000000001');
+insert into missed_transcript select public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000005');
 select is((select result -> 'value' -> 'decision' ->> 'outcome'
     from missed_transcript), 'timeout',
     'late transcript gets a durable timeout decision');

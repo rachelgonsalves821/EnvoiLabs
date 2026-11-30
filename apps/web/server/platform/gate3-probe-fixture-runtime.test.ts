@@ -158,7 +158,9 @@ describe("local-only probe fixture assembly", () => {
     localFixture();
     const generate = vi.fn();
     const provider = { generate } as unknown as LLMProvider;
-    const call = vi.fn().mockResolvedValue({ data: null, error: null });
+    const call = vi.fn(async (name: string) => ({ data:
+      name === "record_gate3_probe_timeout_for_answer"
+        ? { status: "stale" } : null, error: null }));
     expect(await runGate3ProbeFixtureEvent({ name: uploadReceiptEvent,
       data: { answerId } }, call, provider)).toBe("stale");
     expect(call).toHaveBeenCalledWith("read_gate3_probe_ready_answer",
@@ -171,6 +173,35 @@ describe("local-only probe fixture assembly", () => {
     expect(generate).not.toHaveBeenCalled();
   });
 
+  it("resolves an expired ID-only wake without obtaining model-ready source", async () => {
+    localFixture();
+    const turnId = "a9720000-0000-4000-8000-000000000006";
+    const value = { sessionId,
+      questionId: "a9720000-0000-4000-8000-000000000008",
+      answerId, turnId, sourceVersion:
+        "a9720000-0000-4000-8000-000000000009",
+      transcriptRevision: "qualified-fixture-revision",
+      decision: { action: "next", turnId, outcome: "timeout" },
+      probeId: null };
+    const call = vi.fn(async (name: string, args: Record<string, unknown>) => {
+      if (name === "read_gate3_probe_ready_answer")
+        return { data: null, error: null };
+      if (name === "record_gate3_probe_timeout_for_answer") {
+        expect(args).toEqual({ supplied_answer_id: answerId });
+        return { data: { status: "committed", value }, error: null };
+      }
+      return { data: null, error: new Error("no private source read") };
+    });
+    const generate = vi.fn();
+    expect(await runGate3ProbeFixtureEvent({ name: uploadReceiptEvent,
+      data: { answerId } }, call, { generate } as unknown as LLMProvider))
+      .toBe("committed");
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      "read_gate3_probe_ready_answer", "record_gate3_probe_timeout_for_answer",
+    ]);
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("rechecks a held qualified event after its answer becomes stale", async () => {
     localFixture();
     vi.stubEnv("ENVOI_GATE3_PROBE_RACE_FIXTURE", "1");
@@ -179,7 +210,9 @@ describe("local-only probe fixture assembly", () => {
     const token = armNextGate3ProbeHold("beforeDispatch")!;
     const generate = vi.fn();
     const provider = { generate } as unknown as LLMProvider;
-    const call = vi.fn().mockResolvedValue({ data: null, error: null });
+    const call = vi.fn(async (name: string) => ({ data:
+      name === "record_gate3_probe_timeout_for_answer"
+        ? { status: "stale" } : null, error: null }));
     const pending = runGate3ProbeFixtureEvent({
       name: "envoi/gate1.answer-qualified", data: { answerId },
     }, call, provider);
@@ -268,6 +301,8 @@ describe("local-only probe fixture assembly", () => {
       if (name === "read_gate3_ready_probe_turn") return { data: ready, error: null };
       if (name === "commit_gate3_probe_decision") return {
         data: { status: sourceRotated ? "stale" : "committed" }, error: null };
+      if (name === "record_gate3_probe_timeout_for_answer") return {
+        data: { status: "stale" }, error: null };
       return { data: null, error: new Error("unexpected fictional RPC") };
     });
     const generate = vi.fn(async () => ({ output: { action: "probe",
@@ -324,6 +359,8 @@ describe("local-only probe fixture assembly", () => {
             decision: { action: "next", turnId, outcome: "timeout" },
             probeId: null } } : { status }, error: null };
         }
+        if (name === "record_gate3_probe_timeout_for_answer")
+          return { data: { status }, error: null };
         return { data: null, error: new Error("unexpected fictional RPC") };
       });
       expect(await runGate3ProbeFixtureEvent({ name: uploadReceiptEvent,
