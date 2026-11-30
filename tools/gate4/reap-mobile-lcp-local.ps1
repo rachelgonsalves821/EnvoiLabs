@@ -39,9 +39,10 @@ if ($owner -and $owner.StartTime.ToUniversalTime().Ticks -eq [long]$marker.owner
 $configPath = Join-Path $target 'supabase\config.toml'
 if (-not (Test-Path -LiteralPath $configPath -PathType Leaf) -or
     (Get-Content -LiteralPath $configPath -Raw) -notmatch
-      "(?m)^project_id = `"$([regex]::Escape($marker.projectId))`"$") {
+      "(?m)^project_id = `"$([regex]::Escape($marker.projectId))`"\r?$") {
   throw 'Project config does not match the recovery marker'
 }
+$ownedProcesses = @()
 foreach ($role in @('web', 'watcher')) {
   $processId = [int]$marker."${role}Pid"
   $started = [long]$marker."${role}StartTicks"
@@ -51,10 +52,12 @@ foreach ($role in @('web', 'watcher')) {
   if ($process.StartTime.ToUniversalTime().Ticks -ne $started) {
     throw "Process ID $processId was reused; refusing to stop it"
   }
-  if ($processId -ne $PID) {
-    & taskkill.exe /PID $processId /T /F *> $null
-    if ($LASTEXITCODE -ne 0) { throw "Could not stop owned $role process" }
-  }
+  $ownedProcesses += [pscustomobject]@{ role = $role; id = $processId }
+}
+foreach ($ownedProcess in $ownedProcesses) {
+  if ($ownedProcess.id -eq $PID) { continue }
+  & taskkill.exe /PID $ownedProcess.id /T /F *> $null
+  if ($LASTEXITCODE -ne 0) { throw "Could not stop owned $($ownedProcess.role) process" }
 }
 $cli = [IO.Path]::GetFullPath([string]$marker.supabaseCli)
 if (-not (Test-Path -LiteralPath $cli -PathType Leaf) -or
