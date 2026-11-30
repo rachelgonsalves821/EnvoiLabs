@@ -1,5 +1,28 @@
 # December 5 fictional marketplace walkthrough
 
+**Current 133 marketplace selection handoff, 2026-11-29 (source-only):**
+`tools/gate5/check-walkthrough-selection.ps1` discovers exactly one desktop
+Chromium test for each of `full-typed`, `paid-voice`, `refund-12-11`, and
+`issuer-recovery`, and refuses absent fictional payment/payout assertions before
+the disposable Auth stack starts. The first current-source product rehearsal
+needs three fresh isolated stacks: (1) the full typed marketplace case for ten
+distinct reviewed completions, removal/replacement, five verified fictional
+referrals, same-study qualified report/CSV and injected one-create pending to
+same-key issuer recovery; (2) the paid voice branch for one real local Storage
+upload, byte/hash readback, submission and approval, which deliberately returns
+after 1/10 and cannot replace the full case; (3) the separate 12/11 refund case
+for frozen $120, one unfilled $10 fictional refund receipt and its adjacent
+label. The short `issuer-recovery` selector is an optional focused diagnosis,
+not a fourth mandatory run if the full typed case passes its same-key assertions.
+The refund fixture seeds eleven quality-hold sessions directly, so it proves
+ledger and researcher display rather than eleven respondent journeys. All money
+remains simulated; the TEST Visa route is off and no real issuer order is made.
+The existing exact-133 runner selector is causal-only, and the marketplace
+selector currently stops at exact 131. A later reviewed runner change and a
+source-bound original-font build are required before any of these can be called
+an exact-133 runtime result. Prior 131 voice and 132 refund receipts remain
+historical, while the 132 registered-worker probe/timeout failures remain red.
+
 **133 selector source check, 2026-11-29:** Gate 5's default-off runner now
 requires exactly 133 migration files and the pinned Gate 2 migration 217
 hash before startup, then an applied 133/217 receipt in any future local run.

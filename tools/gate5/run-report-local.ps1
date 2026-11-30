@@ -478,6 +478,17 @@ if ($DualQuote) {
     }
   }
 }
+$walkthroughMode = if ($Spec -eq 'gate2-marketplace.spec.ts') {
+  if ($VoiceCompletion) { 'paid-voice' }
+  elseif ($FullWalkthrough) { 'full-typed' }
+  elseif ($IssuerRecovery) { 'issuer-recovery' }
+  else { '' }
+} elseif ($RefundRehearsal) { 'refund-12-11' } else { '' }
+if ($walkthroughMode) {
+  & (Join-Path $PSScriptRoot 'check-walkthrough-selection.ps1') `
+    -Mode $walkthroughMode -Repo $repo
+  if ($LASTEXITCODE -ne 0) { throw 'Walkthrough source/discovery preflight failed' }
+}
 $shadowPort = if ($PortBase -eq 54321) { 54320 } else { $PortBase + 4 }
 $causalPorts = if ($causalMode) { @(8288, 8289, 50052, 50053) } else { @() }
 foreach ($port in @(@(3100, $shadowPort, $PortBase, ($PortBase + 1),
