@@ -8,6 +8,7 @@ const questions = [
   "Which options did you compare?",
   "What helped you decide?",
   "What would you change next time?",
+  "What would make ordering easier?",
 ];
 
 test.describe("provisional signed-in marketplace scope approval", () => {
@@ -185,12 +186,12 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       intercepted++;
       await route.fulfill({ status: 200, contentType: "application/json",
         headers: { "cache-control": "private, no-store" },
-        body: JSON.stringify({ quoteId, totalCents: 8_000, currency: "usd",
+        body: JSON.stringify({ quoteId, totalCents: 10_000, currency: "usd",
           checkoutUrl: "https://checkout.stripe.com/c/pay/fictional-ui-only", feasibility }),
       });
     });
     await page.getByRole("button", { name: "Prepare TEST checkout" }).click();
-    await expect(page.getByText("Frozen study quote: $80.00 USD. No card has been charged."))
+    await expect(page.getByText("Frozen study quote: $100.00 USD. No card has been charged."))
       .toBeVisible();
     await expect(page.getByRole("link", { name: "Continue to Stripe TEST checkout" }))
       .toHaveAttribute("href", "https://checkout.stripe.com/c/pay/fictional-ui-only");
