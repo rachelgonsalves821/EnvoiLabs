@@ -371,6 +371,56 @@ select is((select public.commit_gate3_probe_decision(
     jsonb_build_object('action', 'next', 'turnId', turn_id,
         'outcome', 'no_probe')) ->> 'status' from probe_ids), 'stale',
     'a different source-version UUID cannot commit the same turn');
+reset role;
+savepoint late_provider_commit;
+alter table internal.gate3_probe_turns disable trigger gate3_keep_probe_turn_identity;
+update internal.gate3_probe_turns set
+    decision_deadline_at = clock_timestamp() - interval '1 second'
+where id = (select turn_id from probe_binding);
+alter table internal.gate3_probe_turns enable trigger gate3_keep_probe_turn_identity;
+set local role service_role;
+select is((select public.commit_gate3_probe_decision(
+    'a9700000-0000-4000-8000-000000000003',
+    'a9700000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000004', turn_id,
+    '90300000-0000-4000-8000-000000000001', gen_random_uuid(),
+    ready ->> 'transcriptRevision',
+    jsonb_build_object('action', 'probe', 'turnId', turn_id,
+        'uploadConfirmedAtMs', 1000, 'text', 'Late model text?'))
+    ->> 'status' from probe_binding), 'stale',
+    'expired commit still rejects an incorrect frozen source');
+create temporary table late_provider_decision (result jsonb not null);
+grant select, insert on late_provider_decision to service_role;
+insert into late_provider_decision select public.commit_gate3_probe_decision(
+    'a9700000-0000-4000-8000-000000000003',
+    'a9700000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000004', turn_id,
+    '90300000-0000-4000-8000-000000000001',
+    (ready ->> 'sourceVersion')::uuid, ready ->> 'transcriptRevision',
+    jsonb_build_object('action', 'probe', 'turnId', turn_id,
+        'uploadConfirmedAtMs', 1000, 'text', 'Late model text?'))
+from probe_binding;
+select is((select result ->> 'status' from late_provider_decision),
+    'committed', 'late qualified provider result closes the turn');
+select is((select result -> 'value' -> 'decision' ->> 'outcome'
+    from late_provider_decision), 'timeout',
+    'late model content is discarded in favor of private timeout');
+select is((select count(*) from public.probes where answer_id =
+    'a9700000-0000-4000-8000-000000000004'), 0::bigint,
+    'late provider result never creates a probe');
+select is((select public.commit_gate3_probe_decision(
+    'a9700000-0000-4000-8000-000000000003',
+    'a9700000-0000-4000-8000-000000000001',
+    'a9700000-0000-4000-8000-000000000004', turn_id,
+    '90300000-0000-4000-8000-000000000001',
+    (ready ->> 'sourceVersion')::uuid, ready ->> 'transcriptRevision',
+    jsonb_build_object('action', 'next', 'turnId', turn_id,
+        'outcome', 'no_probe')) -> 'value' -> 'decision' ->> 'outcome'
+    from probe_binding), 'timeout',
+    'retry observes the first terminal timeout');
+reset role;
+rollback to savepoint late_provider_commit;
+set local role service_role;
 create temporary table probe_actions (result jsonb not null);
 grant select, insert on probe_actions to service_role;
 insert into probe_actions
