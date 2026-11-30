@@ -68,6 +68,7 @@ export async function prepareStudyCheckout(
   db: CheckoutDatabase, provider: CheckoutProvider, studyId: string,
 ): Promise<{ status: "ready"; quote: QuoteV4; checkout: CheckoutSession } |
   { status: "blocked" | "unavailable" }> {
+  let providerStarted = false;
   try {
     const scope = await db.readApprovedScope(studyId);
     const config = await db.readSelectedPricing(studyId);
@@ -102,6 +103,7 @@ export async function prepareStudyCheckout(
     if (intent.fictional !== (provider.simulationProvenance === "fictional"))
       return { status: "blocked" };
     let checkout: CheckoutSession;
+    providerStarted = true;
     if (intent.status === "known") checkout = await provider.get(intent.checkoutId);
     else checkout = await provider.create(intent.key, quote);
     if (!matchesQuote(checkout, quote) ||
@@ -113,7 +115,9 @@ export async function prepareStudyCheckout(
       `checkout-created:${checkout.id}`, new Date().toISOString());
     return { status: "ready", quote, checkout };
   } catch (error) {
-    if (error instanceof RangeError) return { status: "blocked" };
+    if (error instanceof RangeError ||
+      (!providerStarted && error !== null && typeof error === "object" && "code" in error &&
+        error.code === "23514")) return { status: "blocked" };
     return { status: "unavailable" };
   }
 }

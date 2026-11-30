@@ -90,6 +90,24 @@ describe("synthetic quote to checkout", () => {
     expect(provider.create).not.toHaveBeenCalled();
   });
 
+  it("distinguishes a database scope denial from a transient quote outage", async () => {
+    const { db, provider } = setup();
+    db.freezeQuote.mockRejectedValueOnce({ code: "23514", message: "scope changed" });
+    expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({ status: "blocked" });
+    db.freezeQuote.mockRejectedValueOnce(new Error("database unavailable"));
+    expect(await prepareStudyCheckout(db, provider, quote.studyId)).toEqual({ status: "unavailable" });
+    expect(provider.create).not.toHaveBeenCalled();
+    expect(db.claimCheckoutIntent).not.toHaveBeenCalled();
+  });
+
+  it("keeps a post-provider ledger rejection unavailable for reconciliation", async () => {
+    const { db, provider } = setup();
+    db.recordCheckoutCreated.mockRejectedValueOnce({ code: "23514" });
+    expect(await prepareStudyCheckout(db, provider, quote.studyId))
+      .toEqual({ status: "unavailable" });
+    expect(provider.create).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses an invented fill time and an older quote before any provider call", async () => {
     const { db, provider } = setup();
     db.readApprovedScope.mockResolvedValueOnce({ ...scope, feasibility: {
