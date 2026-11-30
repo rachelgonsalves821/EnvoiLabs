@@ -522,5 +522,52 @@ select is((select count(*) from internal.gate3_probe_opportunities
     where study_id = '90600000-0000-4000-8000-000000000001'),
     3::bigint, 'deleting an answer cascades to its opportunity receipt');
 
+savepoint no_grant_late_timeout;
+delete from public.answers where id = 'a9720000-0000-4000-8000-00000000000e';
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-no-grant-before-answer');
+insert into public.answers (id, session_id, study_id, guide_question_id,
+    kind, sequence, created_at, updated_at)
+values ('a9720000-0000-4000-8000-000000000011',
+    'a9720000-0000-4000-8000-000000000004',
+    '90600000-0000-4000-8000-000000000001',
+    'a9720000-0000-4000-8000-000000000010', 'text', 6,
+    clock_timestamp() - interval '12 seconds',
+    clock_timestamp() - interval '12 seconds');
+select is((select count(*) from internal.gate3_probe_opportunities
+    where answer_id = 'a9720000-0000-4000-8000-000000000011'),
+    0::bigint, 'answer saved without follow-up grant has no opportunity');
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
+    'synthetic-grant-after-answer');
+insert into public.transcripts (id, answer_id, study_id, redacted_text,
+    provider, model, latency_ms, cost_micros)
+values ('a9720000-0000-4000-8000-000000000012',
+    'a9720000-0000-4000-8000-000000000011',
+    '90600000-0000-4000-8000-000000000001',
+    'A fictional answer saved before consent.', 'typed', 'none', 0, 0);
+insert into internal.gate1_answer_jobs (answer_id, source_hash,
+    completed_at, result_status, publication_policy_digest,
+    publication_qualification_digest)
+values ('a9720000-0000-4000-8000-000000000011',
+    decode(repeat('1', 64), 'hex'), clock_timestamp() - interval '10 seconds',
+    'published', repeat('a', 64), repeat('b', 64));
+set local role service_role;
+select is(public.record_gate3_probe_timeout(
+    'a9720000-0000-4000-8000-000000000011',
+    '90300000-0000-4000-8000-000000000001') ->> 'status', 'stale',
+    'direct service caller cannot time out a pre-grant answer after grant');
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000011') ->> 'status', 'stale',
+    'ID-only late wake cannot time out a pre-grant answer after grant');
+reset role;
+select is((select count(*) from internal.gate3_probe_turns
+    where answer_id = 'a9720000-0000-4000-8000-000000000011'),
+    0::bigint, 'late grant creates no uncounted timeout turn');
+rollback to savepoint no_grant_late_timeout;
+
 select * from finish();
 rollback;
