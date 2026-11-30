@@ -49,8 +49,9 @@ foreach ($role in @('queue', 'web')) {
 if (Test-Path -LiteralPath $configPath -PathType Leaf) {
   $cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
   $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' -Recurse -File `
-    -ErrorAction SilentlyContinue | Where-Object FullName -Match
-    'node_modules\\.bin\\supabase.CMD$' | Select-Object -First 1 -ExpandProperty FullName
+    -ErrorAction SilentlyContinue | Where-Object {
+      $_.FullName -match 'node_modules\\.bin\\supabase.CMD$'
+    } | Select-Object -First 1 -ExpandProperty FullName
   if ($supabaseCli) { & $supabaseCli stop --workdir $target --no-backup *> $null }
 }
 $named = @(& docker ps -a --filter "name=$($marker.projectId)" --format '{{.Names}}')

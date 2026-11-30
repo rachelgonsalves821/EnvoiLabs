@@ -31,6 +31,7 @@ param(
   [switch]$RequireIntegrated131,
   [switch]$RequireIntegrated132,
   [ValidateSet('none', 'probe', 'no_probe', 'error', 'timeout')][string]$CausalOutcome = 'none',
+  [switch]$RecoveryDrill,
   [switch]$DualQuote,
   [switch]$RetiredSupporter,
   [switch]$RetiredSupporterReredaction,
@@ -67,6 +68,10 @@ if ($RequireIntegrated132) { $RequireIntegrated131 = $true }
 if ($RequireIntegrated131) { $RequireIntegrated130 = $true }
 $causalMode = $RequireIntegrated132 -and $Spec -eq 'gate3-full.spec.ts'
 $refund132Mode = $RequireIntegrated132 -and $Spec -eq 'gate5-refund-12-11.spec.ts'
+if ($RecoveryDrill -and (-not $causalMode -or $CausalOutcome -ne 'probe' -or
+    $env:ENVOI_GATE5_RECOVERY_DRILL -ne '1')) {
+  throw 'Recovery drill requires an explicit exact-132 local causal selector'
+}
 if ($RequireIntegrated132 -and (-not ($causalMode -or $refund132Mode) -or
     ($causalMode -and $CausalOutcome -eq 'none') -or
     ($refund132Mode -and ($CausalOutcome -ne 'none' -or -not $RefundRehearsal)) -or
@@ -520,6 +525,10 @@ try {
   }
   if ($values['API_URL'] -ne "http://127.0.0.1:$PortBase") {
     throw 'Not the expected disposable loopback API'
+  }
+  if ($RecoveryDrill) {
+    Write-Output "RECOVERY_DRILL_READY project=$projectId owner=$PID started=$($recovery.ownerStartUtc)"
+    while ($true) { Start-Sleep -Seconds 5 }
   }
   $publishable = if ($values['PUBLISHABLE_KEY']) { $values['PUBLISHABLE_KEY'] } else { $values['ANON_KEY'] }
   $service = if ($values['SERVICE_ROLE_KEY']) { $values['SERVICE_ROLE_KEY'] } else { $values['SECRET_KEY'] }
