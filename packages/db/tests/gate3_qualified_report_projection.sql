@@ -128,6 +128,18 @@ select ok(not internal.gate3_summary_evidence_sides_disjoint(
             '{"extraDirectCallerField":"different"}'::jsonb))
         from expected_report_summary)),
     'an extra caller field cannot disguise the same exact source');
+select ok(not internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,supportingQuotes,0}',
+        (payload #> '{themes,0,supportingQuotes,0}') - 'sourceVersion')
+        from expected_report_summary)),
+    'a missing source version cannot enter the public evidence sides');
+select ok(internal.gate3_summary_evidence_sides_disjoint(
+    (select jsonb_set(payload, '{themes,0,contradictingQuotes}',
+        jsonb_build_array(jsonb_set(
+            payload #> '{themes,0,supportingQuotes,0}', '{sourceVersion}',
+            to_jsonb('c9700000-0000-4000-8000-000000000001'::text))))
+        from expected_report_summary)),
+    'different qualified source versions remain distinguishable');
 -- Two separately identified stored rows can refer to one identical span.
 -- The ordinary combined quote-list check passes; the side guard must deny.
 insert into public.evidence_quotes (id, finding_id, transcript_id, study_id,
