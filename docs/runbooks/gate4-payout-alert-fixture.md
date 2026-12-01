@@ -1,0 +1,7 @@
+# Gate 4 payout alert fixture handoff
+
+`tools/gate4/payout-alert-decision.mjs` is a pure, content-free **TEST-only policy oracle**. On joined source `2a14f231eaea81961b9a8089bd6159de2d86531e`, its two Node tests pass. It accepts only nonnegative aggregate ages/streak and a boolean for provider-authoritative reconciliation; payout IDs, recipient data and provider payloads are rejected. Proposed decisions are a warning after three consecutive unavailable reconciliations or a pending reservation older than 15 minutes, and a page for an observed order unreconciled for one hour. These thresholds are not approved for production.
+
+The boolean must come from a restricted, current provider observation in Gate 2's ledger. A mocked receipt, webhook hint, caller parameter or fictional `Delivered` label cannot set it. Gate 2 must derive the aggregate without counting repeated reconciliation observations as new attempts, bind the source/build/environment, and emit only approved coarse fields to a restricted sink. Platform and privacy owners must approve alert destination, on-call owner, access and retention; then an operator must rehearse a fictional pending/uncertain-create alert, same-key provider-authoritative recovery and closure without a duplicate order or private payload in the alert.
+
+This file does not claim an emitter, dashboard, alert delivery or incident rehearsal. PRD R-PLAT-12 remains **Not started** and D-013/D-014 remain **Open**. The other Gate 4 debt rows D-011, D-012 and D-015 also remain open under `docs/DEBT.md`.
