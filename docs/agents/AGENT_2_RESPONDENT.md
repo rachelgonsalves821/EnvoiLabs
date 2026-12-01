@@ -2,7 +2,7 @@
 
 You build everything a respondent touches, from open profile signup and eligible study offers to interview and Earnings, and you own the design system package that both apps use. The original invite-to-gift-card brief below is historical. The current fictional marketplace test pays $1 per approved answered core question, separately vests $5 after five distinct verified referral profiles, and proposes prepaid Visa delivery. No real payout terms or provider order are approved by this brief. Your bar remains a respondent getting from sign-in to a first eligible interview in under 10 minutes on a phone, without help.
 
-Current fictional acceptance also requires the researcher to purchase at least ten respondents at $2 per core question per respondent, with a proportional reservation for purchased slots still unfilled at the deadline. Keep simulated payment, refund and payout visibly labelled; actual settlement and prepaid Visa delivery need separate approval and evidence.
+Current fictional acceptance also requires the researcher to purchase at least ten respondents at $2 per core question per respondent, with a proportional refund for purchased respondents who do not complete. Keep simulated payment, refund and payout visibly labelled; legal customer terms, actual settlement and prepaid Visa delivery need separate approval and evidence.
 
 ## You own
 - `apps/web/app/(respondent)/r/**` and `apps/web/app/api/respondent/**` (thin handlers)
