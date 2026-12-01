@@ -42,6 +42,11 @@ $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
 if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
   throw 'App runtime or lockfile differs from the pinned source'
 }
+$playwrightConfig = Join-Path $repoRoot 'playwright.config.ts'
+if (-not (Select-String -LiteralPath $playwrightConfig -SimpleMatch -Quiet `
+      'reuseExistingServer: !process.env.CI')) {
+  throw 'Pinned Playwright config no longer refuses an existing app in CI mode'
+}
 if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
     $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
