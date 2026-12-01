@@ -113,6 +113,7 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       expect(publicReport.studyId).toBe(studyId);
       expect(publicReport.summary.version).toBe(2);
       expect(publicReport.summary.themes).toHaveLength(1);
+      expect(publicReport.summary.hypotheses).toEqual([]);
       const quote = publicReport.summary.themes[0].supportingQuotes[0];
       expect(quote).toMatchObject({ studyId, startChar: 4, endChar: 16,
         exactText: "ordered soup" });
@@ -150,6 +151,9 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       const panel = page.getByRole("region", { name: "Research report" });
       const visibleQuote = panel.locator("blockquote").filter({ hasText: "ordered soup" });
       await expect(visibleQuote).toBeVisible();
+      // The transcript reader has no immutable source version or Unicode span.
+      await expect(panel.getByRole("link", { name: "View source transcript" }))
+        .toHaveCount(0);
       const visibleContrary = panel.locator("blockquote").filter({ hasText: "delivery was slow" });
       if (dualQuote) await expect(visibleContrary).toBeVisible();
       await expect(panel.getByText("1 of 10 respondents · low confidence")).toBeVisible();
@@ -272,6 +276,8 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
       await expect(visibleQuote).toHaveCount(0);
       if (dualQuote) await expect(visibleContrary).toHaveCount(0);
+      await expect(panel.getByRole("link", { name: "View source transcript" }))
+        .toHaveCount(0);
       await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
       expect(await staleDownload).toBe(false);
       expect(downloads).toHaveLength(1);
