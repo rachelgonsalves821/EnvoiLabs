@@ -27,9 +27,39 @@ Before any apply, Gate 2 and the coordinator must record the exact reviewed sour
 5. Configure the new project's Auth site URL and allowlisted researcher/respondent callback URLs for the pinned protected deployment, TOTP for researcher AAL2, controlled team inbox and a preview-only sender. The loopback `packages/db/scripts/auth-test-config.toml` is explicitly local and must never be pushed to hosted Auth. Verify sender/test-inbox delivery and both callback paths with invented accounts only after deployment isolation; do not contact participants.
 6. Assign only the new project's Supabase URL/publishable/service credentials to the exact Vercel Preview branch, then verify by non-secret ref/host and server-side route receipts. The previous Vercel encrypted-env pull was rejected; do not use it. Keep all feature and provider switches off until the separately reviewed fictional no-provider path exists.
 
-For the non-secret target comparison, run `node tools/gate5/check-preview-141-target.mjs --config <ignored-absolute-json-path>` with only `vercelEnvironment`, `previewSupabaseUrl`, `storageProjectRef`, `gate01ProjectRef`, and the **independently observed** `productionProjectRef`. It pins the approved `qmbmyqistkgbkanizmaz` project and rejects Gate 0/1 reuse, another Storage project, a shared/absent production comparison, non-Preview scope, and extra fields that could contain credentials. This is an operator-supplied comparison, not proof of Vercel's actual environment, key ownership, ACLs or the production ref. The local `gate5-alt-<8hex>` runner stays strictly loopback-only and must never connect to `qmbmyqistkgbkanizmaz`.
+For the non-secret target comparison, run `node tools/gate5/check-preview-141-target.mjs --config <ignored-absolute-json-path>` with only `vercelEnvironment`, `previewSupabaseUrl`, separately observed `authProjectRef`, `databaseProjectRef`, `storageProjectRef`, `gate01ProjectRef`, and the **independently observed** `productionProjectRef`. It pins the approved `qmbmyqistkgbkanizmaz` project and rejects Gate 0/1 reuse, cross-project Auth/DB/Storage, a shared/absent production comparison, non-Preview scope, and extra fields that could contain credentials. This is an operator-supplied comparison, not proof of Vercel's actual environment, key ownership, ACLs or the production ref. The local `gate5-alt-<8hex>` runner stays strictly loopback-only and must never connect to `qmbmyqistkgbkanizmaz`.
 
 ## Feature switch boundary
+
+### No-provider Checkout handoff (Gate 2 owner; source not yet present)
+
+The local joined browser case intercepts the Checkout POST and proves only the
+visible fictional $100 screen. Before a protected Preview run, Gate 2 must
+provide a separate default-off, Preview-only no-provider path that uses the
+current AAL2 approved study, frozen quote and isolated-project receipt without
+constructing a Stripe client, returning a Stripe URL, recording a provider-paid
+event or enabling the existing TEST Checkout route. Gate 5 will then select a
+separate browser case with **no Checkout interception** and require:
+
+1. The deployment's immutable source/build and Preview branch bind to the
+   independently verified `qmbmyqistkgbkanizmaz` Auth/DB/Storage project;
+   compare the separately observed production and Gate 0/1 refs. The local
+   `check-preview-141-target.mjs` accepts only non-secret operator receipts and
+   is an input check, not proof of that assignment.
+2. A signed-in AAL2 researcher sees the frozen five-question/ten-respondent
+   $100 quote and adjacent `Payment simulated` / `No card charged` after
+   reload. Its private no-store receipt retains fictional provenance; the
+   same study proceeds to matched offers and tracking without a Stripe request.
+3. Direct `POST /api/researcher/studies/{studyId}/checkout` remains private
+   404 with the TEST Checkout switch off, even when the fictional Preview
+   display is on. A wrong-project attempt fails before any provider or paid
+   observation. No Stripe URL or credential is returned in either case.
+
+The owned source test `apps/web/server/gate5-preview-checkout-boundary.test.ts`
+covers the existing direct route's disabled/wrong-project negatives. It does
+not prove Gate 2's future no-provider path or a hosted deployment. Keep its
+selection distinct from `gate5-approved-scope.spec.ts`'s intercepted local
+Checkout and do not enable `ENVOI_GATE2_TEST_CHECKOUT_ENABLED` to simulate it.
 
 Initially leave `ENVOI_GATE5_ISOLATION_APPROVED`, `ENVOI_GATE5_FICTIONAL_WALKTHROUGH`, `ENVOI_GATE5_VISA_TEST_ENABLED`, `ENVOI_GATE5_VISA_TEST_OPERATOR_ENABLED`, `ENVOI_GATE2_TEST_WEBHOOK_ENABLED`, `ENVOI_GATE2_TEST_CHECKOUT_ENABLED` and all Stripe/Tremendous/provider keys unset. The isolation and walkthrough flags can be considered only after deployment/project/bucket/recipient isolation receipts and reviewed route negatives. `ENVOI_GATE2_TEST_CHECKOUT_ENABLED=true` also exposes the actual Stripe TEST Checkout route; the local browser's fictional Checkout interception does not make that hosted route safe. Require a separately reviewed no-provider preview path before enabling it. Keep payout/refund visibly mocked until an actual independently approved TEST receipt exists.
 

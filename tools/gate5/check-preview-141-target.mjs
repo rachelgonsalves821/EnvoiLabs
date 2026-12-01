@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 const previewRef = "qmbmyqistkgbkanizmaz";
 const gate01Ref = "ndanhlqodsgfipwrulji";
 const fields = new Set(["vercelEnvironment", "previewSupabaseUrl",
-  "storageProjectRef", "gate01ProjectRef", "productionProjectRef"]);
+  "authProjectRef", "databaseProjectRef", "storageProjectRef",
+  "gate01ProjectRef", "productionProjectRef"]);
 const refPattern = /^[a-z0-9]{20}$/u;
 
 /** Non-secret target comparison; dashboard/key provenance must be checked separately. */
@@ -18,6 +19,10 @@ export function checkPreviewTarget(input) {
   if (input.vercelEnvironment !== "preview") issues.push("not_preview");
   if (input.previewSupabaseUrl !== `https://${previewRef}.supabase.co`)
     issues.push("wrong_preview_project");
+  if (input.authProjectRef !== previewRef)
+    issues.push("wrong_auth_project");
+  if (input.databaseProjectRef !== previewRef)
+    issues.push("wrong_database_project");
   if (input.storageProjectRef !== previewRef)
     issues.push("wrong_storage_project");
   if (input.gate01ProjectRef !== gate01Ref)
