@@ -302,6 +302,8 @@ describe("local-only probe fixture assembly", () => {
       if (name === "read_gate3_ready_probe_turn") return { data: ready, error: null };
       if (name === "commit_gate3_probe_decision") return {
         data: { status: sourceRotated ? "stale" : "committed" }, error: null };
+      if (name === "record_gate3_probe_timeout") return {
+        data: { status: "stale" }, error: null };
       if (name === "record_gate3_probe_timeout_for_answer") return {
         data: { status: "stale" }, error: null };
       return { data: null, error: new Error("unexpected fictional RPC") };
@@ -321,6 +323,10 @@ describe("local-only probe fixture assembly", () => {
     expect(releaseGate3ProbeHold(token, answerId)).toBe(true);
     expect(await pending).toBe("stale");
     expect(call.mock.calls.filter(([name]) => name === "commit_gate3_probe_decision"))
+      .toHaveLength(1);
+    expect(call.mock.calls.filter(([name]) => name === "record_gate3_probe_timeout"))
+      .toHaveLength(1);
+    expect(call.mock.calls.filter(([name]) => name === "record_gate3_probe_timeout_for_answer"))
       .toHaveLength(1);
   });
 
