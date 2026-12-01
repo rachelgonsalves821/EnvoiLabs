@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import type { localService } from "./disposable-auth";
+import { containsJoinedReportPrivateSentinel } from "./gate5-private-sentinels";
 
-const privateSentinels = /Avery Fictional|avery\.fictional@example\.test|555-010-0842|42 Fictional Lane|Imaginary Works Inc/iu;
 
 // Gate 2 owns the fictional respondent/quality helper that will produce this
 // receipt. Gate 5 consumes it only after all rows belong to the UI-created ID.
@@ -71,7 +71,7 @@ export async function assertJoinedReviewedReport({ page, db, studyId, quoteId, r
   expect(report.summary.themes[0]).toMatchObject({ count: 1, total: 10,
     confidence: "low" });
   const reportQuote = report.summary.themes[0]?.supportingQuotes[0];
-  expect(JSON.stringify(report)).not.toMatch(privateSentinels);
+  expect(containsJoinedReportPrivateSentinel(JSON.stringify(report))).toBe(false);
   const transcript = await db.from("transcripts")
     .select("id,redacted_text,redacted_source_version")
     .eq("answer_id", receipt.firstAnswerId).single();
@@ -83,7 +83,8 @@ export async function assertJoinedReviewedReport({ page, db, studyId, quoteId, r
   expect(Array.from(transcript.data?.redacted_text ?? "")
     .slice(29, 42).join(""))
     .toBe("meal decision");
-  expect(transcript.data?.redacted_text).not.toMatch(privateSentinels);
+  expect(containsJoinedReportPrivateSentinel(transcript.data?.redacted_text ?? ""))
+    .toBe(false);
   await page.goto(`/app/studies/${studyId}`);
   await expect(page.getByRole("heading", { name: "Research report" })).toBeVisible();
   await expect(page.getByText("1 of 10 respondents · low confidence")).toBeVisible();
@@ -95,7 +96,7 @@ export async function assertJoinedReviewedReport({ page, db, studyId, quoteId, r
   expect(csv).toContain('"1","10","low"');
   expect(csv).toContain(transcript.data?.id ?? "missing transcript");
   expect(csv).toContain(transcript.data?.redacted_source_version ?? "missing version");
-  expect(csv).not.toMatch(privateSentinels);
+  expect(containsJoinedReportPrivateSentinel(csv)).toBe(false);
 
   const revoked = await db.from("consents").insert({
     respondent_id: receipt.firstRespondentId, purpose: "researcher_access",
