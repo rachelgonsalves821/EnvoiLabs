@@ -38,12 +38,21 @@ describe("synthetic Visa batch issue composition", () => {
       .mockResolvedValueOnce(json({ order }))
       .mockResolvedValueOnce(json({ order })) as unknown as typeof fetch;
     expect(await issueGate2SandboxVisaBatch({ client: client(rpc), apiKey: "TEST_fixture",
-      respondentId, requestId, annualCapCents: 200000, request })).toBe("delivered");
+      respondentId, requestId, annualCapCents: 200000, request,
+      fictionalProvider: true, fictionalIssuerClient: client(rpc) })).toBe("delivered");
+    expect(rpc).toHaveBeenCalledWith("claim_gate2_payout_issuer",
+      { supplied_payout_id: payoutId, supplied_origin: "fictional" });
+    const markerCall = rpc.mock.calls.findIndex(([name]) =>
+      name === "claim_gate2_payout_issuer");
+    expect(markerCall).toBeGreaterThanOrEqual(0);
+    expect(rpc.mock.invocationCallOrder[markerCall]!)
+      .toBeLessThan((request as unknown as ReturnType<typeof vi.fn>)
+        .mock.invocationCallOrder[0]!);
     expect(request).toHaveBeenCalledTimes(4);
     const calls = (request as unknown as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls.filter(([url]) => url ===
       "https://testflight.tremendous.com/api/v2/orders")).toHaveLength(1);
-    expect(rpc).toHaveBeenCalledWith("record_gate2_sandbox_visa_observation",
+    expect(rpc).toHaveBeenCalledWith("record_gate2_fictional_sandbox_visa_observation",
       expect.objectContaining({ requested_payout_id: payoutId,
         requested_recipient_id: payoutId, requested_product_id: "sandbox_visa",
         requested_amount_cents: 1200 }));
@@ -56,6 +65,31 @@ describe("synthetic Visa batch issue composition", () => {
     expect(await issueGate2SandboxVisaBatch({ client: client(rpc), apiKey: "TEST_fixture",
       respondentId, requestId, annualCapCents: 200000, request }))
       .toBe("below_minimum");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("does not call a mock provider if another issuer owns the durable claim", async () => {
+    const rpc = vi.fn().mockImplementation(async (name) => ({ error: null,
+      data: name === "reserve_gate2_sandbox_visa_batch"
+        ? { status: "reserved", payoutId, batchId, respondentId,
+          recipientId: payoutId, productId: "sandbox_visa", amountCents: 1200,
+          payoutState: "pending", providerOrderId: null } : false }));
+    const request = vi.fn() as unknown as typeof fetch;
+    expect(await issueGate2SandboxVisaBatch({ client: client(rpc),
+      apiKey: "TEST_fixture", respondentId, requestId, annualCapCents: 200000,
+      request, fictionalProvider: true,
+      fictionalIssuerClient: client(rpc) })).toBe("blocked");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("rejects mock issuance without a separate issuer credential before any call", async () => {
+    const rpc = vi.fn();
+    const request = vi.fn() as unknown as typeof fetch;
+    await expect(issueGate2SandboxVisaBatch({ client: client(rpc),
+      apiKey: "TEST_fixture", respondentId, requestId, annualCapCents: 200000,
+      request, fictionalProvider: true }))
+      .rejects.toThrow("separate issuer client");
+    expect(rpc).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
 

@@ -45,6 +45,7 @@ export function createGate2CheckoutDatabase(
     async readApprovedScope(studyId) {
       const study = await allowedStudy(studyId);
       if (!study || !["brief_ready", "awaiting_payment"].includes(study.state) ||
+        study.target_completes < 10 || study.length_minutes !== 10 ||
         !study.deadline_at || Date.parse(study.deadline_at) <= Date.now()) return null;
       const brief = readData(await client.from("brief_versions")
         .select("*").eq("study_id", studyId)
@@ -59,6 +60,13 @@ export function createGate2CheckoutDatabase(
       if (!feasibility.success || feasibility.data.studyId !== studyId) return null;
       return { studyId, briefVersion: brief.version, coreQuestionCount: questions.length,
         targetRespondents: study.target_completes, feasibility: feasibility.data };
+    },
+    async readExistingQuote(studyId) {
+      if (!await allowedStudy(studyId)) return null;
+      const row = readData(await client.from("gate2_quote_snapshots").select("*")
+        .eq("study_id", studyId).gte("pricing_config_version", 101)
+        .maybeSingle()) as QuoteRow | null;
+      return row ? mapGate2Quote(row) : null;
     },
     async readSelectedPricing(studyId) {
       const study = await allowedStudy(studyId);
@@ -100,6 +108,13 @@ export function createGate2CheckoutDatabase(
       if (!row) return null;
       return mapGate2Quote(row);
     },
+    async markFictionalQuote(quoteId) {
+      const marker = await client.rpc("mark_gate2_fictional_quote", {
+        supplied_quote_id: quoteId,
+      });
+      if (marker.error) throw marker.error;
+      return marker.data === true;
+    },
     async claimCheckoutIntent(studyId, quoteId) {
       if (!await allowedStudy(studyId)) return { status: "blocked" };
       const result = readData(await client.rpc("claim_gate2_checkout_intent", {
@@ -108,11 +123,15 @@ export function createGate2CheckoutDatabase(
       if (!result || typeof result !== "object" || Array.isArray(result))
         return { status: "unavailable" };
       const value = result as Record<string, unknown>;
+      const origin = readData(await client.rpc("read_gate2_fictional_quote", {
+        supplied_quote_id: quoteId,
+      }));
+      if (typeof origin !== "boolean") return { status: "unavailable" };
       if (value.status === "create" && value.key === `gate2-checkout:${quoteId}`)
-        return { status: "create", key: value.key };
+        return { status: "create", key: value.key, fictional: origin };
       if (value.status === "known" && typeof value.checkoutId === "string" &&
         value.checkoutId.startsWith("cs_test_"))
-        return { status: "known", checkoutId: value.checkoutId };
+        return { status: "known", checkoutId: value.checkoutId, fictional: origin };
       if (value.status === "blocked") return { status: "blocked" };
       return { status: "unavailable" };
     },
@@ -128,6 +147,7 @@ export function createGate2CheckoutDatabase(
         provider_checkout_id: session.id, provider_event_id: eventId,
         event_kind: "checkout_created", amount_cents: session.amountCents,
         currency: session.currency, provider_observed_at: observedAt,
+        observation_origin: session.simulationProvenance === "fictional" ? "fictional" : "provider",
       });
       if (!error) return;
       if (error.code !== "23505") throw error;
@@ -137,7 +157,9 @@ export function createGate2CheckoutDatabase(
         .maybeSingle()) as PaymentEventRow | null;
       if (!existing || existing.provider_checkout_id !== session.id ||
         existing.provider_event_id !== eventId || existing.amount_cents !== session.amountCents ||
-        existing.currency !== session.currency || existing.study_id !== session.studyId) throw error;
+        existing.currency !== session.currency || existing.study_id !== session.studyId ||
+        existing.observation_origin !== (session.simulationProvenance === "fictional" ?
+          "fictional" : "provider")) throw error;
     },
   };
 }

@@ -9,7 +9,9 @@ const { lookup, wave, makeDb, makeProvider } = vi.hoisted(() => ({
 }));
 vi.mock("./auth/supabase", async (original) => ({
   ...await original<typeof import("./auth/supabase")>(),
-  trustedClient: () => ({ rpc: wave, from: () => {
+  trustedClient: () => ({ rpc: (name: string, args: unknown) =>
+    name === "reserve_gate2_test_webhook_provider_reads"
+      ? Promise.resolve({ data: true, error: null }) : wave(name, args), from: () => {
     const query = { select: () => query, eq: () => query, maybeSingle: lookup };
     return query;
   } }),
@@ -36,6 +38,10 @@ function signedRequest() {
 }
 function setup() {
   vi.stubEnv("ENVOI_GATE2_TEST_WEBHOOK_ENABLED", "true");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("VERCEL_ENV", undefined);
   vi.stubEnv("STRIPE_TEST_WEBHOOK_SECRET", secret);
   vi.stubEnv("STRIPE_TEST_SECRET_KEY", "sk_test_fixture");
   lookup.mockResolvedValue({ data: { study_id: quote.studyId,

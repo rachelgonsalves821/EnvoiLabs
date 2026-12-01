@@ -1,10 +1,15 @@
 "use client";
 
-import { Button } from "@envoi-labs/ui";
+import { Button } from "@envoi-labs/ui/primitives";
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { TextAnswer } from "./text-answer";
-import { VoiceAnswer } from "./voice-answer";
 import { voiceCopy as voice } from "./voice-copy";
+
+const VoiceAnswer = dynamic(() => import("./voice-answer").then((module) => module.VoiceAnswer), {
+  ssr: false,
+  loading: () => <p role="status">Getting recording controls ready…</p>,
+});
 
 export function AnswerComposer({ canRecord, sessionId, questionId, onSaved }: {
   canRecord: boolean;

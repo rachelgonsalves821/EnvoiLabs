@@ -1,8 +1,57 @@
 import { z } from "zod";
+import { CreateGate1StudyRequestSchema } from "./api.js";
 import { cents, exampleDate, exampleId, exampleRow, id, positive, row, text, timestamp, withExample } from "./contract.js";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const exampleDigest = "a".repeat(64);
+
+export const CreateMarketplaceStudyRequestSchema = withExample(
+  CreateGate1StudyRequestSchema.safeExtend({
+    targetCompletes: z.int().min(10),
+    coreQuestions: z.array(text).min(4).max(10),
+    decision: text,
+    hypotheses: z.array(text).min(1).max(5),
+  }), { title: "Meal decisions", targetCompletes: 10,
+    decision: "What makes a meal choice feel easy?",
+    hypotheses: ["A clear choice reduces hesitation."],
+    criteria: [{ kind: "must", text: "Orders delivery" },
+      { kind: "exclude", text: "Works for app" }],
+    coreQuestions: ["What did you choose?", "Why that option?",
+      "What happened next?", "What mattered most?", "Would you repeat it?"],
+  });
+
+export const ApproveMarketplaceScopeRequestSchema = withExample(z.strictObject({
+  briefVersion: z.int().positive(),
+  guideDigest: digest,
+  criteriaDigest: digest,
+  deadlineAt: timestamp,
+}), { briefVersion: 1, guideDigest: exampleDigest,
+  criteriaDigest: exampleDigest, deadlineAt: exampleDate });
+
+export const MarketplaceScopeDraftSchema = withExample(z.strictObject({
+  studyId: id,
+  state: z.string(),
+  briefVersion: z.int().positive().nullable(),
+  guideDigest: digest.nullable(),
+  criteriaDigest: digest,
+  targetCompletes: z.int().positive(),
+  coreQuestionCount: z.int().nonnegative(),
+  coreQuestions: z.array(z.string()),
+  decision: text,
+  hypotheses: z.array(text).min(1).max(5),
+  criteria: z.array(z.strictObject({ kind: z.string(), text: z.string(),
+    attributeKey: z.string(), operator: z.string(), value: z.json() })),
+  lengthMinutes: z.int().positive(),
+  deadlineAt: timestamp.nullable(),
+}), { studyId: exampleId, state: "draft", briefVersion: 1,
+  guideDigest: exampleDigest, criteriaDigest: exampleDigest,
+  targetCompletes: 10, coreQuestionCount: 4,
+  coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+  decision: "What makes the decision easier?",
+  hypotheses: ["A clear choice reduces hesitation."],
+  criteria: [{ kind: "must", text: "Currently a student",
+    attributeKey: "student", operator: "eq", value: true }],
+  lengthMinutes: 15, deadlineAt: null });
 
 export const MarketplaceFeasibilitySchema = withExample(z.strictObject({
   studyId: id,

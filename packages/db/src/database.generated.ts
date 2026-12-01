@@ -407,6 +407,7 @@ export type Database = {
           currency: string
           event_kind: string
           id: string
+          observation_origin: string
           provider_checkout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -419,6 +420,7 @@ export type Database = {
           currency: string
           event_kind: string
           id?: string
+          observation_origin?: string
           provider_checkout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -431,6 +433,7 @@ export type Database = {
           currency?: string
           event_kind?: string
           id?: string
+          observation_origin?: string
           provider_checkout_id?: string
           provider_event_id?: string
           provider_observed_at?: string
@@ -453,6 +456,7 @@ export type Database = {
           created_at: string
           event_kind: string
           id: string
+          observation_origin: string
           payout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -463,6 +467,7 @@ export type Database = {
           created_at?: string
           event_kind: string
           id?: string
+          observation_origin?: string
           payout_id: string
           provider_event_id: string
           provider_observed_at: string
@@ -473,6 +478,7 @@ export type Database = {
           created_at?: string
           event_kind?: string
           id?: string
+          observation_origin?: string
           payout_id?: string
           provider_event_id?: string
           provider_observed_at?: string
@@ -1767,6 +1773,76 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      approve_gate2_marketplace_scope: {
+        Args: {
+          supplied_brief_version: number
+          supplied_criteria_digest: string
+          supplied_deadline_at: string
+          supplied_guide_digest: string
+          supplied_study_id: string
+        }
+        Returns: boolean
+      }
+      attest_gate3_analyst_snapshot: {
+        Args: {
+          supplied_actor_auth_user_id: string
+          supplied_candidate_digest: string
+          supplied_causation_id: string
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_study_id: string
+        }
+        Returns: string
+      }
+      attest_gate3_private_analysis_output: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_draft_json: string
+          supplied_reviewer_receipt_id: string
+          supplied_screened_json: string
+          supplied_study_id: string
+        }
+        Returns: string
+      }
+      attest_gate3_reviewed_support: {
+        Args: {
+          supplied_actor_auth_user_id: string
+          supplied_causation_id: string
+          supplied_finding_id: string
+          supplied_report_id: string
+          supplied_sources: Json
+        }
+        Returns: boolean
+      }
+      authorize_gate3_analyst_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_snapshot: Json
+          supplied_study_id: string
+        }
+        Returns: boolean
+      }
+      begin_gate3_private_analysis_request: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_binding_key: string
+          supplied_map_prompt_digest: string
+          supplied_map_prompt_version: string
+          supplied_map_provider_model: string
+          supplied_quote_id: string
+          supplied_request_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_snapshot: Json
+          supplied_study_id: string
+        }
+        Returns: string
+      }
       begin_gate3_probe_turn: {
         Args: {
           supplied_answer_id: string
@@ -1775,9 +1851,21 @@ export type Database = {
         }
         Returns: string
       }
+      begin_gate3_probe_turn_with_clock: {
+        Args: { supplied_answer_id: string; supplied_auth_user_id: string }
+        Returns: string
+      }
       claim_gate1_answer_job: {
         Args: { supplied_answer_id?: string }
         Returns: Json
+      }
+      claim_gate1_confirmed_audio_cleanup: {
+        Args: { supplied_limit: number }
+        Returns: {
+          audio_object_id: string
+          lease_id: string
+          storage_path: string
+        }[]
       }
       claim_gate2_checkout_intent: {
         Args: { supplied_quote_id: string; supplied_study_id: string }
@@ -1791,6 +1879,14 @@ export type Database = {
         Args: { supplied_claim_id: string; supplied_delivery_id: string }
         Returns: Json
       }
+      claim_gate2_payout_issuer: {
+        Args: { supplied_origin: string; supplied_payout_id: string }
+        Returns: boolean
+      }
+      claim_gate2_qualified_screening_wake: {
+        Args: { supplied_answer_id: string }
+        Returns: Json
+      }
       claim_gate2_refund_intent: {
         Args: {
           requested_reservation_id: string
@@ -1798,9 +1894,18 @@ export type Database = {
         }
         Returns: Json
       }
+      claim_gate2_sandbox_payout_create: {
+        Args: { supplied_payout_id: string }
+        Returns: boolean
+      }
       claim_gate2_screening_audio: {
         Args: { supplied_audio_id?: string }
         Returns: Json
+      }
+      claim_gate2_test_payout_retry: { Args: never; Returns: Json }
+      close_gate3_analysis_attempt_without_dispatch: {
+        Args: { supplied_attempt_id: string; supplied_request_id: string }
+        Returns: boolean
       }
       commit_gate2_qualified_screening_decision: {
         Args: {
@@ -1955,6 +2060,26 @@ export type Database = {
         }
         Returns: Json
       }
+      finish_gate1_confirmed_audio_cleanup: {
+        Args: {
+          supplied_audio_object_id: string
+          supplied_lease_id: string
+          supplied_storage_path: string
+        }
+        Returns: boolean
+      }
+      finish_gate2_qualified_screening_wake: {
+        Args: { supplied_answer_id: string; supplied_lease_id: string }
+        Returns: Json
+      }
+      finish_gate2_test_payout_retry: {
+        Args: {
+          supplied_lease_id: string
+          supplied_outcome: string
+          supplied_payout_id: string
+        }
+        Returns: boolean
+      }
       freeze_gate2_marketplace_quote: {
         Args: {
           supplied_auth_user_id: string
@@ -1979,6 +2104,10 @@ export type Database = {
           supplied_study_id: string
           supplied_total_cents: number
         }
+        Returns: string
+      }
+      gate2_criteria_digest: {
+        Args: { supplied_study_id: string }
         Returns: string
       }
       gate2_guide_digest: {
@@ -2009,6 +2138,18 @@ export type Database = {
           requested_version: number
         }
         Returns: Json
+      }
+      issue_gate1_audio_write_ticket: {
+        Args: {
+          supplied_audio_id: string
+          supplied_bytes: number
+          supplied_mime: string
+          supplied_question_id: string
+          supplied_respondent_id: string
+          supplied_session_id: string
+          supplied_sha256: string
+        }
+        Returns: string
       }
       launch_gate1_study: {
         Args: {
@@ -2055,14 +2196,45 @@ export type Database = {
         Returns: Json
       }
       list_gate2_offer_push_dispatchable: { Args: never; Returns: Json }
+      list_gate2_pending_screening_wakes: {
+        Args: { supplied_limit: number }
+        Returns: Json
+      }
       list_gate3_probe_due: { Args: { supplied_limit: number }; Returns: Json }
+      list_gate3_probe_ready: {
+        Args: { supplied_limit: number }
+        Returns: Json
+      }
       list_gate3_probe_render_due: {
         Args: { supplied_limit: number }
         Returns: Json
       }
+      mark_gate2_fictional_payout: {
+        Args: { supplied_payout_id: string }
+        Returns: boolean
+      }
+      mark_gate2_fictional_quote: {
+        Args: { supplied_quote_id: string }
+        Returns: boolean
+      }
+      mark_gate2_fictional_referral: {
+        Args: { supplied_vesting_id: string }
+        Returns: boolean
+      }
       mark_gate3_probe_shown: {
         Args: {
           supplied_auth_user_id: string
+          supplied_browser_rendered_ms: number
+          supplied_probe_id: string
+          supplied_session_id: string
+          supplied_turn_id: string
+        }
+        Returns: string
+      }
+      mark_gate3_probe_shown_with_clock: {
+        Args: {
+          supplied_auth_user_id: string
+          supplied_browser_clock_origin_id: string
           supplied_browser_rendered_ms: number
           supplied_probe_id: string
           supplied_session_id: string
@@ -2162,6 +2334,19 @@ export type Database = {
         }
         Returns: Json
       }
+      read_gate1_audio_write_receipt: {
+        Args: {
+          supplied_audio_id: string
+          supplied_question_id: string
+          supplied_session_id: string
+          supplied_sha256: string
+        }
+        Returns: boolean
+      }
+      read_gate1_probe_processing_deadline: {
+        Args: { supplied_answer_id: string }
+        Returns: number
+      }
       read_gate1_researcher_transcripts: {
         Args: { supplied_study_id: string }
         Returns: {
@@ -2184,8 +2369,16 @@ export type Database = {
         Returns: Json
       }
       read_gate2_current_respondent_earnings: { Args: never; Returns: Json }
+      read_gate2_fictional_quote: {
+        Args: { supplied_quote_id: string }
+        Returns: boolean
+      }
       read_gate2_marketplace_feasibility: {
         Args: { supplied_auth_user_id: string; supplied_study_id: string }
+        Returns: Json
+      }
+      read_gate2_marketplace_scope_draft: {
+        Args: { supplied_study_id: string }
         Returns: Json
       }
       read_gate2_referral_self: { Args: never; Returns: Json }
@@ -2213,6 +2406,44 @@ export type Database = {
         Args: { supplied_invite_id: string }
         Returns: Json
       }
+      read_gate3_analysis_attempt_policy: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_map_prompt_digest: string
+          supplied_map_prompt_version: string
+          supplied_model: string
+          supplied_reduce_prompt_digest: string
+          supplied_reduce_prompt_version: string
+          supplied_request_id: string
+        }
+        Returns: Json
+      }
+      read_gate3_analysis_attempt_summary: {
+        Args: { supplied_request_id: string }
+        Returns: Json
+      }
+      read_gate3_analyst_candidate_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_study_id: string
+        }
+        Returns: Json
+      }
+      read_gate3_analyst_snapshot: {
+        Args: {
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider_model: string
+          supplied_quote_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_study_id: string
+        }
+        Returns: Json
+      }
       read_gate3_committed_probe: {
         Args: {
           supplied_auth_user_id: string
@@ -2227,6 +2458,14 @@ export type Database = {
       }
       read_gate3_probe_opportunity_snapshot: {
         Args: { supplied_study_id: string }
+        Returns: Json
+      }
+      read_gate3_probe_pending: {
+        Args: { supplied_auth_user_id: string; supplied_session_id: string }
+        Returns: boolean
+      }
+      read_gate3_probe_ready_answer: {
+        Args: { supplied_answer_id: string }
         Returns: Json
       }
       read_gate3_qualified_report: {
@@ -2245,6 +2484,21 @@ export type Database = {
         Args: { supplied_auth_user_id: string; supplied_session_id: string }
         Returns: Json
       }
+      read_gate3_reviewed_support_snapshot: {
+        Args: { supplied_report_id: string }
+        Returns: Json
+      }
+      reconcile_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_cost_micros: number
+          supplied_input_tokens: number
+          supplied_output_tokens: number
+          supplied_provider_latency_ms: number
+          supplied_request_id: string
+        }
+        Returns: boolean
+      }
       record_gate1_text_answer: {
         Args: {
           supplied_answer_id: string
@@ -2254,6 +2508,19 @@ export type Database = {
           supplied_text: string
         }
         Returns: Json
+      }
+      record_gate2_fictional_sandbox_visa_observation: {
+        Args: {
+          requested_amount_cents: number
+          requested_event_id: string
+          requested_kind: string
+          requested_observed_at: string
+          requested_order_id: string
+          requested_payout_id: string
+          requested_product_id: string
+          requested_recipient_id: string
+        }
+        Returns: boolean
       }
       record_gate2_payout_observation: {
         Args: {
@@ -2316,6 +2583,31 @@ export type Database = {
       record_gate3_probe_timeout: {
         Args: { supplied_answer_id: string; supplied_auth_user_id: string }
         Returns: Json
+      }
+      record_gate3_probe_timeout_for_answer: {
+        Args: { supplied_answer_id: string }
+        Returns: Json
+      }
+      record_gate3_probe_upload_clock: {
+        Args: {
+          supplied_answer_id: string
+          supplied_auth_user_id: string
+          supplied_browser_clock_origin_id: string
+          supplied_browser_upload_confirmed_ms: number
+          supplied_browser_upload_kind: string
+        }
+        Returns: string
+      }
+      record_gate3_public_text_qualification: {
+        Args: {
+          supplied_claims: Json
+          supplied_policy: string
+          supplied_qualification: string
+          supplied_receipt_id: string
+          supplied_report_id: string
+          supplied_summary: Json
+        }
+        Returns: boolean
       }
       record_gate3_withheld_proposal: {
         Args: {
@@ -2398,6 +2690,10 @@ export type Database = {
         }
         Returns: string
       }
+      reserve_gate2_test_webhook_provider_reads: {
+        Args: { supplied_provider: string; supplied_reads: number }
+        Returns: boolean
+      }
       reserve_gate2_unfilled_slot_refund: {
         Args: {
           supplied_auth_user_id: string
@@ -2405,6 +2701,18 @@ export type Database = {
           supplied_study_id: string
         }
         Returns: Json
+      }
+      reserve_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_model: string
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider: string
+          supplied_purpose: string
+          supplied_request_id: string
+        }
+        Returns: boolean
       }
       retry_gate1_answer_job: {
         Args: {
@@ -2477,6 +2785,47 @@ export type Database = {
         Returns: boolean
       }
       verify_gate2_referred_profile: { Args: never; Returns: Json }
+      write_gate3_analysis_attempt: {
+        Args: {
+          supplied_attempt_id: string
+          supplied_cost_micros: number
+          supplied_elapsed_ms: number
+          supplied_input_tokens: number
+          supplied_model: string
+          supplied_outcome: string
+          supplied_output_tokens: number
+          supplied_prompt_digest: string
+          supplied_prompt_version: string
+          supplied_provider: string
+          supplied_provider_latency_ms: number
+          supplied_purpose: string
+          supplied_request_id: string
+        }
+        Returns: boolean
+      }
+      write_gate3_private_analysis_proposal: {
+        Args: {
+          supplied_binding_digest: string
+          supplied_binding_key: string
+          supplied_draft: Json
+          supplied_draft_json: string
+          supplied_map_prompt_digest: string
+          supplied_map_prompt_version: string
+          supplied_map_provider_model: string
+          supplied_output_receipt_id: string
+          supplied_quote_id: string
+          supplied_reduce_prompt_digest: string
+          supplied_reduce_prompt_version: string
+          supplied_reduce_provider_model: string
+          supplied_request_id: string
+          supplied_researcher_auth_user_id: string
+          supplied_screened: Json
+          supplied_screened_json: string
+          supplied_snapshot: Json
+          supplied_study_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
       [_ in never]: never

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { PublishedThemeSetV2Schema } from "@envoi-labs/contracts";
-import { loadCurrentQualifiedReport, loadQualifiedReport, publishReviewedReport, recordWithheldProposal,
+import { loadCurrentQualifiedReport, loadQualifiedReport, loadReviewedSupportSnapshot,
+  publishReviewedReport, recordWithheldProposal,
   type ReviewedEvidenceDecision } from "../src/reviewed-report-adapter.js";
 
 const content = PublishedThemeSetV2Schema.parse({ version: 2,
@@ -51,6 +52,25 @@ describe("reviewed report database adapter", () => {
       .rejects.toThrow("transaction failed");
   });
 
+  it("rejects the same exact quote on opposing evidence sides before the RPC", async () => {
+    const db = { rpc: vi.fn().mockResolvedValue({ data: true, error: null }) };
+    const opposed = { ...content, themes: [{ ...content.themes[0]!,
+      contradictingQuotes: [...content.themes[0]!.supportingQuotes] }] };
+    expect(PublishedThemeSetV2Schema.safeParse(opposed).success).toBe(true);
+    expect(await publishReviewedReport(db, "report-id", opposed,
+      ["finding-id"], policy, reviews)).toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+    const upperCaseIdentity = { ...content.themes[0]!.supportingQuotes[0]!,
+      transcriptId: quote.transcriptId.toUpperCase(),
+      sourceVersion: quote.sourceVersion.toUpperCase() };
+    const mixedCase = { ...content, themes: [{ ...content.themes[0]!,
+      contradictingQuotes: [upperCaseIdentity] }] };
+    expect(PublishedThemeSetV2Schema.safeParse(mixedCase).success).toBe(true);
+    expect(await publishReviewedReport(db, "report-id", mixedCase,
+      ["finding-id"], policy, reviews)).toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
   it("records a withheld proposal without creating a public report", async () => {
     const db = { rpc: vi.fn().mockResolvedValue({ data: true, error: null }) };
     const withheld = { studyId: quote.studyId, reportId: null, proposalId: reviews[0]!.proposalId,
@@ -88,5 +108,68 @@ describe("reviewed report database adapter", () => {
     expect(db.rpc).toHaveBeenCalledWith("read_gate3_current_qualified_report", {
       supplied_study_id: quote.studyId,
     });
+  });
+
+  it("withholds schema-valid model hypothesis verdicts from either report RPC", async () => {
+    const reportId = "a9700000-0000-4000-8000-000000000030";
+    const unreviewed = { ...content, hypotheses: [{
+      hypothesis: "Fees matter more for small orders.", result: "supported" as const,
+    }] };
+    expect(PublishedThemeSetV2Schema.safeParse(unreviewed).success).toBe(true);
+    const payload = { report: { id: reportId, studyId: quote.studyId,
+      summary: unreviewed } };
+    const db = { rpc: vi.fn().mockResolvedValue({ data: payload, error: null }) };
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).toBeNull();
+    expect(await loadQualifiedReport(db, quote.studyId, reportId)).toBeNull();
+    expect(db.rpc).toHaveBeenCalledTimes(2);
+  });
+
+  it("withholds authored percentages below 30 from publish and fresh JSON reads", async () => {
+    const reportId = "a9700000-0000-4000-8000-000000000030";
+    const db = { rpc: vi.fn().mockResolvedValue({ data: null, error: null }) };
+    for (const unsafe of [
+      { ...content, executiveAnswer: "70% ordered soup" },
+      { ...content, themes: [{ ...content.themes[0]!, claim: "70 percent ordered soup" }] },
+      { ...content, executiveAnswer: "70 pct. ordered soup" },
+    ]) {
+      const payload = { report: { id: reportId, studyId: quote.studyId, summary: unsafe } };
+      db.rpc.mockResolvedValue({ data: payload, error: null });
+      expect(await publishReviewedReport(db, reportId, unsafe,
+        ["a9700000-0000-4000-8000-000000000007"], policy, reviews)).toBe(false);
+      expect(await loadCurrentQualifiedReport(db, quote.studyId)).toBeNull();
+      expect(await loadQualifiedReport(db, quote.studyId, reportId)).toBeNull();
+    }
+    expect(db.rpc).toHaveBeenCalledTimes(6);
+    const safe = { ...content, executiveAnswer: "One of ten ordered soup for $2",
+      themes: [{ ...content.themes[0]!, supportingQuotes: [
+        { ...content.themes[0]!.supportingQuotes[0]!, exactText: "70% quoted by a respondent" },
+      ] }] };
+    db.rpc.mockResolvedValue({ data: { report: { id: reportId,
+      studyId: quote.studyId, summary: safe } }, error: null });
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).not.toBeNull();
+    const larger = { ...content, executiveAnswer: "70% ordered soup",
+      themes: [{ ...content.themes[0]!, total: 30 }] };
+    db.rpc.mockResolvedValue({ data: { report: { id: reportId,
+      studyId: quote.studyId, summary: larger } }, error: null });
+    expect(await loadCurrentQualifiedReport(db, quote.studyId)).not.toBeNull();
+  });
+
+  it("reads only a complete private reviewer-support identity snapshot", async () => {
+    const reportId = "a9700000-0000-4000-8000-000000000006";
+    const respondentId = "90500000-0000-4000-8000-000000000001";
+    const snapshot = { reportId, studyId: quote.studyId,
+      findings: [{ id: "a9700000-0000-4000-8000-000000000007", position: 1 }],
+      approvedRespondentIds: [respondentId],
+      sourceRespondents: [{ transcriptId: quote.transcriptId,
+        sourceVersion: quote.sourceVersion, respondentId }],
+      reviewedSupport: [{ position: 1, sources: [{ transcriptId: quote.transcriptId,
+        sourceVersion: quote.sourceVersion }] }] };
+    const db = { rpc: vi.fn().mockResolvedValueOnce({ data: snapshot, error: null })
+      .mockResolvedValueOnce({ data: { ...snapshot, sourceRespondents: [
+        { ...snapshot.sourceRespondents[0], sourceVersion: "invalid" }] }, error: null }) };
+    expect(await loadReviewedSupportSnapshot(db, reportId)).toEqual(snapshot);
+    expect(await loadReviewedSupportSnapshot(db, reportId)).toBeNull();
+    expect(db.rpc).toHaveBeenCalledWith("read_gate3_reviewed_support_snapshot", {
+      supplied_report_id: reportId });
   });
 });

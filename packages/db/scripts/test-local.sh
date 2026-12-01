@@ -24,6 +24,42 @@ cp -R -- "$db_dir/tests" "$test_dir/supabase/tests"
 cp -- "$db_dir/seed.sql" "$test_dir/supabase/seed.sql"
 supabase db start --workdir "$test_dir"
 supabase test db --workdir "$test_dir"
+bash "$db_dir/scripts/test-probe-same-slot-concurrency.sh" "$test_dir"
+bash "$db_dir/scripts/test-fictional-payment-race.sh" "$test_dir"
+bash "$db_dir/scripts/test-payout-issuer-race.sh" "$test_dir"
+bash "$db_dir/scripts/test-analyst-deadline-race.sh" "$test_dir"
+# The full writer commits the opening of a pgTAP authority fixture, including
+# fixed policy/source IDs. Earlier payment and payout races also commit rows;
+# reset the disposable project so this fixture proves its own lock boundary.
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
+bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
+bash "$db_dir/scripts/test-payout-retry-lease.sh" "$test_dir"
+bash "$db_dir/scripts/test-test-webhook-budget-concurrency.sh" "$test_dir"
+# The full writer fixture commits the same fixed invite IDs used by this
+# consent race. Start its first case from the seed, as the later cases do.
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" consent
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" study_consent
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" policy
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-publication-consent-race.sh" "$test_dir" source mutator_first
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate1-retention-event-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate2-screening-storage-consent-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate3-retired-supporter-fixture.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-probe-timeout-consent-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate2-scope-approval-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate2-screening-wake-race.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"

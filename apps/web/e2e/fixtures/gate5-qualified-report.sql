@@ -53,6 +53,40 @@ end;
 $$;
 reset role;
 
+-- Reviewer support uses ten distinct approved fictional respondents. The
+-- other nine have no cited quote and cannot inflate this theme's count.
+insert into auth.users (id)
+select ('a9710000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid
+from generate_series(1, 9) as n;
+insert into public.respondents (id, auth_user_id, age_attested_at)
+select ('a9720000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    ('a9710000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    clock_timestamp() from generate_series(1, 9) as n;
+insert into public.consents (respondent_id, purpose, granted, text_version)
+select ('a9720000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    purpose, true, 'fixture-v1'
+from generate_series(1, 9) as n
+cross join unnest(array['retention', 'researcher_access']) as purpose;
+insert into public.invites (id, study_id, respondent_id, state,
+    reward_cents, expires_at)
+select ('a9730000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    '90600000-0000-4000-8000-000000000001',
+    ('a9720000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    'accepted', 100, clock_timestamp() + interval '1 day'
+from generate_series(1, 9) as n;
+insert into public.sessions (id, invite_id, study_id, state, submitted_at)
+select ('a9740000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    ('a9730000-0000-4000-8000-' || lpad(to_hex(n), 12, '0'))::uuid,
+    '90600000-0000-4000-8000-000000000001', 'submitted', clock_timestamp()
+from generate_series(1, 9) as n;
+update public.sessions set state = 'submitted', submitted_at = clock_timestamp()
+where id = 'a9700000-0000-4000-8000-000000000003';
+insert into public.quality_scores (session_id, score, components_json, decision)
+select id, 90, '{}'::jsonb, 'approve' from public.sessions
+where study_id = '90600000-0000-4000-8000-000000000001';
+update public.sessions set state = 'approved'
+where study_id = '90600000-0000-4000-8000-000000000001';
+
 insert into public.reports (id, study_id, version, state, summary_json)
 values ('a9700000-0000-4000-8000-000000000006',
     '90600000-0000-4000-8000-000000000001', 1, 'ready',
@@ -61,7 +95,7 @@ insert into public.findings (id, report_id, study_id, position, claim, count, to
 values ('a9700000-0000-4000-8000-000000000007',
     'a9700000-0000-4000-8000-000000000006',
     '90600000-0000-4000-8000-000000000001', 1,
-    'Private model claim', 1, 1, 'high');
+    'Private model claim', 1, 10, 'low');
 insert into public.evidence_quotes
     (id, finding_id, transcript_id, study_id, start_char, end_char, text, source_version)
 select 'a9700000-0000-4000-8000-000000000008',
@@ -97,28 +131,45 @@ select jsonb_build_array(jsonb_build_object(
     'approvedQuote', payload -> '1' -> 0)) as payload
 from gate5_quotes;
 grant select on gate5_quotes, gate5_reviews to service_role;
-set local role service_role;
-do $$
-declare
-    quotes jsonb := (select payload from gate5_quotes);
-    summary jsonb;
-begin
-    summary := jsonb_build_object('version', 2,
+create temp table gate3_fixture_publication as
+select 'a9700000-0000-4000-8000-000000000006'::uuid as report_id,
+    'a9700000-0000-4000-8000-000000000007'::uuid as finding_id,
+    (select researcher.auth_user_id from public.researchers as researcher
+     join public.studies as study
+       on study.organization_id = researcher.organization_id
+     where study.id = '90600000-0000-4000-8000-000000000001'
+       and researcher.auth_user_id is not null
+     order by researcher.id limit 1) as actor_auth_user_id,
+    'a9700000-0000-4000-8000-000000000023'::uuid as review_causation_id,
+    jsonb_build_array(jsonb_build_object('transcriptId',
+        'a9700000-0000-4000-8000-000000000005', 'sourceVersion',
+        (select source_version from public.evidence_quotes
+         where id = 'a9700000-0000-4000-8000-000000000008'))) as source_refs,
+    jsonb_build_object('version', 2,
         'executiveAnswer', 'One fictional soup order',
         'themes', jsonb_build_array(jsonb_build_object(
-            'claim', 'One respondent ordered soup', 'count', 1, 'total', 1,
-            'confidence', 'high', 'supportingQuotes',
-            jsonb_build_array((quotes -> '1' -> 0) || '{"confidence":0.9}'::jsonb),
+            'claim', 'One respondent ordered soup', 'count', 1, 'total', 10,
+            'confidence', 'low', 'supportingQuotes',
+            jsonb_build_array(((select payload from gate5_quotes) -> '1' -> 0) ||
+                '{"confidence":0.9}'::jsonb),
             'contradictingQuotes', '[]'::jsonb)),
-        'hypotheses', '[]'::jsonb);
-    if not public.publish_gate3_reviewed_report(
-        'a9700000-0000-4000-8000-000000000006', summary,
-        '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}',
-        quotes, repeat('a', 64), repeat('b', 64),
-        (select payload from gate5_reviews),
-        '{"a9700000-0000-4000-8000-000000000007":1}')
-    then raise exception 'fictional report publication refused'; end if;
+        'hypotheses', '[]'::jsonb) as summary,
+    '{"a9700000-0000-4000-8000-000000000007":"One respondent ordered soup"}'::jsonb as claims,
+    (select payload from gate5_quotes) as quotes,
+    (select payload from gate5_reviews) as reviews,
+    '{"a9700000-0000-4000-8000-000000000007":1}'::jsonb as positions,
+    repeat('a', 64) as policy_digest,
+    repeat('b', 64) as qualification_digest,
+    'a9700000-0000-4000-8000-000000000024'::uuid as qualifier_receipt_id;
+do $$
+begin
+    if (select count(*) from gate3_fixture_publication) <> 1
+        or (select actor_auth_user_id from gate3_fixture_publication) is null
+        or (select count(*) from public.sessions
+            where study_id = '90600000-0000-4000-8000-000000000001'
+              and state = 'approved') <> 10
+    then raise exception 'fictional reviewer or approved denominator missing'; end if;
 end;
 $$;
-reset role;
+\i /tmp/gate3_fictional_report_receipts.sql
 commit;

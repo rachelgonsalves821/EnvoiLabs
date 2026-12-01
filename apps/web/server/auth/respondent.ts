@@ -27,7 +27,7 @@ function cookieOptions(origin: string) {
 }
 
 export async function respondentStart(request: NextRequest) {
-  const parsed = await input(request);
+  const parsed = await input(request, 2 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   const email = normalizeEmail(parsed.body.email);
   if (!email || parsed.body.ageAttested !== true) return failure(400);

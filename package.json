@@ -3,12 +3,17 @@
   "private": true,
   "packageManager": "pnpm@9.15.4",
   "engines": { "node": ">=24" },
+  "pnpm": {
+    "overrides": {
+      "gcp-metadata@8.1.4>gaxios": "7.1.4"
+    }
+  },
   "scripts": {
     "dev": "turbo run dev --filter=@envoi-labs/web",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint && node --test tools/eslint/*.test.mjs",
-    "test": "turbo run test",
+    "test": "turbo run test --concurrency=1",
     "test:integration": "turbo run test:integration",
     "e2e": "playwright test"
   },

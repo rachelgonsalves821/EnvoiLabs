@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./primitives": "./src/primitives.tsx",
     "./styles.css": "./src/styles.css"
   },
   "scripts": {

@@ -1,0 +1,14 @@
+param(
+  [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')]
+    [string]$ExpectedSourceCommit,
+  [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
+    [string]$ExpectedSpecHash,
+  [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+  [switch]$Run
+)
+
+$ErrorActionPreference = 'Stop'
+& (Join-Path $PSScriptRoot 'run-scope-138-local.ps1') `
+  -ExpectedSourceCommit $ExpectedSourceCommit `
+  -ExpectedSpecHash $ExpectedSpecHash `
+  -RequiredMigrations 139 -Mode full-typed -Repo $Repo -Run:$Run

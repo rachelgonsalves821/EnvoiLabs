@@ -31,6 +31,8 @@ export async function publishQualifiedThemeSet(
 ): Promise<PublishedThemeSetV2 | null> {
   const analyst = AnalystThemeSetV2Schema.safeParse(raw);
   if (!analyst.success) return null;
+  // Model hypothesis verdicts have no reviewed evidence link in V2 yet.
+  if (analyst.data.hypotheses.length !== 0) return null;
   const policy = await ports.activePolicy();
   if (!policy) return null;
 
@@ -43,11 +45,6 @@ export async function publishQualifiedThemeSet(
   const executiveAnswer = await qualify(analyst.data.executiveAnswer);
   if (!executiveAnswer) return null;
   const hypotheses: PublishedThemeSetV2["hypotheses"] = [];
-  for (const entry of analyst.data.hypotheses) {
-    const hypothesis = await qualify(entry.hypothesis);
-    if (!hypothesis) return null;
-    hypotheses.push({ hypothesis, result: entry.result });
-  }
 
   const themes: PublishedThemeSetV2["themes"] = [];
   for (const theme of analyst.data.themes) {

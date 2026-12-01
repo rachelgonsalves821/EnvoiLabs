@@ -10,12 +10,33 @@ values ('a9860000-0000-4000-8000-000000000001',
     'Synthetic answered reward', 'awaiting_payment', 10, 10,
     clock_timestamp() + interval '3 days');
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('a9860000-0000-4000-8000-000000000001', 1, '{}',
+values ('a9860000-0000-4000-8000-000000000001', 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9860000-0000-4000-8000-%s', lpad((n + 10)::text, 12, '0'))::uuid,
     'a9860000-0000-4000-8000-000000000001', n,
     'Core question ' || n from generate_series(1, 5) as n;
+reset role;
+-- Legacy payout/report fixtures bypass only the interactive approval step;
+-- their frozen quote still has a matching immutable scope receipt.
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, criteria_digest, target_completes,
+     length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+    public.gate2_criteria_digest(study.id),
+    study.target_completes, 10, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.state in ('brief_ready', 'awaiting_payment')
+    and study.length_minutes = 10
+    and study.target_completes >= 10 and study.deadline_at > clock_timestamp()
+    and exists (select 1 from public.brief_versions
+        where study_id = study.id and version = 1)
+    and exists (select 1 from public.guide_questions
+        where study_id = study.id)
+    and not exists (select 1 from internal.gate2_marketplace_scope_approvals
+        where study_id = study.id);
 set local role service_role;
 select ok(public.freeze_gate2_marketplace_quote(
     'a9860000-0000-4000-8000-000000000001', 1,

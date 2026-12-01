@@ -1,4 +1,5 @@
 import { meetsConfidenceFloor, type FindingConfidence } from "./report-confidence.js";
+import { claimCountLanguageConsistent } from "./report-claim-grounding.js";
 
 /** The port must read through the current qualified report predicate and researcher RLS. */
 export interface QualifiedReportReadPort {
@@ -47,6 +48,9 @@ const fields = (value: Record<string, unknown>, expected: readonly string[]) =>
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const nonblank = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+/** Qualitative reports below 30 completes must not display numeric percentages as findings. */
+const numericPercentage = (value: string): boolean =>
+  /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b|pct\.?)/iu.test(value);
 
 function quote(value: unknown, studyId: string): value is PublicReportQuote {
   if (!record(value) || !fields(value, ["studyId", "transcriptId", "sourceVersion",
@@ -61,6 +65,14 @@ function quote(value: unknown, studyId: string): value is PublicReportQuote {
     && Number.isFinite(value.confidence) && value.confidence >= 0 && value.confidence <= 1;
 }
 
+function distinctEvidence(supporting: readonly PublicReportQuote[],
+  contradicting: readonly PublicReportQuote[]): boolean {
+  const keys = [...supporting, ...contradicting].map((item) =>
+    JSON.stringify([item.transcriptId.toLowerCase(), item.sourceVersion.toLowerCase(),
+      item.startChar, item.endChar, item.exactText]));
+  return new Set(keys).size === keys.length;
+}
+
 function theme(value: unknown, studyId: string): value is PublicReportTheme {
   if (!record(value) || !fields(value, ["claim", "count", "total", "confidence",
     "supportingQuotes", "contradictingQuotes"])) return false;
@@ -70,10 +82,15 @@ function theme(value: unknown, studyId: string): value is PublicReportTheme {
     && ["high", "medium", "low"].includes(String(value.confidence))
     && meetsConfidenceFloor(Number(value.count), Number(value.total),
       value.confidence as FindingConfidence)
+    && claimCountLanguageConsistent(String(value.claim), Number(value.count),
+      Number(value.total), Array.isArray(value.contradictingQuotes)
+        ? value.contradictingQuotes.length : -1)
     && Array.isArray(value.supportingQuotes) && value.supportingQuotes.length >= 1
     && value.supportingQuotes.length <= 10 && value.supportingQuotes.every((item) => quote(item, studyId))
     && Array.isArray(value.contradictingQuotes)
-    && value.contradictingQuotes.every((item) => quote(item, studyId));
+    && value.contradictingQuotes.every((item) => quote(item, studyId))
+    && distinctEvidence(value.supportingQuotes as PublicReportQuote[],
+      value.contradictingQuotes as PublicReportQuote[]);
 }
 
 function snapshot(value: unknown, studyId: string): value is PublicReportSnapshot {
@@ -84,7 +101,17 @@ function snapshot(value: unknown, studyId: string): value is PublicReportSnapsho
   return fields(summary, ["version", "executiveAnswer", "themes", "hypotheses"])
     && summary.version === 2 && nonblank(summary.executiveAnswer)
     && Array.isArray(summary.themes) && summary.themes.every((item) => theme(item, studyId))
-    && Array.isArray(summary.hypotheses) && summary.hypotheses.every((item) =>
+    && (summary.themes as PublicReportTheme[]).every((item) => item.total
+      === (summary.themes as PublicReportTheme[])[0]?.total)
+    && (!numericPercentage(summary.executiveAnswer)
+      || (summary.themes.length > 0 && summary.themes.every((item) =>
+        (item as PublicReportTheme).total >= 30)))
+    && summary.themes.every((item) => (item as PublicReportTheme).total >= 30
+      || !numericPercentage((item as PublicReportTheme).claim))
+    // Migration 189 withholds every nonempty hypothesis set until its
+    // evidence-linked reviewer contract exists. Mirror that rule at display.
+    && Array.isArray(summary.hypotheses) && summary.hypotheses.length === 0
+    && summary.hypotheses.every((item) =>
       record(item) && fields(item, ["hypothesis", "result"])
       && nonblank(item.hypothesis) && ["supported", "weakened", "untested"].includes(String(item.result)));
 }

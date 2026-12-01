@@ -25,6 +25,10 @@ export type PayoutDatabase = {
   // and derive recipient, product and amount from the approved session/config.
   // An exact retry must pass the same key, including after a transient error.
   reserveSessionPayout(sessionId: string, reservationKey: string): Promise<Reservation>;
+  claimIssuer(payoutId: string): Promise<boolean>;
+  // True only for the first durable create claim. A later retry may look up
+  // the stable provider key but must never submit another create request.
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   // The writer must deduplicate providerEventId and update payout state under
   // a payout lock. A duplicate exact observation returns the prior result.
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
@@ -32,6 +36,8 @@ export type PayoutDatabase = {
 export type PayoutBatchDatabase = {
   reserveBatchPayout(respondentId: string, requestId: string): Promise<
     BatchReservation | { status: "below_minimum" }>;
+  claimIssuer(payoutId: string): Promise<boolean>;
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
 };
 export type ReferralReservation = Omit<Reservation, "sessionId"> & {
@@ -40,6 +46,8 @@ export type ReferralReservation = Omit<Reservation, "sessionId"> & {
 export type PayoutReferralDatabase = {
   reserveReferralPayout(vestingId: string): Promise<
     ReferralReservation | { status: "below_minimum" }>;
+  claimIssuer(payoutId: string): Promise<boolean>;
+  claimProviderCreate(payoutId: string): Promise<boolean>;
   recordOrder(payoutId: string, observation: ProviderOrder): Promise<void>;
 };
 export class PayoutReservationDenied extends Error {
@@ -52,6 +60,46 @@ export type PayoutProvider = {
     recipientId: string; productId: string; amountCents: number;
   }): Promise<ProviderOrder | null>;
 };
+
+export type PayoutRetryLease = {
+  leaseId: string;
+  reservation: Omit<Reservation, "sessionId"> & { sessionId?: string | null };
+};
+export type PayoutRetryDatabase = Pick<PayoutDatabase,
+  "recordOrder" | "claimIssuer" | "claimProviderCreate"> & {
+  claimNextRetry(): Promise<PayoutRetryLease | null>;
+  finishRetry(leaseId: string, payoutId: string,
+    outcome: "ordered" | "delivered" | "failed" | "blocked" | "unavailable"): Promise<boolean>;
+};
+
+// A retry worker never submits a second create. A missing provider lookup is
+// unresolved, even if the provider's idempotency retention window has elapsed.
+export async function retryExistingPayouts(db: PayoutRetryDatabase,
+  provider: PayoutProvider, limit: number): Promise<number> {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25)
+    throw new Error("Invalid payout retry limit");
+  let processed = 0;
+  for (; processed < limit; processed++) {
+    const lease = await db.claimNextRetry();
+    if (!lease) break;
+    const reserved = lease.reservation;
+    let outcome: "ordered" | "delivered" | "failed" | "blocked" | "unavailable" =
+      "unavailable";
+    if (reserved.id && reserved.recipientId === reserved.id &&
+        reserved.state !== "delivered" && reserved.state !== "failed" &&
+        Number.isSafeInteger(reserved.amountCents) && reserved.amountCents > 0 &&
+        reserved.productId && reserved.respondentId) {
+      outcome = await reconcileReservedPayout(db, provider, reserved, false);
+    } else if (reserved.state === "delivered" || reserved.state === "failed") {
+      outcome = reserved.state;
+    } else {
+      outcome = "blocked";
+    }
+    if (!await db.finishRetry(lease.leaseId, reserved.id, outcome))
+      throw new Error("Payout retry lease lost");
+  }
+  return processed;
+}
 
 export async function issueReservedPayout(
   db: PayoutDatabase, provider: PayoutProvider, sessionId: string,
@@ -105,10 +153,15 @@ export async function issueReservedReferralPayout(db: PayoutReferralDatabase,
   return reconcileReservedPayout(db, provider, reserved);
 }
 
-async function reconcileReservedPayout(db: Pick<PayoutDatabase, "recordOrder">,
-  provider: PayoutProvider, reserved: Omit<Reservation, "sessionId">): Promise<
+async function reconcileReservedPayout(db: Pick<PayoutDatabase,
+  "recordOrder" | "claimIssuer" | "claimProviderCreate">,
+  provider: PayoutProvider, reserved: Omit<Reservation, "sessionId">,
+  allowCreate = true): Promise<
   "ordered" | "delivered" | "failed" | "blocked" | "unavailable"> {
   if (reserved.state === "delivered" || reserved.state === "failed") return reserved.state;
+  try {
+    if (!await db.claimIssuer(reserved.id)) return "blocked";
+  } catch { return "unavailable"; }
   const key = `gate2-payout:${reserved.id}`;
   const expected = { recipientId: reserved.recipientId,
     productId: reserved.productId, amountCents: reserved.amountCents };
@@ -119,7 +172,13 @@ async function reconcileReservedPayout(db: Pick<PayoutDatabase, "recordOrder">,
     return "unavailable";
   }
   if (!observed) {
+    if (!allowCreate) return "unavailable";
     if (reserved.state !== "pending" || reserved.providerOrderId) return "unavailable";
+    // A 404 after an earlier uncertain create is not permission to create
+    // again. The claim is never reset; an operator must reconcile by key.
+    try {
+      if (!await db.claimProviderCreate(reserved.id)) return "unavailable";
+    } catch { return "unavailable"; }
     try {
       await provider.createOrder({ recipientId: reserved.recipientId,
         productId: reserved.productId, amountCents: reserved.amountCents, idempotencyKey: key });

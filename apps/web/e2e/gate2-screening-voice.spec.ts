@@ -7,6 +7,8 @@ import { publishGate2ScreeningRedaction } from
   "@envoi-labs/services/screening-redaction-publisher";
 import { decideQualifiedScreeningAnswer } from
   "@envoi-labs/services/qualified-screening-decision";
+import { runQualifiedScreeningDecisionWake } from
+  "@envoi-labs/services/screening-wake";
 import { installSyntheticMicrophone } from "./respondent/voice-fixture";
 import { deliveredEmail, localService, loopbackOrigin } from "./support/disposable-auth";
 
@@ -176,8 +178,10 @@ test.describe("Gate 2 consented voice screener fixture", () => {
               source.span.endChar).join("") === answerText;
         },
       };
-      expect((await decideQualifiedScreeningAnswer(db, model, request))?.action)
-        .toBe("qualify");
+      expect(await runQualifiedScreeningDecisionWake(db, model,
+        completion.answerId, { enabled: true })).toBe("decided");
+      expect(await runQualifiedScreeningDecisionWake(db, model,
+        completion.answerId, { enabled: true })).toBe("stale");
       expect((await decideQualifiedScreeningAnswer(db, model, request))?.action)
         .toBe("qualify");
       expect(modelCalls).toBe(1);

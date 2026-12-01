@@ -79,6 +79,10 @@ function signedWebhook() {
 function setup() {
   vi.stubEnv("ENVOI_GATE2_TEST_REFUND_ENABLED", "true");
   vi.stubEnv("ENVOI_GATE2_TEST_WEBHOOK_ENABLED", "true");
+  vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+  vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+  vi.stubEnv("VERCEL_ENV", undefined);
   vi.stubEnv("STRIPE_TEST_SECRET_KEY", "sk_test_fixture");
   vi.stubEnv("STRIPE_TEST_WEBHOOK_SECRET", secret);
   getClaims.mockResolvedValue({ data: { claims: { aal: "aal2",
@@ -89,9 +93,14 @@ function setup() {
   reconciled.mockResolvedValue("refunded");
   let known = false;
   let providerStatus: "pending" | "succeeded" = "pending";
+  let webhookBudgetAllowed = true;
   const events = new Set<string>();
   rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
     switch (name) {
+      case "reserve_gate2_test_webhook_provider_reads":
+        if (args.supplied_provider !== "stripe" || args.supplied_reads !== 6)
+          throw new Error("Wrong signed-refund provider-read reservation");
+        return { data: webhookBudgetAllowed, error: null };
       case "reserve_gate2_unfilled_slot_refund":
         if (args.supplied_study_id !== studyId ||
           args.supplied_quote_id !== quoteId ||
@@ -134,7 +143,8 @@ function setup() {
     throw new Error(`Unexpected synthetic Stripe request ${method} ${url}`);
   }));
   return { requests, events,
-    succeed: () => { providerStatus = "succeeded"; } };
+    succeed: () => { providerStatus = "succeeded"; },
+    denyWebhookBudget: () => { webhookBudgetAllowed = false; } };
 }
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -157,6 +167,23 @@ describe("expired paid TEST refund through signed provider observation", () => {
     }
     expect(state.events).toEqual(new Set(["pending", "succeeded"]));
     expect(reconciled).toHaveBeenCalledTimes(3);
+    expect(rpc.mock.calls.filter(([name]) =>
+      name === "reserve_gate2_test_webhook_provider_reads")).toHaveLength(3);
     expect(state.requests.filter((item) => item.method === "POST")).toHaveLength(1);
+  });
+
+  it("denies a signed refund replay before any provider GET when the budget is unavailable", async () => {
+    const state = setup();
+    expect((await researcherRequest()).status).toBe(200);
+    const priorProviderRequests = state.requests.length;
+    state.succeed();
+    state.denyWebhookBudget();
+    const response = await signedWebhook();
+    expect(response.status).toBe(503);
+    expect(state.requests).toHaveLength(priorProviderRequests);
+    expect(reconciled).not.toHaveBeenCalled();
+    expect(state.events).toEqual(new Set(["pending"]));
+    expect(rpc.mock.calls.filter(([name]) =>
+      name === "reserve_gate2_test_webhook_provider_reads")).toHaveLength(1);
   });
 });

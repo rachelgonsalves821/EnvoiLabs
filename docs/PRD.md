@@ -165,9 +165,9 @@ The respondent has a persistent account in the Envoi web app. Home shows study i
 | 2. Start a study | An empty screen asks "What decision are you trying to make? Start there and I'll draft the study." He types his goal, or pastes questions he already has | Scoping agent starts. The live brief panel appears on the right with every section as a placeholder | R-RSCH-02, R-RSCH-03 |
 | 3. Scoping conversation | The agent asks one question at a time with quick-reply chips. The decision ("Set the fee price"), 2 or 3 hypotheses, who to hear from (must have vs. nice to have, written as behavior such as "ordered food after 10pm in the last 30 days"), exclusions, how many people, any concept or price to show, and the deadline | Each answer updates the brief, and the chat says what changed ("Added 2 criteria to your brief"). If he asks a sizing question ("What percent would pay?"), the agent explains interviews can't size a market and reframes | R-RSCH-02, R-RSCH-03, R-RSCH-04 |
 | 4. Review the guide | The agent drafts 6 to 8 open, non-leading questions about past behavior. He can edit, reorder or ask for rewrites. Pasted questions that are leading get flagged with a suggested rewrite | Guide stored as a versioned brief. Limit of 4 to 10 core questions | R-RSCH-02, section 8.1 |
-| 5. Quote and feasibility | Sees "$280" with line items "7 questions × 20 respondents × $2", that follow-ups are included, and a clearly qualified fill estimate | Price from the frozen formula, never from the agent. Feasibility uses eligible verified profiles and historic accept and completion rates. If feasibility is low, suggests loosening criteria before payment | R-RSCH-05, R-PLAT-01, R-PLAT-02 |
-| 6. Pay and launch | Clicks "Approve and pay $280", pays on Stripe Checkout in an authorized TEST flow, returns to a "Study launched" screen | Provider-confirmed payment launches the study. Invites go out in waves | R-RSCH-06 |
-| 7. Track | Tracking page shows completes against target ("14 of 20"), invited, accepted, completed, removed and replaced, sample composition against his criteria, and the projected finish. Updates live | Removals for quality are listed with "replaced free". If fill is slow, more invites are added automatically and the status turns to warn | R-RSCH-07 |
+| 5. Quote and feasibility | In the fictional five-question, ten-respondent example, sees a frozen $100 quote (5 × 10 × $2), that follow-ups are included, and a clearly qualified fill estimate | Price from the frozen formula and ten-purchased-respondent minimum, never from the agent. Feasibility uses eligible verified profiles and historic accept and completion rates. If feasibility is low, suggests loosening criteria before payment | R-RSCH-05, R-PLAT-01, R-PLAT-02 |
+| 6. Pay and launch | In the fictional test, sees **Payment simulated · No card charged** before the study launches. Real Checkout awaits approved terms and a separately verified provider flow | A provider-confirmed payment would launch a real paid study; the fictional test uses an isolated synthetic observation. Eligible open-marketplace offers are issued within purchased capacity | R-RSCH-06 |
+| 7. Track | Tracking page shows completes against the ten-purchased target ("10 of 10" in the fictional test), offered, accepted, completed, removed and replaced, sample composition against his criteria, and the projected finish. Updates live | Reviewed quality removals receive replacement offers within the same purchased capacity. If fill is slow, more eligible profiles can be offered the remaining slots and the status turns to warn | R-RSCH-07 |
 | 8. Read transcripts early | Opens redacted transcripts as they arrive, with each respondent described by profile facts, never by name | Redaction runs before anything reaches him | R-RSCH-10, R-PLAT-07 |
 | 9. Report | Within 24 hours of the last complete, gets the report in the workspace. The answer to his decision first, then themes as one-sentence claims with counts ("11 of 20 said a fee feels fair under $3"), confidence per finding, a lead quote with audio if consented, contradictions, segment cuts and a methods appendix. Every study is labeled "Directional qualitative" and, here, "Student convenience sample" | Analyst agent with grounded quotes. Percentages never shown below 30 completes | R-RSCH-08, R-RSCH-11, section 8.3 |
 | 10. Next study | At the end, a proposed follow-up ("Test a $2.49 fee against a $5 monthly pass with 20 off-campus students"), already scoped and priced. Launchable in two clicks | Next-study brief drafted from the analysis and opened in the scoping screen | R-RSCH-09 |
@@ -429,7 +429,7 @@ API `EchoProps { state, size, level?: () => number }`. Wrap it in a `<button ari
 | VoiceAnswer | Respondent | Answer bubble with play and waveform, follow-up with small Echo, live recording row as a status region |
 | AgentChat | Researcher | One question per message under 80 words, quick-reply chips with "Something else", caption saying what changed in the brief |
 | StudyBrief | Researcher | Every section visible as a placeholder from the start. Quote shows line items and feasibility. Approve button repeats the amount |
-| FillTracker | Researcher | Completes against target as "14 of 20", one scale for all bars, removals always visible |
+| FillTracker | Researcher | Completes against the ten-purchased target as "10 of 10" in the fictional example, one scale for all bars, removals always visible |
 | FindingCard | Researcher | Claim as a sentence, dot strip plus "11 of 20 said this", confidence chip, one grounded lead quote |
 
 Two example screens in the design system show how these combine (respondent interview on mobile, researcher scoping on desktop).
@@ -519,6 +519,8 @@ The respondent panel, matching, quality scoring, fraud controls, payouts, points
 
 See [BUILD_PLAN section 6](BUILD_PLAN.md#6-stage-gates) for acceptance and pre-study prerequisites. Week numbers are planning targets.
 
+Gate 4 launch debt is tracked separately in [DEBT D-011 through D-015](DEBT.md). Integrated security and rate-limit evidence, final mobile Echo performance, privacy-safe observability and alert ownership, incident rehearsal, and three consecutive full integration suites remain open. R-RESP-12, R-PLAT-09 and R-PLAT-12 remain Not started. Draft runbooks and local fictional browser checks do not accept Gate 4; Rachel decides whether any remaining item is explicitly excluded or accepted for launch.
+
 ## 16. Open questions
 
 | ID | Question | Raised by | Proposed answer | Decision |
@@ -541,6 +543,7 @@ See [BUILD_PLAN section 6](BUILD_PLAN.md#6-stage-gates) for acceptance and pre-s
 | --- | --- | --- |
 | 2026-11-19 | Claude | Initial PRD from notes, council review and decisions log |
 | 2026-11-26 | Gate 5 | Synced fictional open-marketplace test direction: $2/$1, minimum ten, proportional unfilled refund, five verified profiles/$5 and prepaid Visa. Final terms and provider fulfillment remain open. |
+| 2026-11-27 | Gate 5 | Added distinct open Gate 4 security, performance, observability, incident and integrated-suite debt with Rachel-owned launch-exclusion decisions. |
 | 2026-11-19 | Rachel via Claude | Pricing set to $1 per core question per respondent. Section 10 rewritten, R-PLAT-01 updated, Q-01 reframed as incentive and margin question |
 | 2026-11-20 | Rachel via Claude | Build plan adds open-source references (OpenInterviewer, OpenVerbatim, Presidio). Redaction uses Presidio first. Panel, matching, quality, payouts and pricing stay proprietary |
 | 2026-11-20 | Rachel via Claude | Synced PRD with the build plan. Added the change summary, proprietary-core and reuse decisions, redaction and quote guidance, and the price example |

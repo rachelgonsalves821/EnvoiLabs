@@ -10,12 +10,33 @@ values ('a9870000-0000-4000-8000-000000000001',
     'Synthetic sandbox Visa', 'awaiting_payment', 10, 10,
     clock_timestamp() + interval '3 days');
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('a9870000-0000-4000-8000-000000000001', 1, '{}',
+values ('a9870000-0000-4000-8000-000000000001', 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9870000-0000-4000-8000-%s', lpad((n + 10)::text, 12, '0'))::uuid,
     'a9870000-0000-4000-8000-000000000001', n,
     'Core question ' || n from generate_series(1, 5) as n;
+reset role;
+-- Legacy payout/report fixtures bypass only the interactive approval step;
+-- their frozen quote still has a matching immutable scope receipt.
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, criteria_digest, target_completes,
+     length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+    public.gate2_criteria_digest(study.id),
+    study.target_completes, 10, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.state in ('brief_ready', 'awaiting_payment')
+    and study.length_minutes = 10
+    and study.target_completes >= 10 and study.deadline_at > clock_timestamp()
+    and exists (select 1 from public.brief_versions
+        where study_id = study.id and version = 1)
+    and exists (select 1 from public.guide_questions
+        where study_id = study.id)
+    and not exists (select 1 from internal.gate2_marketplace_scope_approvals
+        where study_id = study.id);
 set local role service_role;
 select ok(public.freeze_gate2_marketplace_quote(
     'a9870000-0000-4000-8000-000000000001', 1,
@@ -119,6 +140,63 @@ select ok(not public.record_gate2_sandbox_visa_observation(
     (select (value ->> 'id')::uuid from intent), 'wrong_product',
     'evt_wrong', 'ORDER-1', 'ordered', 300, '2026-11-25T02:00:00Z'),
     'wrong Visa SKU cannot be recorded');
+select ok(public.claim_gate2_payout_issuer(
+    (select (value ->> 'id')::uuid from intent), 'test_provider'),
+    'frozen sandbox Visa intent receives TEST issuer claim before observation');
+select ok(public.claim_gate2_sandbox_payout_create(
+    (select (value ->> 'id')::uuid from intent)),
+    'one TEST provider create claim exists before retry');
+create temporary table retry_lease (value jsonb not null);
+insert into retry_lease select public.claim_gate2_test_payout_retry();
+select is((select value -> 'reservation' ->> 'id' from retry_lease),
+    (select value ->> 'id' from intent),
+    'retry lease returns the original frozen payout');
+select is((select value -> 'reservation' ->> 'state' from retry_lease),
+    'pending', 'provider outage remains pending');
+select is(public.claim_gate2_test_payout_retry(), null::jsonb,
+    'another worker cannot claim an active lease');
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent), gen_random_uuid(),
+    'delivered'), 'a wrong lease cannot claim delivery');
+select ok(public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'unavailable'),
+    'provider outage releases lease without a payout observation');
+reset role;
+create temporary table finished_retry as
+select retry_after, last_outcome from internal.gate2_payout_retry_leases
+where payout_id = (select (value ->> 'id')::uuid from intent);
+set local role service_role;
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'blocked'),
+    'a finished lease cannot be finished twice with a changed outcome');
+reset role;
+select ok((select retry_after is not distinct from
+    (select retry_after from finished_retry)
+    and last_outcome is not distinct from
+    (select last_outcome from finished_retry)
+    from internal.gate2_payout_retry_leases
+    where payout_id = (select (value ->> 'id')::uuid from intent)),
+    'duplicate finish leaves retry time and outcome unchanged');
+set local role service_role;
+select is((select state from public.payouts where id =
+    (select (value ->> 'id')::uuid from intent)), 'pending',
+    'retry outcome alone cannot falsely deliver a payout');
+select is(public.claim_gate2_test_payout_retry(), null::jsonb,
+    'backoff prevents immediate busy retry');
+reset role;
+update internal.gate2_payout_retry_leases set retry_after =
+    clock_timestamp() - interval '1 second'
+where payout_id = (select (value ->> 'id')::uuid from intent);
+set local role service_role;
+select ok((public.claim_gate2_test_payout_retry() ->> 'leaseId')::uuid
+    is distinct from (select (value ->> 'leaseId')::uuid from retry_lease),
+    'expired backoff claims a new lease for the same payout');
+select ok(not public.finish_gate2_test_payout_retry(
+    (select (value ->> 'id')::uuid from intent),
+    (select (value ->> 'leaseId')::uuid from retry_lease), 'delivered'),
+    'stale worker cannot finish after the new claim');
 select ok(public.record_gate2_sandbox_visa_observation(
     (select (value ->> 'id')::uuid from intent),
     (select (value ->> 'id')::uuid from intent), 'sandbox_visa',

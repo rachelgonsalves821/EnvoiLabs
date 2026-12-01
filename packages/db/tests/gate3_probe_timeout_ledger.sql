@@ -1,7 +1,8 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select no_plan();
+-- Pin the full TAP count across the fixture's restricted-role sections.
+select plan(64);
 
 update public.studies set state = 'fielding'
 where id = '90600000-0000-4000-8000-000000000001';
@@ -57,6 +58,15 @@ select ok(not has_function_privilege('authenticated',
     'public.record_gate3_probe_timeout(uuid,uuid)', 'EXECUTE'),
     'only the trusted worker can record a timeout');
 select ok(not has_function_privilege('authenticated',
+    'public.record_gate3_probe_timeout_for_answer(uuid)', 'EXECUTE'),
+    'respondents cannot resolve a targeted private timeout');
+select ok(not has_function_privilege('anon',
+    'public.record_gate3_probe_timeout(uuid,uuid)', 'EXECUTE'),
+    'anonymous callers cannot record a private timeout');
+select ok(not has_function_privilege('anon',
+    'public.record_gate3_probe_timeout_for_answer(uuid)', 'EXECUTE'),
+    'anonymous callers cannot resolve a targeted private timeout');
+select ok(not has_function_privilege('authenticated',
     'public.list_gate3_probe_due(integer)', 'EXECUTE'),
     'respondents cannot enumerate private overdue answers');
 select ok(not has_function_privilege('authenticated',
@@ -78,11 +88,23 @@ select is((select count(*) from jsonb_array_elements(
     public.list_gate3_probe_due(10)) as due
     where due ->> 'answerId' = 'a9720000-0000-4000-8000-000000000005'),
     1::bigint, 'late qualified transcription is in the private due sweep');
+reset role;
+savepoint targeted_timeout_withdrawn;
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-targeted-withdrawal');
+set local role service_role;
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000005') ->> 'status', 'stale',
+    'targeted expiry cannot revive a withdrawn answer');
+reset role;
+rollback to savepoint targeted_timeout_withdrawn;
+set local role service_role;
 create temporary table missed_transcript (result jsonb not null);
 grant select, insert on missed_transcript to service_role;
-insert into missed_transcript select public.record_gate3_probe_timeout(
-    'a9720000-0000-4000-8000-000000000005',
-    '90300000-0000-4000-8000-000000000001');
+insert into missed_transcript select public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000005');
 select is((select result -> 'value' -> 'decision' ->> 'outcome'
     from missed_transcript), 'timeout',
     'late transcript gets a durable timeout decision');
@@ -133,6 +155,14 @@ insert into internal.gate1_answer_jobs (answer_id, source_hash,
 values ('a9720000-0000-4000-8000-000000000007',
     decode(repeat('d', 64), 'hex'), clock_timestamp() - interval '10 seconds',
     'published', repeat('a', 64), repeat('b', 64));
+-- This synthetic receipt models a browser acknowledgement that occurred
+-- before the server decision deadline, although the fixture runs later.
+update internal.gate3_probe_opportunities set
+    browser_clock_origin_id = 'a9720000-0000-4000-8000-000000000011',
+    browser_upload_receipt_ms = 2000,
+    browser_upload_kind = 'text_save_response',
+    browser_clock_recorded_at = clock_timestamp() - interval '12 seconds'
+where answer_id = 'a9720000-0000-4000-8000-000000000007';
 set local role service_role;
 create temporary table provider_turn (turn_id uuid not null);
 grant select, insert on provider_turn to service_role;
@@ -196,6 +226,12 @@ insert into internal.gate1_answer_jobs (answer_id, source_hash,
 values ('a9720000-0000-4000-8000-000000000009',
     decode(repeat('e', 64), 'hex'), clock_timestamp(), 'published',
     repeat('a', 64), repeat('b', 64));
+update internal.gate3_probe_opportunities set
+    browser_clock_origin_id = 'a9720000-0000-4000-8000-000000000012',
+    browser_upload_receipt_ms = 3000,
+    browser_upload_kind = 'text_save_response',
+    browser_clock_recorded_at = clock_timestamp()
+where answer_id = 'a9720000-0000-4000-8000-000000000009';
 set local role service_role;
 select is(public.record_gate3_probe_timeout(
     'a9720000-0000-4000-8000-000000000009',
@@ -488,10 +524,75 @@ select is((select count(*) from jsonb_array_elements(
     where item ->> 'outcome' = 'withheld'), 3::bigint,
     'the three old opportunities remain withheld after a new qualified answer');
 reset role;
+savepoint regranted_old_timeout;
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-timeout-revoke');
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
+    'synthetic-timeout-regrant');
+set local role service_role;
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-00000000000e') ->> 'status', 'stale',
+    'regrant cannot time out an answer from the previous grant receipt');
+reset role;
+select is((select count(*) from internal.gate3_probe_turns
+    where answer_id = 'a9720000-0000-4000-8000-00000000000e'),
+    0::bigint, 'regrant creates no turn for the old qualified answer');
+rollback to savepoint regranted_old_timeout;
 delete from public.answers where id = 'a9720000-0000-4000-8000-000000000009';
 select is((select count(*) from internal.gate3_probe_opportunities
     where study_id = '90600000-0000-4000-8000-000000000001'),
     3::bigint, 'deleting an answer cascades to its opportunity receipt');
+
+savepoint no_grant_late_timeout;
+delete from public.answers where id = 'a9720000-0000-4000-8000-00000000000e';
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', false,
+    'synthetic-no-grant-before-answer');
+insert into public.answers (id, session_id, study_id, guide_question_id,
+    kind, sequence, created_at, updated_at)
+values ('a9720000-0000-4000-8000-000000000011',
+    'a9720000-0000-4000-8000-000000000004',
+    '90600000-0000-4000-8000-000000000001',
+    'a9720000-0000-4000-8000-000000000010', 'text', 6,
+    clock_timestamp() - interval '12 seconds',
+    clock_timestamp() - interval '12 seconds');
+select is((select count(*) from internal.gate3_probe_opportunities
+    where answer_id = 'a9720000-0000-4000-8000-000000000011'),
+    0::bigint, 'answer saved without follow-up grant has no opportunity');
+insert into public.consents (respondent_id, study_id, purpose, granted,
+    text_version) values ('90500000-0000-4000-8000-000000000001',
+    '90600000-0000-4000-8000-000000000001', 'ai_followup', true,
+    'synthetic-grant-after-answer');
+insert into public.transcripts (id, answer_id, study_id, redacted_text,
+    provider, model, latency_ms, cost_micros)
+values ('a9720000-0000-4000-8000-000000000012',
+    'a9720000-0000-4000-8000-000000000011',
+    '90600000-0000-4000-8000-000000000001',
+    'A fictional answer saved before consent.', 'typed', 'none', 0, 0);
+insert into internal.gate1_answer_jobs (answer_id, source_hash,
+    completed_at, result_status, publication_policy_digest,
+    publication_qualification_digest)
+values ('a9720000-0000-4000-8000-000000000011',
+    decode(repeat('1', 64), 'hex'), clock_timestamp() - interval '10 seconds',
+    'published', repeat('a', 64), repeat('b', 64));
+set local role service_role;
+select is(public.record_gate3_probe_timeout(
+    'a9720000-0000-4000-8000-000000000011',
+    '90300000-0000-4000-8000-000000000001') ->> 'status', 'stale',
+    'direct service caller cannot time out a pre-grant answer after grant');
+select is(public.record_gate3_probe_timeout_for_answer(
+    'a9720000-0000-4000-8000-000000000011') ->> 'status', 'stale',
+    'ID-only late wake cannot time out a pre-grant answer after grant');
+reset role;
+select is((select count(*) from internal.gate3_probe_turns
+    where answer_id = 'a9720000-0000-4000-8000-000000000011'),
+    0::bigint, 'late grant creates no uncounted timeout turn');
+rollback to savepoint no_grant_late_timeout;
 
 select * from finish();
 rollback;

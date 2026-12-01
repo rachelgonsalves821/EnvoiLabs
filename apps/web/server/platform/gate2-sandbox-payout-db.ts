@@ -25,9 +25,13 @@ function reservation(value: unknown, sessionId: string): Reservation | null {
 // This database port is for TEST_-key testflight use only. Its RPC freezes a
 // synthetic route and SKU with the respondent-locked payout reservation.
 export function createGate2SandboxPayoutDatabase(client: SupabaseClient<Database>,
-  annualCapCents: number): PayoutDatabase {
+  annualCapCents: number, fictionalProvider = false,
+  fictionalIssuerClient?: SupabaseClient<Database>): PayoutDatabase {
   if (!Number.isSafeInteger(annualCapCents) || annualCapCents <= 0 ||
     annualCapCents > 200000) throw new Error("Invalid payout cap");
+  if (fictionalProvider && !fictionalIssuerClient)
+    throw new Error("Fictional issuer requires a separate credential");
+  const observationClient = fictionalProvider ? fictionalIssuerClient! : client;
   return {
     async reserveSessionPayout(sessionId, reservationKey) {
       if (!uuid(sessionId) || reservationKey !== `payout:${sessionId}`)
@@ -43,12 +47,32 @@ export function createGate2SandboxPayoutDatabase(client: SupabaseClient<Database
       if (!saved) throw new Error("Invalid frozen sandbox payout intent");
       return saved;
     },
+    async claimIssuer(payoutId) {
+      if (!uuid(payoutId)) return false;
+      const { data, error } = await observationClient.rpc("claim_gate2_payout_issuer", {
+        supplied_payout_id: payoutId,
+        supplied_origin: fictionalProvider ? "fictional" : "test_provider",
+      });
+      if (error) throw error;
+      return data === true;
+    },
+    async claimProviderCreate(payoutId) {
+      if (!uuid(payoutId)) return false;
+      const { data, error } = await observationClient.rpc(
+        "claim_gate2_sandbox_payout_create", {
+          supplied_payout_id: payoutId,
+        });
+      if (error) throw error;
+      return data === true;
+    },
     async recordOrder(payoutId, observation) {
       if (!uuid(payoutId) || observation.recipientId !== payoutId ||
         !Number.isSafeInteger(observation.amountCents) ||
         !Number.isFinite(Date.parse(observation.observedAt)))
         throw new Error("Invalid sandbox payout observation");
-      const { data, error } = await client.rpc("record_gate2_sandbox_visa_observation", {
+      const { data, error } = await observationClient.rpc(fictionalProvider
+        ? "record_gate2_fictional_sandbox_visa_observation"
+        : "record_gate2_sandbox_visa_observation", {
         requested_payout_id: payoutId, requested_recipient_id: payoutId,
         requested_product_id: observation.productId,
         requested_event_id: observation.eventId,
@@ -78,8 +102,10 @@ function batchReservation(value: unknown, respondentId: string): BatchReservatio
 }
 
 export function createGate2SandboxBatchPayoutDatabase(client: SupabaseClient<Database>,
-  annualCapCents: number): PayoutBatchDatabase {
-  const single = createGate2SandboxPayoutDatabase(client, annualCapCents);
+  annualCapCents: number, fictionalProvider = false,
+  fictionalIssuerClient?: SupabaseClient<Database>): PayoutBatchDatabase {
+  const single = createGate2SandboxPayoutDatabase(client, annualCapCents,
+    fictionalProvider, fictionalIssuerClient);
   return {
     async reserveBatchPayout(respondentId, requestId) {
       if (!uuid(respondentId) || !uuid(requestId))
@@ -99,14 +125,18 @@ export function createGate2SandboxBatchPayoutDatabase(client: SupabaseClient<Dat
       if (!saved) throw new Error("Invalid frozen sandbox batch intent");
       return saved;
     },
+    claimIssuer: single.claimIssuer,
+    claimProviderCreate: single.claimProviderCreate,
     recordOrder: single.recordOrder,
   };
 }
 
 export function createGate2SandboxReferralPayoutDatabase(
   client: SupabaseClient<Database>, annualCapCents: number,
+  fictionalProvider = false, fictionalIssuerClient?: SupabaseClient<Database>,
 ): PayoutReferralDatabase {
-  const single = createGate2SandboxPayoutDatabase(client, annualCapCents);
+  const single = createGate2SandboxPayoutDatabase(client, annualCapCents,
+    fictionalProvider, fictionalIssuerClient);
   return {
     async reserveReferralPayout(vestingId) {
       if (!uuid(vestingId)) throw new PayoutReservationDenied();
@@ -135,6 +165,8 @@ export function createGate2SandboxReferralPayoutDatabase(
         amountCents: 500, state: data.payoutState,
         providerOrderId: data.providerOrderId } as ReferralReservation;
     },
+    claimIssuer: single.claimIssuer,
+    claimProviderCreate: single.claimProviderCreate,
     recordOrder: single.recordOrder,
   };
 }

@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(12);
+select plan(19);
 
 insert into public.invites (id, study_id, respondent_id, state, reward_cents, expires_at)
 values ('a9a00000-0000-4000-8000-000000000001',
@@ -21,10 +21,37 @@ insert into reserved select public.reserve_gate2_session_payout(
     'payout:a9a00000-0000-4000-8000-000000000002');
 select ok((select id from reserved) is not null, 'approved session is reserved first');
 reset role;
+insert into internal.gate2_sandbox_visa_intents (payout_id, session_id,
+    respondent_id, amount_cents, recipient_name, recipient_email, country,
+    product_id, verification_receipt, catalog_receipt)
+values ((select id from reserved),
+    'a9a00000-0000-4000-8000-000000000002',
+    '90500000-0000-4000-8000-000000000001', 500,
+    'Fictional Recipient', 'fixture@example.invalid', 'US',
+    'VISA_TEST', 'synthetic:recipient_test', 'synthetic:catalog_test');
 update public.respondents set ytd_payout_cents = 199000,
     ytd_payout_year = extract(year from now() at time zone 'UTC')::integer - 1
 where id = '90500000-0000-4000-8000-000000000001';
 set local role service_role;
+select ok(not public.claim_gate2_sandbox_payout_create((select id from reserved)),
+    'no provider create before issuer origin is frozen');
+select ok(not public.record_gate2_payout_observation((select id from reserved),
+    'evt_unclaimed_rpc', 'gift_fixture', 'ordered', 500,
+    '2026-11-23T20:00:00Z'),
+    'generic service cannot record an unclaimed TEST payout by RPC');
+select throws_ok($$insert into public.gate2_payout_events (payout_id,
+    provider_event_id, provider_order_id, event_kind, amount_cents,
+    provider_observed_at) values ((select id from reserved),
+    'evt_unclaimed_direct', 'gift_fixture', 'ordered', 500,
+    '2026-11-23T20:00:00Z')$$, '23514',
+    'payout observation origin mismatch',
+    'generic service cannot insert an unclaimed TEST payout directly');
+select ok(public.claim_gate2_payout_issuer((select id from reserved),
+    'test_provider'), 'TEST origin is claimed before provider observation');
+select ok(public.claim_gate2_sandbox_payout_create((select id from reserved)),
+    'one TEST provider create is claimed before transport');
+select ok(not public.claim_gate2_sandbox_payout_create((select id from reserved)),
+    'second worker or uncertain retry cannot claim another create');
 select ok(public.record_gate2_payout_observation((select id from reserved),
     'evt_ordered', 'gift_fixture', 'ordered', 500, '2026-11-23T20:00:00Z'),
     'provider order observation advances reservation');
@@ -47,6 +74,8 @@ select is((select count(*) from public.gate2_payout_events where payout_id = (se
     2::bigint, 'only distinct provider observations are appended');
 select is((select state from public.payouts where id = (select id from reserved)),
     'delivered', 'payout state matches provider delivery');
+select ok(not public.claim_gate2_sandbox_payout_create((select id from reserved)),
+    'delivered payout cannot claim a late create');
 reset role;
 select is((select ytd_payout_cents from public.respondents
     where id = '90500000-0000-4000-8000-000000000001'),

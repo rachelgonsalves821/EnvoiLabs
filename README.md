@@ -2,7 +2,7 @@
 
 Voice-first customer research for founders. Researchers scope studies, recruit from the respondent panel and receive findings linked to interview evidence. Respondents complete short interviews from their phones.
 
-Researchers pay $1 per core question per respondent. Live follow-up questions and screeners are included.
+The fictional open-marketplace test uses a $2 researcher price per core question per purchased respondent, with a minimum of ten; follow-up questions and screeners are included. Respondents earn $1 per approved answered core question. A five-question, ten-respondent study quotes $100. The researcher receives a proportional refund for purchased respondents who do not complete in the fictional product test. Five distinct verified referral profiles vest a $5 bonus, and prepaid Visa is the proposed payout method. Legal customer terms and real-money settlement still need separate approval.
 
 - [Product requirements](docs/PRD.md)
 - [Build plan](docs/BUILD_PLAN.md)

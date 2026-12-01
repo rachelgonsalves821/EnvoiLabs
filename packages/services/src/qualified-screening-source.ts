@@ -9,7 +9,7 @@ type Database = { rpc(name: string, args: Record<string, unknown>):
   PromiseLike<{ data: unknown; error: unknown }> };
 type Request = { studyId: string; answerId: string; ruleId: string;
   ruleVersion: number; providerModel: string; promptVersion: string;
-  promptDigest: string };
+  promptDigest: string; expectedSourceVersion?: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = /^[a-f0-9]{64}$/;
 const keys = ["answerId", "answerText", "criterionText", "question",
@@ -21,7 +21,9 @@ export async function readGate2QualifiedScreeningSource(db: Database,
   if (!request || !uuid.test(request.studyId) || !uuid.test(request.answerId) ||
       !uuid.test(request.ruleId) || !Number.isSafeInteger(request.ruleVersion) ||
       request.ruleVersion < 1 || !request.providerModel?.trim() ||
-      !request.promptVersion?.trim() || !digest.test(request.promptDigest)) return null;
+      !request.promptVersion?.trim() || !digest.test(request.promptDigest) ||
+      (request.expectedSourceVersion !== undefined &&
+        !uuid.test(request.expectedSourceVersion))) return null;
   try {
     const { data, error } = await db.rpc("current_gate2_screening_model_source", {
       requested_study_id: request.studyId, requested_answer_id: request.answerId,
@@ -37,6 +39,8 @@ export async function readGate2QualifiedScreeningSource(db: Database,
         row.studyId !== request.studyId || row.answerId !== request.answerId ||
         row.ruleId !== request.ruleId || row.ruleVersion !== request.ruleVersion ||
         !uuid.test(String(row.redactedSourceVersion)) ||
+        (request.expectedSourceVersion !== undefined &&
+          row.redactedSourceVersion !== request.expectedSourceVersion) ||
         !digest.test(String(row.redactionPolicyDigest)) ||
         typeof row.criterionText !== "string" || !row.criterionText.trim() ||
         typeof row.question !== "string" || !row.question.trim() ||

@@ -8,7 +8,7 @@ const quote = { studyId, transcriptId: id(3), sourceVersion: id(4), startChar: 0
 const current = { reportId: id(2), studyId, summary: { version: 2, executiveAnswer: "One order",
   themes: [{ claim: "A diner ordered soup", count: 1, total: 1, confidence: "medium",
     supportingQuotes: [quote], contradictingQuotes: [] }],
-  hypotheses: [{ hypothesis: "Fees matter", result: "untested" }] } };
+  hypotheses: [] } };
 
 describe("qualified report view and export boundary", () => {
   it("shows a current public report and re-reads on export", async () => {
@@ -50,6 +50,8 @@ describe("qualified report view and export boundary", () => {
       { ...current, studyId: id(999) },
       { ...current, summary: { ...current.summary, version: 1 } },
       { ...current, summary: { ...current.summary, followUpBrief: { raw: "private" } } },
+      { ...current, summary: { ...current.summary,
+        hypotheses: [{ hypothesis: "Fees matter", result: "supported" }] } },
       { ...current, summary: { ...current.summary, themes: [{ ...current.summary.themes[0],
         supportingQuotes: [{ ...quote, rationale: "private" }] }] } },
       { ...current, summary: { ...current.summary, themes: [{ ...current.summary.themes[0],
@@ -89,6 +91,112 @@ describe("qualified report view and export boundary", () => {
       ] } };
       expect((await readReportDisplay({ readCurrent: async () => candidate }, studyId)).kind)
         .toBe(accepted ? "ready" : "withheld");
+    }
+  });
+
+  it("withholds conflicting theme denominators before panel or export", async () => {
+    const conflicting = { ...current, summary: { ...current.summary, themes: [
+      { ...current.summary.themes[0]!, total: 10, confidence: "low" },
+      { ...current.summary.themes[0]!, claim: "Another fictional finding",
+        total: 11, confidence: "low" },
+    ] } };
+    expect((await readReportDisplay({ readCurrent: async () => conflicting }, studyId)).kind)
+      .toBe("withheld");
+    expect(await exportCurrentReport({ readCurrent: async () => conflicting }, studyId))
+      .toBeNull();
+    const consistent = { ...conflicting, summary: { ...conflicting.summary, themes: [
+      conflicting.summary.themes[0]!, { ...conflicting.summary.themes[1]!, total: 10 },
+    ] } };
+    expect((await readReportDisplay({ readCurrent: async () => consistent }, studyId)).kind)
+      .toBe("ready");
+  });
+
+  it("withholds a universal claim backed by seven of ten or contradicted evidence", async () => {
+    const seven = { ...current, summary: { ...current.summary, themes: [{
+      ...current.summary.themes[0]!, claim: "Every respondent ordered soup",
+      count: 7, total: 10, confidence: "high",
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => seven }, studyId)).kind)
+      .toBe("withheld");
+    expect(await exportCurrentReport({ readCurrent: async () => seven }, studyId))
+      .toBeNull();
+    const contradicted = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, count: 10, contradictingQuotes: [
+        { ...quote, transcriptId: id(5) },
+      ],
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => contradicted }, studyId)).kind)
+      .toBe("withheld");
+    const supported = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, count: 10,
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => supported }, studyId)).kind)
+      .toBe("ready");
+    const limited = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, claim: "Some respondents ordered soup",
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => limited }, studyId)).kind)
+      .toBe("ready");
+  });
+
+  it("withholds numeric percentages in public findings below thirty completes", async () => {
+    for (const changed of [
+      { executiveAnswer: "70% preferred soup", claim: "A diner ordered soup" },
+      { executiveAnswer: "One order", claim: "70 percent preferred soup" },
+      { executiveAnswer: "One order", claim: "70 per cent preferred soup" },
+      { executiveAnswer: "One order", claim: "70 pct. preferred soup" },
+      { executiveAnswer: "70pct preferred soup", claim: "A diner ordered soup" },
+    ]) {
+      const candidate = { ...current, summary: { ...current.summary,
+        executiveAnswer: changed.executiveAnswer, themes: [
+          { ...current.summary.themes[0]!, claim: changed.claim, total: 10,
+            confidence: "low" },
+        ] } };
+      const port = { readCurrent: vi.fn().mockResolvedValue(candidate) };
+      expect(await readReportDisplay(port, studyId)).toMatchObject({ kind: "withheld" });
+      expect(await exportCurrentReport(port, studyId)).toBeNull();
+    }
+    const unknownPopulation = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [] } };
+    expect((await readReportDisplay({ readCurrent: async () => unknownPopulation }, studyId)).kind)
+      .toBe("withheld");
+    const mixedPopulation = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [
+        { ...current.summary.themes[0]!, count: 18, total: 30, confidence: "high" },
+        { ...current.summary.themes[0]!, count: 1, total: 10, confidence: "low" },
+      ] } };
+    expect((await readReportDisplay({ readCurrent: async () => mixedPopulation }, studyId)).kind)
+      .toBe("withheld");
+    const quoted = { ...current, summary: { ...current.summary,
+      executiveAnswer: "A $2 fee was discussed by 1 of 10 respondents",
+      themes: [{ ...current.summary.themes[0]!, claim: "1 of 10 mentioned the $2 fee",
+        total: 10, confidence: "low", supportingQuotes: [
+          { ...quote, endChar: 12, exactText: "I said 70% 🍲" },
+        ] }] } };
+    expect((await readReportDisplay({ readCurrent: async () => quoted }, studyId)).kind)
+      .toBe("ready");
+    expect(await exportCurrentReport({ readCurrent: async () => quoted }, studyId))
+      .toContain("I said 70% 🍲");
+    const larger = { ...current, summary: { ...current.summary,
+      executiveAnswer: "70% preferred soup", themes: [
+        { ...current.summary.themes[0]!, claim: "70 percent preferred soup",
+          count: 18, total: 30, confidence: "high" },
+      ] } };
+    expect((await readReportDisplay({ readCurrent: async () => larger }, studyId)).kind)
+      .toBe("ready");
+  });
+
+  it("withholds a quote repeated or assigned to both evidence sides", async () => {
+    for (const changed of [
+      { supportingQuotes: [quote, quote], contradictingQuotes: [] },
+      { supportingQuotes: [quote], contradictingQuotes: [quote] },
+    ]) {
+      const malformed = { ...current, summary: { ...current.summary,
+        themes: [{ ...current.summary.themes[0]!, ...changed }] } };
+      const port = { readCurrent: vi.fn().mockResolvedValue(malformed) };
+      expect(await readReportDisplay(port, studyId)).toEqual({ kind: "withheld",
+        exportAvailable: false });
+      expect(await exportCurrentReport(port, studyId)).toBeNull();
     }
   });
 });

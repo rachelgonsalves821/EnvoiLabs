@@ -3,6 +3,8 @@ import type { NextRequest } from "next/server";
 import { failure, reply } from "../../../../../server/auth/http";
 import { trustedClient } from "../../../../../server/auth/supabase";
 import { issueGate2SandboxVisaBatch } from "../../../../../server/platform/gate2-visa-batch-issue";
+import { issueGate2SandboxVisaReferral } from "../../../../../server/platform/gate2-visa-referral-issue";
+import { fictionalWalkthroughEnabled } from "../../../../../server/gate5/fictional-preview";
 
 export const runtime = "nodejs";
 
@@ -41,6 +43,7 @@ function authorized(request: NextRequest, secret: string) {
 export async function POST(request: NextRequest) {
   if (process.env.ENVOI_GATE5_VISA_TEST_ENABLED !== "true") return failure(404);
   if (process.env.VERCEL_ENV !== "preview") return failure(404);
+  if (!fictionalWalkthroughEnabled()) return failure(503);
   const secret = process.env.ENVOI_GATE5_VISA_TEST_SECRET;
   const apiKey = process.env.TREMENDOUS_TEST_API_KEY;
   if (!secret || secret.length < 32 || secret.length > 128 ||
@@ -50,17 +53,41 @@ export async function POST(request: NextRequest) {
   if (!authorized(request, secret)) return failure(403);
   let body: unknown;
   try { body = await request.json(); } catch { return failure(400); }
-  if (!body || typeof body !== "object" || Array.isArray(body) ||
-    Object.keys(body).sort().join(",") !== "requestId,respondentId") return failure(400);
-  const { respondentId, requestId } = body as Record<string, unknown>;
-  if (typeof respondentId !== "string" || !uuid.test(respondentId) ||
-    typeof requestId !== "string" || !uuid.test(requestId)) return failure(400);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return failure(400);
+  const input = body as Record<string, unknown>;
+  const fields = Object.keys(input).sort().join(",");
+  const batch = fields === "requestId,respondentId";
+  const referral = fields === "kind,vestingId" && input.kind === "referral";
+  if (!batch && !referral) return failure(400);
+  if (batch && (typeof input.respondentId !== "string" || !uuid.test(input.respondentId) ||
+    typeof input.requestId !== "string" || !uuid.test(input.requestId))) return failure(400);
+  if (referral && (typeof input.vestingId !== "string" || !uuid.test(input.vestingId)))
+    return failure(400);
+  // The operator must bind this deployment to one reviewed fictional intent.
+  // A leaked route bearer cannot enumerate or nominate other vestings/batches.
+  if (referral && input.vestingId !== process.env.ENVOI_GATE5_VISA_TEST_VESTING_ID)
+    return failure(403);
+  if (batch && (input.respondentId !== process.env.ENVOI_GATE5_VISA_TEST_RESPONDENT_ID ||
+    input.requestId !== process.env.ENVOI_GATE5_VISA_TEST_REQUEST_ID))
+    return failure(403);
   const client = trustedClient();
   if (!client) return failure(503);
   try {
-    const status = await issueGate2SandboxVisaBatch({
-      client, apiKey, respondentId, requestId, annualCapCents: 200000,
+    const status = referral
+      ? await issueGate2SandboxVisaReferral({
+        client, apiKey, vestingId: input.vestingId as string, annualCapCents: 200000,
+      })
+      : await issueGate2SandboxVisaBatch({
+        client, apiKey, respondentId: input.respondentId as string,
+        requestId: input.requestId as string, annualCapCents: 200000,
+      });
+    if (status === "unavailable") return reply(503, {
+      status: "unavailable", mode: "tremendous_test_sandbox",
+      notice: "TEST sandbox outcome unconfirmed. No delivery claimed. Retry only this pinned intent.",
+      source: referral ? "referral_vesting" : "approved_answer_batch",
     });
-    return reply(200, { status, mode: "tremendous_test_sandbox" });
+    return reply(200, { status, mode: "tremendous_test_sandbox",
+      notice: "TEST sandbox only. No real Visa issued.",
+      source: referral ? "referral_vesting" : "approved_answer_batch" });
   } catch { return failure(503); }
 }

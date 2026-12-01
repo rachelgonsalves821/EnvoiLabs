@@ -6,6 +6,8 @@ import { publishGate2ScreeningRedaction } from
   "@envoi-labs/services/screening-redaction-publisher";
 import { decideQualifiedScreeningAnswer } from
   "@envoi-labs/services/qualified-screening-decision";
+import { runQualifiedScreeningDecisionWake } from
+  "@envoi-labs/services/screening-wake";
 import { deliveredEmail, localService, loopbackOrigin } from "./support/disposable-auth";
 
 test.describe("Gate 2 private screening sheet", () => {
@@ -18,7 +20,7 @@ test.describe("Gate 2 private screening sheet", () => {
     const db = localService();
     const email = `gate2-screen-${randomUUID()}@example.test`;
     const question = "Have you worked as a hospital nurse in the past 12 months?";
-    const answerText = "I worked as a hospital nurse last year.";
+    const answerText = "I worked as a hospital nurse three months ago.";
     const context = await browser.newContext({ baseURL: origin });
     try {
       const page = await context.newPage();
@@ -271,14 +273,16 @@ test.describe("Gate 2 private screening sheet", () => {
             return source.answerText === answerText && source.result === "supported";
           },
         };
-        const firstDecision = await decideQualifiedScreeningAnswer(db,
-          syntheticModel, decisionRequest);
+        expect(await runQualifiedScreeningDecisionWake(db,
+          syntheticModel, saved.id, { enabled: true })).toBe("decided");
         expect(qualifiedInterpretations).toBe(1);
         const committed = await db.from("gate2_screening_events")
           .select("action,redacted_source_version").eq("answer_id", saved.id);
         expect(committed.error).toBeNull();
         expect(committed.data).toHaveLength(1);
-        expect(firstDecision?.action).toBe("qualify");
+        expect(committed.data?.[0]?.action).toBe("qualify");
+        expect(await runQualifiedScreeningDecisionWake(db,
+          syntheticModel, saved.id, { enabled: true })).toBe("stale");
         expect((await decideQualifiedScreeningAnswer(db, syntheticModel,
           decisionRequest))?.action).toBe("qualify");
         expect(qualifiedInterpretations).toBe(1);

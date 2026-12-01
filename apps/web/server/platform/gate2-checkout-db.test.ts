@@ -17,12 +17,13 @@ const session = { id: "cs_test_1", studyId, quoteId,
   pricingConfigVersion: 101, amountCents: 10_000, currency: "usd" as const,
   status: "open" as const, url: "https://checkout.stripe.test/cs_test_1" };
 
-function fixture({ otherOrganization = false, existingCheckout = false } = {}) {
+function fixture({ otherOrganization = false, existingCheckout = false,
+  markerRejected = false } = {}) {
   const rows: Record<string, Record<string, unknown>[]> = {
     researchers: [{ id: researcher.id, organization_id: organizationId,
       auth_user_id: researcher.authUserId }],
     studies: [{ id: studyId, organization_id: otherOrganization ? "other" : organizationId,
-      state: "brief_ready", target_completes: 10,
+      state: "brief_ready", target_completes: 10, length_minutes: 10,
       deadline_at: "2999-11-24T20:00:00.000Z" }],
     brief_versions: [{ study_id: studyId, version: 1 }],
     guide_questions: Array.from({ length: 5 }, (_, index) => ({ study_id: studyId, position: index + 1 })),
@@ -37,13 +38,16 @@ function fixture({ otherOrganization = false, existingCheckout = false } = {}) {
       feasibility_json: feasibility, created_at: "2026-11-23T20:00:00Z" }],
     gate2_payment_events: existingCheckout ? [{ quote_id: quoteId, study_id: studyId,
       provider_checkout_id: session.id, provider_event_id: `checkout-created:${session.id}`,
-      event_kind: "checkout_created", amount_cents: 10_000, currency: "usd" }] : [],
+      event_kind: "checkout_created", amount_cents: 10_000, currency: "usd",
+      observation_origin: "provider" }] : [],
   };
   const from = vi.fn((table: string) => {
     let values = [...(rows[table] ?? [])];
     const query = {
       select: () => query,
       eq: (field: string, value: unknown) => { values = values.filter((row) => row[field] === value); return query; },
+      gte: (field: string, value: number) => { values = values.filter((row) =>
+        typeof row[field] === "number" && row[field] >= value); return query; },
       order: (field: string, options: { ascending: boolean }) => {
         values.sort((a, b) => options.ascending
           ? Number(a[field]) - Number(b[field]) : Number(b[field]) - Number(a[field])); return query;
@@ -61,8 +65,11 @@ function fixture({ otherOrganization = false, existingCheckout = false } = {}) {
   });
   const rpc = vi.fn(async (name: string) => ({ data:
     name === "read_gate2_marketplace_feasibility" ? feasibility :
-      name === "freeze_gate2_marketplace_quote" ? quoteId : existingCheckout
-        ? { status: "known", checkoutId: session.id }
+      name === "freeze_gate2_marketplace_quote" ? quoteId :
+      name === "mark_gate2_fictional_quote" ? !markerRejected : existingCheckout
+        ? name === "read_gate2_fictional_quote" ? false
+          : { status: "known", checkoutId: session.id }
+        : name === "read_gate2_fictional_quote" ? false
         : { status: "create", key: `gate2-checkout:${quoteId}` }, error: null }));
   const client = { from, rpc } as unknown as SupabaseClient<Database>;
   return { db: createGate2CheckoutDatabase(client, researcher), from, rpc, rows };
@@ -96,15 +103,36 @@ describe("Gate 2 checkout database scope", () => {
       supplied_config_version: 101 }));
   });
 
+  it("withholds checkout scope for a draft, short cohort or 15-minute legacy interview", async () => {
+    const { db, rows } = fixture();
+    const study = rows.studies![0]!;
+    for (const [field, value] of [["state", "draft"],
+      ["target_completes", 9], ["length_minutes", 15]] as const) {
+      const previous = study[field];
+      study[field] = value;
+      expect(await db.readApprovedScope(studyId)).toBeNull();
+      study[field] = previous;
+    }
+  });
+
   it("rejects another organization's study before quote or checkout writes", async () => {
     const { db, rpc, rows } = fixture({ otherOrganization: true });
     expect(await db.readApprovedScope(studyId)).toBeNull();
+    expect(await db.readExistingQuote(studyId)).toBeNull();
     expect(await db.readSelectedPricing(studyId)).toBeNull();
     expect(await db.claimCheckoutIntent(studyId, quoteId)).toEqual({ status: "blocked" });
     await expect(db.recordCheckoutCreated(session, `checkout-created:${session.id}`,
       "2026-11-23T20:00:00Z")).rejects.toThrow("scope");
     expect(rpc).not.toHaveBeenCalled();
     expect(rows.gate2_payment_events).toHaveLength(0);
+  });
+
+  it("reads only the study's existing marketplace quote for a versioned retry", async () => {
+    const { db, rows } = fixture();
+    expect(await db.readExistingQuote(studyId)).toMatchObject({
+      id: quoteId, studyId, pricingConfigVersion: 101 });
+    rows.gate2_quote_snapshots![0]!.pricing_config_version = 100;
+    expect(await db.readExistingQuote(studyId)).toBeNull();
   });
 
   it("does not prepare marketplace checkout without a future fieldwork deadline", async () => {
@@ -117,10 +145,26 @@ describe("Gate 2 checkout database scope", () => {
 
   it("accepts an exact checkout replay and refuses a conflicting identity", async () => {
     const { db } = fixture({ existingCheckout: true });
-    expect(await db.claimCheckoutIntent(studyId, quoteId)).toEqual({ status: "known", checkoutId: session.id });
+    expect(await db.claimCheckoutIntent(studyId, quoteId)).toEqual({ status: "known",
+      checkoutId: session.id, fictional: false });
     await expect(db.recordCheckoutCreated(session, `checkout-created:${session.id}`,
       "2026-11-23T20:00:00Z")).resolves.toBeUndefined();
     await expect(db.recordCheckoutCreated({ ...session, id: "cs_other" }, "checkout-created:cs_other",
       "2026-11-23T20:00:00Z")).rejects.toEqual({ code: "23505" });
+  });
+
+  it("requires the fictional marker before its mock checkout event", async () => {
+    const { db, rpc, rows } = fixture();
+    const fictional = { ...session, simulationProvenance: "fictional" as const };
+    expect(await db.markFictionalQuote(quoteId)).toBe(true);
+    await db.recordCheckoutCreated(fictional, `checkout-created:${session.id}`,
+      "2026-11-23T20:00:00Z");
+    expect(rpc).toHaveBeenCalledWith("mark_gate2_fictional_quote",
+      { supplied_quote_id: quoteId });
+    expect(rows.gate2_payment_events).toHaveLength(1);
+    expect(rows.gate2_payment_events![0]!.observation_origin).toBe("fictional");
+    const denied = fixture({ markerRejected: true });
+    expect(await denied.db.markFictionalQuote(quoteId)).toBe(false);
+    expect(denied.rows.gate2_payment_events).toHaveLength(0);
   });
 });

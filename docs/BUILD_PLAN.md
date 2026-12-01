@@ -167,7 +167,7 @@ Integration tests required
 One study runs end to end with seeded data and fakes for paid vendors. The checked items have evidence from the disposable study and database tests. Follow the [current status](STATUS.md#gate-checklist-tracker) for hosted acceptance, live transcription and redaction qualification.
 
 Exit criteria
-- [x] Researcher can create a study from a minimal form (scoping chat not required yet), add 4 core guide questions (the PRD billing minimum) and launch without payment (flagged `skip_payment` in non-prod)
+- [x] Researcher can create a study from a minimal form (scoping chat not required yet), add 4 core guide questions (the PRD core-question minimum) and launch without payment (flagged `skip_payment` in non-prod). This historical Gate 1 seeded path is separate from the ten-purchased-respondent fictional marketplace test.
 - [x] Matching selects eligible seeded respondents, creates invites and respects caps
 - [x] Respondent signs up via a one-time email link (Mailpit in CI), completes profile and consent, and sees their own eligible invite on signed-in Home. They accept, record 4 answers in the browser, and submit. Return sign-in restores the same account, study access and saved progress.
 - [x] Consented voice answers upload privately and a job calls the primary speech-to-text adapter with a bounded fallback. Record provider, model, latency and cost. Confirm a real-provider run on synthetic browser recordings and keep CI deterministic. Typed answers reach the same redaction path.
@@ -216,7 +216,7 @@ Debt review plus a **contract freeze check**. List every breaking contract chang
 ### Gate 3. Probing, reports and pilot (end of week 7)
 
 Exit criteria
-- [ ] Live probes show in under 6 seconds p95 from upload confirmation to browser render. Time the full path on representative mobile recordings and devices. Report sample size, p95 for rendered probes and separate counts/rates for intentional no-probe decisions, errors and timeouts. Agree on an acceptable timeout rate before fielding. A late result cannot replace the next question.
+- [ ] Live probes show in under 6 seconds p95 from upload confirmation to browser render. After Gate 2's persisted event dispatch/current-turn fix, predeclare one fictional 40-answer cohort (20 voice, 20 typed) with independently checked physical iOS Safari and Android Chrome provenance; bind upload and shown times to the same page-clock UUID and score Gate 3's complete restricted snapshot. Keep no-probe, errors, timeouts, superseded, render-before-upload and clockless renders in the 40-opportunity denominator, report measured-render coverage and clockless counts beside p95, and include valid renders over six seconds. A six-second boolean with only a few measured renders is insufficient. Agree on an acceptable timeout rate before fielding. A late result cannot replace the next question. Emulated or fake-provider evidence does not establish live physical-device p95.
 - [ ] Analyst report with themes, counts, confidence, verified quotes, hypothesis scores and next-study proposal
 - [ ] Redaction eval passes thresholds (section 7)
 - [ ] Fraud controls (verified email uniqueness, device and recipient caps, duplicate audio hash, speed) and liveness phrase live
@@ -236,7 +236,7 @@ Integration tests required
 
 Exit criteria
 - [ ] Security review (OWASP top 10 checklist, dependency audit, RLS re-test, rate limits on email sign-in and uploads)
-- [ ] Performance budgets, respondent interview screen LCP under 2.5 s on a mid-range phone profile, JS under 200 KB gzipped excluding the Echo chunk, which lazy-loads
+- [ ] Performance budgets, respondent interview screen LCP under 2.5 s on a mid-range phone profile, browser-requested initial JS under 200 KB gzipped excluding only a proven lazy Echo-exclusive chunk
 - [ ] Runbooks in `docs/runbooks/` for failed payouts, stuck jobs, LLM outage (fallback to static guide with no probes), and Stripe disputes
 - [ ] Debt sprint, every `DEBT.md` item tagged `gate4` closed or explicitly accepted by Rachel
 - [ ] PRD fully updated, every requirement `Done`, `Cut` or `Needs decision`, with evidence
@@ -244,6 +244,8 @@ Exit criteria
 Integration tests required
 - `IT-4.1` the full suite green three runs in a row (flake check)
 - `IT-4.2` chaos tests, LLM provider returns errors (interview continues without probes), transcription fails (retry then fallback provider), Tremendous down (payout stays `pending` and retries)
+
+**Current Gate 4 evidence boundary (2026-11-27).** `DEBT.md` D-011 through D-015 are open and tagged Gate 4, with evidence/decision references still Pending. Security and limiter/RLS checks on separate revisions, one pre-Echo mobile diagnostic, draft incident runbooks, and pure provider mocks are partial evidence; they do not establish these exit criteria on one final integrated source. Pin the source, lockfile, build ID and environment for the security and performance checks; record browser-requested initial JS with only a proven lazy Echo-exclusive chunk excluded, 20 cold voice and 20 cold typed mobile runs, alert owners and incident rehearsals, and three consecutive full-suite run IDs that explicitly include integration, CI, Database and Auth. **Upstream pre-publication and pre-launch dependencies remain unresolved:** D-006 independent recognized-speech redaction qualification, IT-3.3 private-data and cross-tenant leak checks, IT-3.4 deletion and retention lifecycle, R-RESP-12 privacy controls and R-PLAT-09 retention. R-RESP-12, R-PLAT-09 and R-PLAT-12 observability remain Not started in the PRD; Gate 4 does not waive their original owner or gate. A Gate 4 exclusion or remaining debt acceptance is Rachel’s final launch decision, not an agent status change.
 
 ## 7. AI evals (Agent 3 owns, run in CI)
 
@@ -266,7 +268,7 @@ Evals live in `packages/ai/evals`. Each has a fixture set and pass thresholds. R
 - **Pure core, thin services.** `packages/core` has no I/O. `packages/services` does the I/O and calls core. Clock, random and IDs are injected. This keeps logic unit-testable and lets tests time-travel.
 - **Provider interfaces** for every vendor (LLM, transcription, payouts, payments, push). Fakes in `packages/testing`.
 - **ADRs.** Any decision that changes the stack, a boundary or a contract gets a one-page ADR in `docs/adr/NNNN-title.md`.
-- **Debt register.** `docs/DEBT.md` columns are ID, description, owner, created, must-fix-by gate, status. Each gate review closes or re-dates items. Debt with no gate is not allowed.
+- **Debt register.** `docs/DEBT.md` columns are ID, gate tag, description, owner, created, must-fix-by point and status. Each gate review closes or re-dates items. Debt with no gate is not allowed; only Rachel can explicitly accept a remaining Gate 4 item for launch, with a recorded scope and date.
 - **Debt budget.** About 20% of each week after Gate 1 goes to debt items tagged for the next gate.
 - **Generated code** (DB types, token CSS) is regenerated in CI and diffed. A stale generated file fails CI.
 - **Dependency hygiene.** Pin versions, Renovate weekly, no new dependency without a line in the PR description saying why.

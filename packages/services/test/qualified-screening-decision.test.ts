@@ -100,6 +100,19 @@ describe("qualified screening decision service", () => {
     expect(fixture.model.interpret).not.toHaveBeenCalled();
   });
 
+  it("rejects a wake pinned to an older redaction before model use or replay", async () => {
+    const fixture = setup();
+    const oldVersion = "a9f30000-0000-4000-8000-000000000098";
+    const pinned = { ...request, expectedSourceVersion: oldVersion };
+    expect(await decideQualifiedScreeningAnswer({ rpc: fixture.rpc },
+      fixture.model, pinned)).toBeNull();
+    expect(fixture.model.interpret).not.toHaveBeenCalled();
+    await decideQualifiedScreeningAnswer({ rpc: fixture.rpc }, fixture.model, request);
+    expect(await decideQualifiedScreeningAnswer({ rpc: fixture.rpc },
+      fixture.model, pinned)).toBeNull();
+    expect(fixture.model.interpret).toHaveBeenCalledTimes(1);
+  });
+
   it("blocks changed approved wording before interpretation", async () => {
     const fixture = setup();
     fixture.changeRule({ ...rule, criterionText: "Nurse at a hospital last month" });

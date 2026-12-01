@@ -26,6 +26,8 @@ describe("Stripe test-mode Checkout adapter", () => {
     expect(body.get("client_reference_id")).toBe(quote.id);
     expect(body.get("metadata[studyId]")).toBe(quote.studyId);
     expect(body.get("line_items[0][price_data][unit_amount]")).toBe(String(quote.totalCents));
+    expect(new URL(body.get("success_url")!).searchParams.get("quoteId")).toBe(quote.id);
+    expect(new URL(body.get("cancel_url")!).searchParams.get("quoteId")).toBe(quote.id);
   });
 
   it("retrieves a stored exact test Session ID without a new POST", async () => {

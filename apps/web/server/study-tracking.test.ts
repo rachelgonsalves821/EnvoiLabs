@@ -22,7 +22,7 @@ function get() {
   });
 }
 
-afterEach(() => { vi.resetAllMocks(); });
+afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("Gate 1 study tracking", () => {
   it("does not query tracking without an authenticated researcher session", async () => {
@@ -49,5 +49,22 @@ describe("Gate 1 study tracking", () => {
     expect(await readGate1StudyTracking({ rpc }, studyId)).toEqual({ status: 404 });
     rpc.mockResolvedValueOnce({ data: { ...tracking, ...study, respondentId: "private" }, error: null });
     expect(await readGate1StudyTracking({ rpc }, studyId)).toEqual({ status: 503 });
+  });
+
+  it("withholds tracking after fictional preview mode turns off", async () => {
+    vi.stubEnv("VERCEL_ENV", "preview");
+    vi.stubEnv("ENVOI_GATE5_ISOLATION_APPROVED", "true");
+    vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "true");
+    getClaims.mockResolvedValue({ data: { claims: { aal: "aal2" } }, error: null });
+    rpc.mockResolvedValue({ data: { ...tracking, ...study }, error: null });
+    expect((await get()).status).toBe(200);
+    rpc.mockClear();
+
+    vi.stubEnv("ENVOI_GATE5_FICTIONAL_WALKTHROUGH", "false");
+    const response = await get();
+    expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual({ ok: false });
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

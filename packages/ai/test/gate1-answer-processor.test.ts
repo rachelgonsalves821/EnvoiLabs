@@ -24,15 +24,81 @@ function setup() {
 }
 
 describe("Gate 1 answer processor", () => {
+  it("does not claim an answer when its fast processing opportunity already expired", async () => {
+    const ports = setup();
+    await expect(runGate1AnswerJob(ports, AbortSignal.abort())).resolves.toBe("idle");
+    expect(ports.claim).not.toHaveBeenCalled();
+    expect(ports.retry).not.toHaveBeenCalled();
+  });
+
+  it("releases a current voice lease when the deadline expires while reading the recording", async () => {
+    const ports = setup();
+    const deadline = new AbortController();
+    ports.readRecording.mockImplementationOnce(async () => {
+      deadline.abort();
+      return bytes;
+    });
+    await expect(runGate1AnswerJob(ports, deadline.signal)).resolves.toBe("retry");
+    expect(ports.transcriber.transcribe).not.toHaveBeenCalled();
+    expect(ports.retry).toHaveBeenCalledExactlyOnceWith(lease);
+    expect(ports.complete).not.toHaveBeenCalled();
+  });
+
+  it("passes the deadline to the adapter and prevents fallback after cancellation", async () => {
+    const ports = setup();
+    const deadline = new AbortController();
+    const primary = { transcribe: vi.fn(async ({ signal }: { signal?: AbortSignal }) => {
+      deadline.abort();
+      expect(signal?.aborted).toBe(true);
+      throw new ProviderError("openai", "timeout");
+    }) };
+    const fallback = { transcribe: vi.fn() };
+    await expect(runGate1AnswerJob({ ...ports, transcriber: withTranscriptionFallback(primary, fallback) },
+      deadline.signal)).resolves.toBe("retry");
+    expect(primary.transcribe).toHaveBeenCalledOnce();
+    expect(fallback.transcribe).not.toHaveBeenCalled();
+    expect(ports.retry).toHaveBeenCalledExactlyOnceWith(lease);
+    expect(ports.complete).not.toHaveBeenCalled();
+  });
+
   it("uses the ASR fallback with the verified bytes and keeps its provider metadata", async () => {
     const ports = setup();
     const primary = { transcribe: vi.fn().mockRejectedValue(new ProviderError("openai", "timeout")) };
     const fallback = { transcribe: vi.fn().mockResolvedValue(transcript) };
     const transcriber = withTranscriptionFallback(primary, fallback);
     await expect(runGate1AnswerJob({ ...ports, transcriber })).resolves.toBe("published");
-    expect(primary.transcribe).toHaveBeenCalledOnce();
+    expect(primary.transcribe).toHaveBeenCalledTimes(2);
     expect(fallback.transcribe).toHaveBeenCalledOnce();
     expect(ports.complete).toHaveBeenCalledWith(lease, { transcription: transcript, redactedText: "A synthetic [redacted] answer" });
+  });
+
+  it("withholds retries and fallback if consent is withdrawn after the first provider attempt", async () => {
+    const ports = setup();
+    ports.validate.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const primary = { transcribe: vi.fn().mockRejectedValue(new ProviderError("openai", "timeout")) };
+    const fallback = { transcribe: vi.fn().mockResolvedValue(transcript) };
+    const transcriber = withTranscriptionFallback(primary, fallback);
+
+    await expect(runGate1AnswerJob({ ...ports, transcriber })).resolves.toBe("stale");
+    expect(primary.transcribe).toHaveBeenCalledOnce();
+    expect(fallback.transcribe).not.toHaveBeenCalled();
+    expect(ports.complete).not.toHaveBeenCalled();
+    expect(ports.retry).not.toHaveBeenCalled();
+  });
+
+  it("rechecks consent again before disclosing the audio to fallback", async () => {
+    const ports = setup();
+    ports.validate.mockResolvedValueOnce(true).mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const primary = { transcribe: vi.fn().mockRejectedValue(new ProviderError("openai", "timeout")) };
+    const fallback = { transcribe: vi.fn().mockResolvedValue(transcript) };
+    const transcriber = withTranscriptionFallback(primary, fallback);
+
+    await expect(runGate1AnswerJob({ ...ports, transcriber })).resolves.toBe("stale");
+    expect(primary.transcribe).toHaveBeenCalledTimes(2);
+    expect(fallback.transcribe).not.toHaveBeenCalled();
+    expect(ports.complete).not.toHaveBeenCalled();
+    expect(ports.retry).not.toHaveBeenCalled();
   });
 
   it("processes typed text through redaction without ASR or recording reads", async () => {

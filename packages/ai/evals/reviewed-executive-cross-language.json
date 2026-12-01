@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "item": {
+    "action": "edit",
+    "qualificationReceiptId": "b9750000-0000-4000-8000-000000000001",
+    "text": "Café 🍲 answer\nNext step",
+    "textDigest": "438bd6eafb5a39170723b847744adc3502b8f4da524b2d6b977843bab91d07f3"
+  },
+  "canonicalBytes": "{\"action\":\"edit\",\"qualificationReceiptId\":\"b9750000-0000-4000-8000-000000000001\",\"text\":\"Café 🍲 answer\\nNext step\",\"textDigest\":\"438bd6eafb5a39170723b847744adc3502b8f4da524b2d6b977843bab91d07f3\"}",
+  "itemSha256": "b49b2e77f83b769a6e2426b5cc1e834f57f613714044f0cfd25170e865557127",
+  "byteLength": 199
+}

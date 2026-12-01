@@ -30,19 +30,46 @@ describe("frozen sandbox Visa database adapter", () => {
       .rejects.toThrow("Invalid sandbox webhook claim");
   });
   it("reserves by the exact stable session key and observes the frozen route", async () => {
-    const rpc = vi.fn().mockResolvedValueOnce({ data: saved, error: null })
-      .mockResolvedValueOnce({ data: true, error: null });
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null })
+      .mockResolvedValueOnce({ data: saved, error: null });
     const db = createGate2SandboxPayoutDatabase(client(rpc), 200000);
     expect(await db.reserveSessionPayout(sessionId, `payout:${sessionId}`)).toEqual(saved);
     expect(rpc).toHaveBeenNthCalledWith(1, "reserve_gate2_sandbox_visa_intent",
       { requested_session_id: sessionId, annual_cap_cents: 200000 });
+    expect(await db.claimIssuer(id)).toBe(true);
+    expect(rpc).toHaveBeenNthCalledWith(2, "claim_gate2_payout_issuer",
+      { supplied_payout_id: id, supplied_origin: "test_provider" });
+    expect(await db.claimProviderCreate(id)).toBe(true);
+    expect(rpc).toHaveBeenNthCalledWith(3,
+      "claim_gate2_sandbox_payout_create", { supplied_payout_id: id });
     await db.recordOrder(id, { id: "ORDER-1", eventId: "evt_ordered",
       recipientId: id, productId: "sandbox_visa", amountCents: 300,
       status: "ordered", observedAt: "2026-11-25T02:00:00Z" });
-    expect(rpc).toHaveBeenNthCalledWith(2,
+    expect(rpc).toHaveBeenNthCalledWith(4,
       "record_gate2_sandbox_visa_observation", expect.objectContaining({
         requested_payout_id: id, requested_recipient_id: id,
         requested_product_id: "sandbox_visa", requested_amount_cents: 300 }));
+  });
+
+  it("uses the separate mock issuer only after ordinary reservation", async () => {
+    const serviceRpc = vi.fn().mockResolvedValue({ data: saved, error: null });
+    const issuerRpc = vi.fn().mockResolvedValue({ data: true, error: null });
+    const db = createGate2SandboxPayoutDatabase(client(serviceRpc), 200000,
+      true, client(issuerRpc));
+    await db.reserveSessionPayout(sessionId, `payout:${sessionId}`);
+    expect(await db.claimIssuer(id)).toBe(true);
+    expect(await db.claimProviderCreate(id)).toBe(true);
+    await db.recordOrder(id, { id: "ORDER-FICTIONAL", eventId: "evt_mock",
+      recipientId: id, productId: "sandbox_visa", amountCents: 300,
+      status: "ordered", observedAt: "2026-11-25T02:00:00Z" });
+    expect(serviceRpc).toHaveBeenCalledOnce();
+    expect(issuerRpc).toHaveBeenCalledWith("claim_gate2_payout_issuer",
+      { supplied_payout_id: id, supplied_origin: "fictional" });
+    expect(issuerRpc).toHaveBeenCalledWith(
+      "claim_gate2_sandbox_payout_create", { supplied_payout_id: id });
+    expect(issuerRpc).toHaveBeenCalledWith(
+      "record_gate2_fictional_sandbox_visa_observation",
+      expect.objectContaining({ requested_payout_id: id }));
   });
 
   it("keeps policy denial separate from a transient database failure", async () => {

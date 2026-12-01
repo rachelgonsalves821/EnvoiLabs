@@ -6,7 +6,7 @@
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "cd ../.. && eslint apps/web",
-    "test": "vitest run server",
+    "test": "vitest run server --maxWorkers=4",
     "gate1:process": "pnpm --filter @envoi-labs/ai build && node server/respondent/gate1-worker.mjs"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
     "@types/node": "24.10.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@types/web-push": "3.6.4"
+    "@types/web-push": "3.6.4",
+    "axe-core": "4.14.1"
   }
 }

@@ -17,6 +17,13 @@ export class ProviderError extends Error {
   }
 }
 
+export class TranscriptionAuthorizationError extends Error {
+  constructor() {
+    super("Another transcription attempt is no longer authorized.");
+    this.name = "TranscriptionAuthorizationError";
+  }
+}
+
 interface TransportOptions {
   readonly apiKey: string;
   readonly fetch?: typeof fetch;
@@ -32,11 +39,13 @@ function createTransport(provider: Provider, options: TransportOptions) {
     throw new ProviderError(provider, "configuration");
   }
   return {
-    async post(endpoint: string, headers: HeadersInit, body: BodyInit) {
-      const signal = AbortSignal.timeout(timeoutMs);
+    async post(endpoint: string, headers: HeadersInit, body: BodyInit, deadline?: AbortSignal) {
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = deadline ? AbortSignal.any([deadline, timeout]) : timeout;
       const startedAt = now();
       let response: Response;
       try {
+        signal.throwIfAborted();
         response = await send(endpoint, { method: "POST", headers, body, signal, redirect: "error" });
         signal.throwIfAborted();
       } catch {
@@ -95,7 +104,7 @@ export function createAnthropicProvider(options: AnthropicOptions): LLMProvider 
     throw new ProviderError("anthropic", "configuration");
   }
   return {
-    async generate(request) {
+    async generate(request, signal) {
       const { data, latencyMs } = await transport.post("https://api.anthropic.com/v1/messages", {
         "x-api-key": options.apiKey,
         "anthropic-version": "2023-06-01",
@@ -105,7 +114,7 @@ export function createAnthropicProvider(options: AnthropicOptions): LLMProvider 
         max_tokens: options.maxTokens,
         system: request.system,
         messages: request.messages.map(({ role, content }) => ({ role, content })),
-      }));
+      }), signal);
 
       if (!isRecord(data) || typeof data.model !== "string" || !data.model
         || data.stop_reason !== "end_turn" || !Array.isArray(data.content) || !isRecord(data.usage)) {
@@ -184,7 +193,7 @@ function createTranscriber(
       form.set("file", new Blob([request.audio], { type: mediaType }), `audio.${extension}`);
       form.set("model", model);
       form.set("response_format", responseFormat);
-      const { data, latencyMs } = await transport.post(endpoint, { Authorization: `Bearer ${options.apiKey}` }, form);
+      const { data, latencyMs } = await transport.post(endpoint, { Authorization: `Bearer ${options.apiKey}` }, form, request.signal);
       if (!isRecord(data) || typeof data.text !== "string") throw new ProviderError(provider, "invalid-response");
       const usage = isRecord(data.usage) ? data.usage : undefined;
       const tokenDetails = isRecord(usage?.input_token_details) ? usage.input_token_details : undefined;
@@ -210,18 +219,55 @@ export function createGroqTranscriber(options: TranscriptionOptions): Transcribe
   return createTranscriber("groq", options, "whisper-large-v3-turbo", "https://api.groq.com/openai/v1/audio/transcriptions", "verbose_json");
 }
 
+function retryablePrimaryFailure(error: ProviderError) {
+  return error.kind === "timeout" || error.kind === "transport" ||
+    (error.kind === "http" && error.status !== undefined && (error.status === 408 || error.status >= 500));
+}
+
+function canUseFallback(error: unknown): error is ProviderError {
+  return error instanceof ProviderError && (retryablePrimaryFailure(error) || error.kind === "invalid-response" ||
+    (error.kind === "http" && (error.status === 404 || error.status === 429)));
+}
+
+// Keep the original worker's 20-second provider budget for the primary, split
+// across two attempts. The caller can impose a shorter deadline for all attempts.
+const primaryAttemptTimeouts = [15_000, 5_000];
+const fallbackAttemptTimeout = 20_000;
+
 export function withTranscriptionFallback(primary: Transcriber, fallback: Transcriber): Transcriber {
   return {
-    async transcribe(request) {
-      try {
-        return await primary.transcribe(request);
-      } catch (error) {
-        if (!(error instanceof ProviderError)
-          || !(error.kind === "timeout" || error.kind === "transport" || error.kind === "invalid-response"
-            || (error.kind === "http" && error.status !== undefined
-              && ([404, 408, 429].includes(error.status) || error.status >= 500)))) throw error;
-        return fallback.transcribe(request);
+    async transcribe({ audio, mediaType, signal, authorizeAdditionalAttempt }) {
+      function requireTime() {
+        if (signal?.aborted) throw new DOMException("Transcription deadline expired.", "TimeoutError");
       }
+
+      async function authorizeNextAttempt() {
+        requireTime();
+        if (authorizeAdditionalAttempt && !await authorizeAdditionalAttempt()) throw new TranscriptionAuthorizationError();
+      }
+
+      async function attempt(transcriber: Transcriber, timeoutMs: number) {
+        requireTime();
+        const timeout = AbortSignal.timeout(timeoutMs);
+        const result = await transcriber.transcribe({
+          audio, mediaType, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        });
+        requireTime();
+        return result;
+      }
+
+      for (const [index, timeout] of primaryAttemptTimeouts.entries()) {
+        if (index !== 0) await authorizeNextAttempt();
+        try {
+          return await attempt(primary, timeout);
+        } catch (error) {
+          requireTime();
+          if (!canUseFallback(error)) throw error;
+          if (!retryablePrimaryFailure(error)) break;
+        }
+      }
+      await authorizeNextAttempt();
+      return attempt(fallback, fallbackAttemptTimeout);
     },
   };
 }

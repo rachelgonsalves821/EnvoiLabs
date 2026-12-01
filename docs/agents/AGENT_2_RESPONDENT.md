@@ -1,6 +1,8 @@
 # Agent 2 brief. Respondent experience
 
-You build everything a student or consumer touches, from the invite link to the gift card, and you own the design system package that both apps use. Your bar is a respondent getting from link to first paid interview in under 10 minutes, on a phone, without help.
+You build everything a respondent touches, from open profile signup and eligible study offers to interview and Earnings, and you own the design system package that both apps use. The original invite-to-gift-card brief below is historical. The current fictional marketplace test pays $1 per approved answered core question, separately vests $5 after five distinct verified referral profiles, and proposes prepaid Visa delivery. No real payout terms or provider order are approved by this brief. Your bar remains a respondent getting from sign-in to a first eligible interview in under 10 minutes on a phone, without help.
+
+Current fictional acceptance also requires the researcher to purchase at least ten respondents at $2 per core question per respondent, with a proportional refund for purchased respondents who do not complete. Keep simulated payment, refund and payout visibly labelled; legal customer terms, actual settlement and prepaid Visa delivery need separate approval and evidence.
 
 ## You own
 - `apps/web/app/(respondent)/r/**` and `apps/web/app/api/respondent/**` (thin handlers)
@@ -41,7 +43,7 @@ Source of truth is the [Envoi Labs design system](https://claude.ai/artifact/JfV
 ## Gate 1 tasks (weeks 2 to 3) → R-RESP-01, 02, 03, 04, 06, 07
 1. **Profile** (R-RESP-02). 6 to 8 questions from a config file in `packages/contracts/profile-questions.ts` (owned by Agent 1, you propose content via `[CONTRACT]` PR). Tap answers, optional voice. Saves through services.
 2. **Consent** (R-RESP-03). One screen, four toggles with plain language, links to full text. Enforce consent for recording and transcription before accepting voice. Keep researcher access and voice sharing separate. Preserve typed answers and confirm study eligibility rules with Platform. Store `text_version`.
-3. **Home and invite card** (R-RESP-04). Signed-in Home shows the respondent's eligible invites sorted by expiry and lets them resume in-progress interviews. Card content and order exactly as the design system InviteCard. "Not for me" with optional reason chips.
+3. **Home and study offer card** (R-RESP-04). Signed-in Home shows eligible study offers sorted by expiry and lets respondents resume in-progress interviews. The original InviteCard reference is historical. "Not for me" with optional reason chips.
 4. **Interview screen** (R-RESP-06).
    - One question per screen. Top bar has `ProgressTrack` and `EarningsChip`. Topic line, question in display style, hint line.
    - Record button is the Echo inside a `<button aria-pressed>` with labels "Start recording" and "Stop recording". Tap to start and tap to stop. No hold-to-talk.
@@ -61,7 +63,7 @@ Source of truth is the [Envoi Labs design system](https://claude.ai/artifact/JfV
 1. **Confirming screener** (R-RESP-05). Up to 3 approved questions in a sheet for a preliminary match. Support typing and consented voice, show recording, processing and clarification states, and render only the validated result from Platform. Exercise IT-2.7 with Agents 1 and 3.
 2. **Push** (R-RESP-09). VAPID keys from env. Subscription stored via services. Jobs in `inngest/respondent` send the invite push, the halfway nudge (when half the questions are answered and no activity for 2 hours) and the 2-hours-left nudge. Each nudge deep-links to the resume token. Snooze for 3 hours and decline actions.
 3. **iPhone install guide** after the first payout. A 3-step sheet with screenshots placeholder, shown once, dismissible, re-openable from profile. Detect iOS Safari and standalone mode.
-4. **Receipt and payout** (R-RESP-10). Instant receipt screen with the Echo in `payout` state and the amount counting up once over 700ms. "Pending quality check" with expected date. Gift card picker from Agent 1's catalog after the first approved complete. Payout history.
+4. **Receipt and payout** (R-RESP-10). Show the approved reward and distinct pending, ordered and delivered states in Earnings, with a quality-hold explanation. The original gift-card picker task is superseded by the proposed prepaid Visa direction; no TEST order may be shown as delivered without a provider receipt. Fictional test money stays explicitly mocked.
 5. **Points and levels** (R-RESP-11). Earnings screen with total, points with cash value, streak, next milestone. Never show money at risk.
 6. `IT-2.6` with Agent 1, plus respondent steps of `IT-2.1`.
 7. Before the first real study, add the baseline probe display and timeout with Agent 3, and run the mobile and privacy checks in BUILD_PLAN section 6.

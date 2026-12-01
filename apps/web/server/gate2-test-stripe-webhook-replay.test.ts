@@ -50,10 +50,12 @@ function fixture() {
       provider_checkout_id: checkoutId,
       provider_event_id: `checkout-created:${checkoutId}`,
       event_kind: "checkout_created", amount_cents: 10_000,
-      currency: "usd", provider_observed_at: observedAt }],
+      currency: "usd", provider_observed_at: observedAt,
+      observation_origin: "provider" }],
   };
   let launches = 0;
   let offers = 0;
+  let reservations = 0;
   const client = {
     from(table: string) {
       let selected = [...(rows[table] ?? [])];
@@ -75,6 +77,10 @@ function fixture() {
       return query;
     },
     async rpc(name: string, args: Record<string, unknown>) {
+      if (name === "reserve_gate2_test_webhook_provider_reads") {
+        expect(args).toEqual({ supplied_provider: "stripe", supplied_reads: 3 });
+        return { data: ++reservations <= 3, error: null };
+      }
       if (args.supplied_study_id !== studyId || args.supplied_quote_id !== quoteId)
         return { data: null, error: { code: "23514" } };
       if (name === "launch_gate2_paid_study_checked") {
@@ -94,7 +100,7 @@ function fixture() {
     eventId: `stripe-checkout-state:${checkoutId}:paid:0`, studyId, quoteId,
     pricingConfigVersion: 101, amountCents: 10_000, currency: "usd",
     status: "paid", refundedCents: 0, observedAt });
-  return { rows, count: () => ({ launches, offers }) };
+  return { rows, count: () => ({ launches, offers, reservations }) };
 }
 
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
@@ -102,6 +108,10 @@ afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 describe("Stripe test webhook replay across the route and ledger", () => {
   it("authenticates the hint and reconciles one frozen paid effect across three deliveries", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_WEBHOOK_ENABLED", "true");
+    vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:3100");
+    vi.stubEnv("VERCEL_ENV", undefined);
     vi.stubEnv("STRIPE_TEST_WEBHOOK_SECRET", "whsec_fixture");
     vi.stubEnv("STRIPE_TEST_SECRET_KEY", "sk_test_fixture");
     const { rows, count } = fixture();
@@ -110,11 +120,12 @@ describe("Stripe test webhook replay across the route and ledger", () => {
       expect(response.status).toBe(200);
       expect((await response.json()).status).toBe("launched");
     }
+    expect((await POST(signedRequest())).status).toBe(503);
     expect(getCheckout).toHaveBeenCalledTimes(3);
     expect(rows.gate2_payment_events).toHaveLength(2);
     expect(rows.gate2_payment_events![1]).toMatchObject({
       quote_id: quoteId, event_kind: "paid", amount_cents: 10_000,
     });
-    expect(count()).toEqual({ launches: 1, offers: 10 });
+    expect(count()).toEqual({ launches: 1, offers: 10, reservations: 4 });
   });
 });

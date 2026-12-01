@@ -11,9 +11,15 @@ import { createStripeTestRefundProvider } from
   "../../../../server/platform/gate2-stripe-refund-test";
 import { verifyStripeTestRefundHint } from
   "../../../../server/platform/gate2-stripe-webhook";
+import { gate2TestProviderIsolated } from
+  "../../../../server/platform/gate2-test-provider-isolation";
+import { reserveGate2TestWebhookReads } from
+  "../../../../server/platform/gate2-test-webhook-budget";
 
 export async function POST(request: NextRequest) {
+  if (process.env.ENVOI_GATE5_FICTIONAL_CHECKOUT_ENABLED === "true") return failure(404);
   if (process.env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const signingSecret = process.env.STRIPE_TEST_WEBHOOK_SECRET;
   const secretKey = process.env.STRIPE_TEST_SECRET_KEY;
   if (!signingSecret?.startsWith("whsec_") || !secretKey?.startsWith("sk_test_"))
@@ -29,6 +35,8 @@ export async function POST(request: NextRequest) {
   try {
     const intent = await readGate2RefundWebhookClaim(trusted, hint.reservationId);
     if (!intent) return reply(200, { status: "ignored" });
+    if (!await reserveGate2TestWebhookReads(trusted, "stripe", 6))
+      return failure(503);
     // The signed event supplies an ID only. Fetch the current provider object
     // and bind it to the immutable local amount, quote and PaymentIntent.
     const observation = await createStripeTestRefundProvider({ secretKey })

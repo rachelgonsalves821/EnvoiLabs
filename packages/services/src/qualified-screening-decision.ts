@@ -1,7 +1,7 @@
 import { ScreeningDecisionV1Schema, ScreeningInterpretationV1Schema,
   ScreeningRuleV1Schema } from "@envoi-labs/contracts";
-import { createQualifiedScreeningBridge } from "./qualified-screening-bridge.js";
-import { readGate2QualifiedScreeningSource } from "./qualified-screening-source.js";
+import { createQualifiedScreeningBridge } from "@envoi-labs/services/qualified-screening-bridge";
+import { readGate2QualifiedScreeningSource } from "@envoi-labs/services/qualified-screening-source";
 import type { ScreeningOutcome } from "./screening.js";
 
 type Database = Parameters<typeof createQualifiedScreeningBridge>[0];
@@ -42,7 +42,8 @@ export async function decideQualifiedScreeningAnswer(db: Database, model: Model,
       requested_prompt_digest: request.promptDigest,
     });
     if (prior.error) return null;
-    if (prior.data !== null) return parseOutcome(prior.data, request);
+    if (prior.data !== null) return parseOutcome(prior.data, request,
+      request.expectedSourceVersion);
     const anyPrior = await db.rpc("get_gate2_screening_decision", {
       requested_answer_id: request.answerId });
     if (anyPrior.error || anyPrior.data !== null) return null;

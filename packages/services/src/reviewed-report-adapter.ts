@@ -18,6 +18,17 @@ export type ReviewedEvidenceDecision = {
   editedQuoteText?: string;
 };
 
+function evidenceSidesDisjoint(content: PublishedThemeSetV2): boolean {
+  const key = (quote: PublishedThemeSetV2["themes"][number]["supportingQuotes"][number]) =>
+    JSON.stringify([quote.studyId.toLowerCase(), quote.transcriptId.toLowerCase(),
+      quote.sourceVersion.toLowerCase(),
+      quote.startChar, quote.endChar, quote.exactText]);
+  return content.themes.every((theme) => {
+    const supporting = new Set(theme.supportingQuotes.map(key));
+    return theme.contradictingQuotes.every((quote) => !supporting.has(key(quote)));
+  });
+}
+
 type ReviewedPublicationDatabase = {
   rpc(name: "publish_gate3_reviewed_report", args: {
     supplied_report_id: string;
@@ -43,7 +54,10 @@ export async function publishReviewedReport(
   reviews: ReviewedEvidenceDecision[],
 ): Promise<boolean> {
   const parsed = PublishedThemeSetV2Schema.safeParse(content);
-  if (!parsed.success || findingIds.length !== parsed.data.themes.length ||
+  if (!parsed.success || parsed.data.hypotheses.length !== 0 ||
+    !evidenceSidesDisjoint(parsed.data) ||
+    !safeSmallStudyClaims(parsed.data) ||
+    findingIds.length !== parsed.data.themes.length ||
     new Set(findingIds).size !== findingIds.length || reviews.length === 0) return false;
   const claims = Object.fromEntries(parsed.data.themes.map((theme, index) =>
     [findingIds[index]!, theme.claim]));
@@ -106,6 +120,17 @@ type QualifiedReportReader = {
   }): PromiseLike<{ data: unknown; error: unknown }>;
 };
 
+const numericPercentage = /(?:^|[^\p{L}\p{N}_])\d+(?:[.,]\d+)?\s*(?:%|percent(?:age)?\b|per\s+cent\b|pct\.?)/iu;
+
+function safeSmallStudyClaims(summary: PublishedThemeSetV2): boolean {
+  if (summary.themes.length > 0 && summary.themes.every(theme => theme.total >= 30))
+    return true;
+  return ![summary.executiveAnswer,
+    ...summary.themes.map(theme => theme.claim),
+    ...summary.hypotheses.map(entry => entry.hypothesis),
+  ].some(text => numericPercentage.test(text));
+}
+
 // Use the request's authenticated client for every report or export read. The
 // database rechecks the current source, receipt, consent and tenant in one
 // statement snapshot, so a prior successful read cannot authorize a later one.
@@ -120,8 +145,10 @@ export async function loadQualifiedReport(
   const report = (data as { report?: unknown }).report;
   if (!report || typeof report !== "object") return null;
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
+  const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
   return scoped.id === reportId && scoped.studyId === studyId &&
-    PublishedThemeSetV2Schema.safeParse(scoped.summary).success ? data : null;
+    summary.success && summary.data.hypotheses.length === 0 &&
+    safeSmallStudyClaims(summary.data) ? data : null;
 }
 
 type CurrentQualifiedReportReader = {
@@ -144,6 +171,49 @@ export async function loadCurrentQualifiedReport(
   if (!report || typeof report !== "object") return null;
   const scoped = report as { id?: unknown; studyId?: unknown; summary?: unknown };
   const summary = PublishedThemeSetV2Schema.safeParse(scoped.summary);
-  return typeof scoped.id === "string" && scoped.studyId === studyId && summary.success
+  return typeof scoped.id === "string" && scoped.studyId === studyId && summary.success &&
+    summary.data.hypotheses.length === 0 && safeSmallStudyClaims(summary.data)
     ? { reportId: scoped.id, studyId, summary: summary.data } : null;
+}
+
+export type ReviewedSupportSource = { transcriptId: string; sourceVersion: string };
+export type ReviewedSupportSnapshot = {
+  reportId: string; studyId: string;
+  findings: { id: string; position: number }[];
+  approvedRespondentIds: string[];
+  sourceRespondents: (ReviewedSupportSource & { respondentId: string })[];
+  reviewedSupport: { position: number; sources: ReviewedSupportSource[] }[];
+};
+
+type SupportDatabase = {
+  rpc(name: "read_gate3_reviewed_support_snapshot", args: {
+    supplied_report_id: string;
+  }): PromiseLike<{ data: unknown; error: unknown }>;
+};
+
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// Private whole-report identity snapshot for Gate 3's final reviewed bridge.
+// The database derives approval, source ownership and attestations; no model
+// or researcher request supplies membership to this reader.
+export async function loadReviewedSupportSnapshot(db: SupportDatabase,
+  reportId: string): Promise<ReviewedSupportSnapshot | null> {
+  if (!uuid.test(reportId)) return null;
+  const { data, error } = await db.rpc("read_gate3_reviewed_support_snapshot", {
+    supplied_report_id: reportId });
+  if (error) throw error;
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const value = data as Partial<ReviewedSupportSnapshot>;
+  if (value.reportId !== reportId || !uuid.test(value.studyId ?? "")
+    || !Array.isArray(value.findings) || !Array.isArray(value.approvedRespondentIds)
+    || !Array.isArray(value.sourceRespondents) || !Array.isArray(value.reviewedSupport)
+    || value.findings.some((item) => !item || !uuid.test(item.id)
+      || !Number.isSafeInteger(item.position))
+    || value.approvedRespondentIds.some((id) => !uuid.test(id))
+    || value.sourceRespondents.some((item) => !item || !uuid.test(item.transcriptId)
+      || !uuid.test(item.sourceVersion) || !uuid.test(item.respondentId))
+    || value.reviewedSupport.some((item) => !item || !Number.isSafeInteger(item.position)
+      || !Array.isArray(item.sources) || item.sources.some((source) => !source
+        || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion)))) return null;
+  return value as ReviewedSupportSnapshot;
 }

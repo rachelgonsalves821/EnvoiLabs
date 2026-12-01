@@ -1,10 +1,10 @@
 import { NextRequest } from "next/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/researcher/studies/[studyId]/checkout/reconcile/route";
 
-const { getClaims, researcherRow, studyRow, reconcile, makeDb, makeObserver } = vi.hoisted(() => ({
+const { getClaims, researcherRow, studyRow, reconcile, makeDb, makeObserver, isolated } = vi.hoisted(() => ({
   getClaims: vi.fn(), researcherRow: vi.fn(), studyRow: vi.fn(),
-  reconcile: vi.fn(), makeDb: vi.fn(), makeObserver: vi.fn(),
+  reconcile: vi.fn(), makeDb: vi.fn(), makeObserver: vi.fn(), isolated: vi.fn(),
 }));
 vi.mock("./auth/supabase", async (importOriginal) => ({
   ...await importOriginal<typeof import("./auth/supabase")>(),
@@ -17,6 +17,8 @@ vi.mock("./auth/supabase", async (importOriginal) => ({
 }));
 vi.mock("./platform/gate2-paid-study-db", () => ({ createGate2PaidStudyDatabase: makeDb }));
 vi.mock("./platform/gate2-stripe-payment-test", () => ({ createStripeTestPaymentObserver: makeObserver }));
+vi.mock("./platform/gate2-test-provider-isolation", () =>
+  ({ gate2TestProviderIsolated: isolated }));
 vi.mock("@envoi-labs/services/paid-study", () => ({ reconcileCheckoutObservation: reconcile }));
 
 const origin = "https://labs.example.test";
@@ -38,9 +40,18 @@ function authorized() {
   makeDb.mockReturnValue({});
   makeObserver.mockReturnValue({});
 }
+beforeEach(() => isolated.mockReturnValue(true));
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("test-mode checkout observation route", () => {
+  it("denies a flagged route outside the isolated provider project", async () => {
+    vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
+    isolated.mockReturnValue(false);
+    expect((await post()).status).toBe(503);
+    expect(getClaims).not.toHaveBeenCalled();
+    expect(makeObserver).not.toHaveBeenCalled();
+    expect(reconcile).not.toHaveBeenCalled();
+  });
   it("stays disabled and denies cross-origin or unsanctioned bodies", async () => {
     expect((await post()).status).toBe(404);
     authorized();

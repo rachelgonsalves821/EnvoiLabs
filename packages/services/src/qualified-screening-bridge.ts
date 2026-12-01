@@ -1,5 +1,5 @@
 import { readGate2QualifiedScreeningSource,
-  type QualifiedScreeningSource } from "./qualified-screening-source.js";
+  type QualifiedScreeningSource } from "@envoi-labs/services/qualified-screening-source";
 
 type Database = Parameters<typeof readGate2QualifiedScreeningSource>[0];
 type Request = Parameters<typeof readGate2QualifiedScreeningSource>[1];

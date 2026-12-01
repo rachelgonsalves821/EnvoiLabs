@@ -15,7 +15,19 @@ export interface ReportPanelController {
   getState(): State;
   subscribe(listener: (state: State) => void): () => void;
   refresh(): Promise<State>;
+  revalidate(): Promise<State>;
   requestExport(): Promise<string | null>;
+}
+
+/** A pending export belongs to the mounted panel that requested it. */
+export async function requestMountedReportExport(controller: ReportPanelController,
+  isCurrent: () => boolean, save: (content: string) => void): Promise<"saved" | "unavailable" | "stale"> {
+  if (!isCurrent()) return "stale";
+  const payload = await controller.requestExport();
+  if (!isCurrent()) return "stale";
+  if (!payload) return "unavailable";
+  save(payload);
+  return "saved";
 }
 
 function saveCsv(content: string) {
@@ -33,35 +45,47 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
 }) {
   const currentController = useRef(controller);
   currentController.current = controller;
+  const mounted = useRef(false);
   const [view, setView] = useState(() => ({ controller, state: controller.getState() }));
   const state: State = view.controller === controller
     ? view.state : { kind: "loading", canExport: false };
-  const [notice, setNotice] = useState(() => ({ controller, visible: false }));
-  const exportNotice = notice.controller === controller && notice.visible;
-  const setExportNotice = (visible: boolean) => setNotice({ controller, visible });
+  const [notice, setNotice] = useState(() => ({ controller,
+    kind: "none" as "none" | "changed" | "failed" }));
+  const exportNotice = notice.controller === controller ? notice.kind : "none";
+  const setExportNotice = (kind: "none" | "changed" | "failed") =>
+    setNotice({ controller, kind });
   const headingId = useId();
 
   useEffect(() => {
+    mounted.current = true;
     const unsubscribe = controller.subscribe((next) => {
       if (currentController.current === controller) setView({ controller, state: next });
     });
     void controller.refresh();
-    const refresh = () => { if (!document.hidden) { setExportNotice(false); void controller.refresh(); } };
+    const refresh = () => { if (!document.hidden) { setExportNotice("none"); void controller.refresh(); } };
+    const interval = window.setInterval(() => {
+      if (!document.hidden && controller.getState().kind === "ready") void controller.revalidate();
+    }, 5_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => { unsubscribe(); document.removeEventListener("visibilitychange", refresh); };
+    return () => { mounted.current = false; unsubscribe(); window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh); };
   }, [controller]);
 
   async function download() {
-    setExportNotice(false);
-    const payload = await controller.requestExport();
-    if (currentController.current !== controller) return;
-    if (!payload) {
-      // The withheld state already explains a revoked report. A newer ready
-      // version needs review before its first download.
-      if (controller.getState().kind === "ready") setExportNotice(true);
-      return;
+    setExportNotice("none");
+    try {
+      const result = await requestMountedReportExport(controller,
+        () => mounted.current && currentController.current === controller, save);
+      if (result === "stale") return;
+      if (result === "unavailable") {
+        // The withheld state already explains a revoked report. A newer ready
+        // version needs review before its first download.
+        if (controller.getState().kind === "ready") setExportNotice("changed");
+        return;
+      }
+    } catch {
+      if (mounted.current && currentController.current === controller) setExportNotice("failed");
     }
-    save(payload);
   }
 
   return (
@@ -100,19 +124,25 @@ export function StudyReportPanel({ controller, save = saveCsv }: {
           </>}
         </>
       )}
-      <button type="button" aria-disabled={state.kind === "loading"
-        || (state.kind === "ready" && !state.canExport)} onClick={() => {
+      <button type="button" aria-disabled={state.kind === "loading"} onClick={() => {
           if (state.kind === "withheld") {
-            setExportNotice(false);
+            setExportNotice("none");
+            void controller.refresh();
+          } else if (state.kind === "ready" && !state.canExport) {
+            setExportNotice("none");
             void controller.refresh();
           } else if (state.kind === "ready" && state.canExport) void download();
         }}>
         {state.kind === "withheld" ? "Check again"
           : state.kind === "ready" && state.canExport
-            ? "Download themes and quotes CSV" : "Checking report…"}
+            ? "Download themes and quotes CSV" : state.kind === "ready"
+              ? "Review updated report" : "Checking report…"}
       </button>
-      {exportNotice && state.kind === "ready" &&
+      {(exportNotice === "changed" || (state.kind === "ready" && !state.canExport))
+        && state.kind === "ready" &&
         <p role="status">The report changed. Review the current version before downloading.</p>}
+      {exportNotice === "failed" && state.kind === "ready" &&
+        <p role="status">The download failed. Try again.</p>}
     </section>
   );
 }

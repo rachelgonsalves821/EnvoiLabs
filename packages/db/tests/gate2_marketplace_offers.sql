@@ -10,11 +10,32 @@ values ('a9840000-0000-4000-8000-000000000001',
     'Synthetic paid matching', 'awaiting_payment', 10, 10,
     clock_timestamp() + interval '3 days');
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('a9840000-0000-4000-8000-000000000001', 1, '{}',
+values ('a9840000-0000-4000-8000-000000000001', 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 select 'a9840000-0000-4000-8000-000000000001', n,
     'Synthetic matching question ' || n from generate_series(1, 5) as n;
+reset role;
+-- Legacy payout/report fixtures bypass only the interactive approval step;
+-- their frozen quote still has a matching immutable scope receipt.
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, criteria_digest, target_completes,
+     length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+    public.gate2_criteria_digest(study.id),
+    study.target_completes, 10, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.state in ('brief_ready', 'awaiting_payment')
+    and study.length_minutes = 10
+    and study.target_completes >= 10 and study.deadline_at > clock_timestamp()
+    and exists (select 1 from public.brief_versions
+        where study_id = study.id and version = 1)
+    and exists (select 1 from public.guide_questions
+        where study_id = study.id)
+    and not exists (select 1 from internal.gate2_marketplace_scope_approvals
+        where study_id = study.id);
 set local role service_role;
 select ok(public.freeze_gate2_marketplace_quote(
     'a9840000-0000-4000-8000-000000000001', 1,
@@ -37,8 +58,13 @@ select id, study_id, 'cs_test_matching', 'paid:matching',
     'paid', total_cents, 'usd', clock_timestamp()
 from public.gate2_quote_snapshots
 where study_id = 'a9840000-0000-4000-8000-000000000001';
+-- Simulate a deadline elapsed after an immutable approval. Only this
+-- privileged, rolled-back fixture bypasses the edit lock; production writes
+-- still cannot alter approved scope.
+alter table public.studies disable trigger gate2_lock_approved_scope_update;
 update public.studies set deadline_at = clock_timestamp() - interval '1 minute'
 where id = 'a9840000-0000-4000-8000-000000000001';
+alter table public.studies enable trigger gate2_lock_approved_scope_update;
 set local role service_role;
 select is(public.launch_gate2_paid_study_checked(
     'a9840000-0000-4000-8000-000000000001',
@@ -53,8 +79,12 @@ select throws_ok($$select public.launch_gate2_paid_study(
     'paid:matching')$$, '23514', null,
     'legacy privileged launch cannot bypass the table deadline guard');
 reset role;
-update public.studies set deadline_at = clock_timestamp() + interval '3 days'
+alter table public.studies disable trigger gate2_lock_approved_scope_update;
+update public.studies set deadline_at = (
+    select deadline_at from internal.gate2_marketplace_scope_approvals
+    where study_id = 'a9840000-0000-4000-8000-000000000001')
 where id = 'a9840000-0000-4000-8000-000000000001';
+alter table public.studies enable trigger gate2_lock_approved_scope_update;
 set local role service_role;
 select ok(public.launch_gate2_paid_study_checked(
     'a9840000-0000-4000-8000-000000000001',

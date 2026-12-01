@@ -2,6 +2,10 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 select no_plan();
+-- Rolled back with this fixture; production grants stay minimal.
+grant usage on schema extensions to gate2_fictional_issuer;
+grant execute on all functions in schema extensions to gate2_fictional_issuer;
+grant gate2_fictional_issuer to postgres;
 
 insert into public.studies (id, organization_id, title, state,
     target_completes, length_minutes, deadline_at)
@@ -11,7 +15,9 @@ select format('a9880000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
     clock_timestamp() + interval '3 days'
 from generate_series(1, 4) as n;
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-select id, 1, '{}', '90400000-0000-4000-8000-000000000001'
+select id, 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
+    '90400000-0000-4000-8000-000000000001'
 from public.studies where id::text like 'a9880000-0000-4000-8000-%';
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9890000-0000-4000-8000-%s',
@@ -19,6 +25,26 @@ select format('a9890000-0000-4000-8000-%s',
     format('a9880000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
     position, 'Core question ' || position
 from generate_series(1, 4) as n cross join generate_series(1, 5) as position;
+reset role;
+-- Legacy payout/report fixtures bypass only the interactive approval step;
+-- their frozen quote still has a matching immutable scope receipt.
+insert into internal.gate2_marketplace_scope_approvals
+    (study_id, brief_version, guide_digest, criteria_digest, target_completes,
+     length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+    public.gate2_criteria_digest(study.id),
+    study.target_completes, 10, study.deadline_at,
+    '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.state in ('brief_ready', 'awaiting_payment')
+    and study.length_minutes = 10
+    and study.target_completes >= 10 and study.deadline_at > clock_timestamp()
+    and exists (select 1 from public.brief_versions
+        where study_id = study.id and version = 1)
+    and exists (select 1 from public.guide_questions
+        where study_id = study.id)
+    and not exists (select 1 from internal.gate2_marketplace_scope_approvals
+        where study_id = study.id);
 set local role service_role;
 select is(count(public.freeze_gate2_marketplace_quote(id, 1,
     (select id from public.pricing_configs where version = 101), 101,
@@ -106,17 +132,44 @@ insert into public.gate2_referral_vestings
 values ('a98e0000-0000-4000-8000-000000000001',
     '90500000-0000-4000-8000-000000000001', 5, 500,
     'gate2-referral-bonus:90500000-0000-4000-8000-000000000001');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"90300000-0000-4000-8000-000000000001","role":"authenticated"}';
+select is(public.read_gate2_current_respondent_earnings()
+    -> 'referral' ->> 'simulationProvenance', 'unverified',
+    'a vesting without a mock receipt does not claim real provenance');
+reset role;
 select ok(not has_table_privilege('service_role',
     'internal.gate2_visa_reward_batch_referrals', 'INSERT'),
     'only the respondent-locked batch RPC can claim a vesting');
 set local role service_role;
+select ok(not has_function_privilege('service_role',
+    'public.mark_gate2_fictional_referral(uuid)', 'EXECUTE'),
+    'generic service caller cannot mark fictional referral');
+set local role gate2_fictional_issuer;
+select is(public.mark_gate2_fictional_referral(
+    'a98e0000-0000-4000-8000-000000000001'), true,
+    'fictional referral vesting is marked before a mock order');
+select is(public.mark_gate2_fictional_referral(
+    'a98e0000-0000-4000-8000-000000000001'), true,
+    'fictional referral marker replay is idempotent');
+set local role service_role;
 create temporary table reserved_referral_batch (value jsonb not null);
 grant select, insert on reserved_referral_batch to service_role;
+grant select on reserved_referral_batch to gate2_fictional_issuer;
 insert into reserved_referral_batch select public.reserve_gate2_sandbox_visa_batch(
     '90500000-0000-4000-8000-000000000001',
     'a98d0000-0000-4000-8000-000000000001', 200000);
 select is((select value ->> 'amountCents' from reserved_referral_batch), '1700',
     'four $3 rewards and the vested $5 bonus reach the $15 Visa floor');
+select is(public.claim_gate2_payout_issuer((select
+    (value ->> 'payoutId')::uuid from reserved_referral_batch),
+    'test_provider'), false,
+    'TEST issuer cannot take a batch with a fictional referral source');
+set local role gate2_fictional_issuer;
+select is(public.claim_gate2_payout_issuer((select
+    (value ->> 'payoutId')::uuid from reserved_referral_batch), 'fictional'),
+    true, 'the batch freezes fictional issuer and referral origin together');
+set local role service_role;
 select is(public.reserve_gate2_sandbox_visa_batch(
     '90500000-0000-4000-8000-000000000001',
     'a98d0000-0000-4000-8000-000000000001', 200000)
@@ -134,12 +187,15 @@ set local request.jwt.claims = '{"sub":"90300000-0000-4000-8000-000000000001","r
 select is(public.read_gate2_current_respondent_earnings()
     -> 'referral' ->> 'payoutStatus', 'pending',
     'respondent sees batched referral payout as pending');
+select is(public.read_gate2_current_respondent_earnings()
+    -> 'referral' ->> 'simulationProvenance', 'fictional',
+    'direct referral receipt identifies its mock vesting');
 select is((public.read_gate2_current_respondent_earnings()
     ->> 'earnedCents')::integer, 1200,
     'referral bonus stays distinct from earned question rewards');
 reset role;
-set local role service_role;
-select is(public.record_gate2_sandbox_visa_observation(
+set local role gate2_fictional_issuer;
+select is(public.record_gate2_fictional_sandbox_visa_observation(
     (select (value ->> 'payoutId')::uuid from reserved_referral_batch),
     (select (value ->> 'payoutId')::uuid from reserved_referral_batch),
     'sandbox_visa', 'evt_batch_bonus_delivered', 'ORDER-BATCH-BONUS-1',

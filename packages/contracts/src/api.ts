@@ -91,6 +91,7 @@ export const ResumeSessionRequestSchema = withExample(z.strictObject({ token: re
 export const SessionResponseSchema = withExample(z.strictObject({
   ...sessionId, progress: InterviewProgressSchema, nextQuestion: z.strictObject({ id, text }).nullable(),
   currentProbe: z.strictObject({ turnId: id, probeId: id, text }).nullable().optional(),
+  probePending: z.boolean().optional(),
   expiresAt: timestamp,
 }), { ...exampleSession, progress: { ...exampleSession, currentQuestion: 1, coreQuestionCount: gate1CoreQuestionCount, rewardCents: 0 },
   nextQuestion: { id: exampleId, text: "What did you order?" }, expiresAt: "2026-11-20T18:00:00.000Z" });
@@ -130,9 +131,17 @@ export const RecordProbeTextAnswerRequestSchema = withExample(z.strictObject({
 
 export const MarkProbeShownRequestSchema = withExample(z.strictObject({
   ...sessionId, turnId: id, probeId: id,
+  browserClockOriginId: id,
   browserRenderedAtMs: z.number().finite().nonnegative(),
 }), { ...exampleSession, turnId: exampleId, probeId: exampleId,
-  browserRenderedAtMs: 1200 });
+  browserClockOriginId: exampleId, browserRenderedAtMs: 1200 });
+
+export const RecordProbeUploadClockRequestSchema = withExample(z.strictObject({
+  answerId: id, browserClockOriginId: id,
+  browserUploadConfirmedAtMs: z.number().finite().nonnegative(),
+  browserUploadKind: z.enum(["text_save_response", "voice_object_put"]),
+}), { answerId: exampleId, browserClockOriginId: exampleId,
+  browserUploadConfirmedAtMs: 1000, browserUploadKind: "text_save_response" });
 
 export const RecordProbeRenderErrorRequestSchema = withExample(z.strictObject({
   ...sessionId, turnId: id, probeId: id,

@@ -11,6 +11,8 @@ const order = { id: "gift_fixture_1", eventId: "evt_ordered_1", recipientId: res
 
 function setup() {
   const db = { reserveSessionPayout: vi.fn().mockResolvedValue(reservation),
+    claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
     recordOrder: vi.fn().mockResolvedValue(undefined) };
   const provider = { createOrder: vi.fn().mockResolvedValue(undefined),
     getOrderByKey: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(order) };
@@ -26,6 +28,8 @@ describe("payout issue and reconciliation", () => {
     expect(provider.createOrder).toHaveBeenCalledWith({ recipientId: reservation.recipientId,
       productId: reservation.productId, amountCents: reservation.amountCents,
       idempotencyKey: `gate2-payout:${reservation.id}` });
+    expect(db.claimProviderCreate).toHaveBeenCalledOnce();
+    expect(db.claimProviderCreate).toHaveBeenCalledWith(reservation.id);
     expect(provider.getOrderByKey).toHaveBeenCalledTimes(2);
     expect(provider.getOrderByKey).toHaveBeenCalledWith(`gate2-payout:${reservation.id}`,
       { recipientId: reservation.recipientId, productId: reservation.productId,
@@ -109,11 +113,48 @@ describe("payout issue and reconciliation", () => {
     expect(db.recordOrder).not.toHaveBeenCalled();
   });
 
+  it("never creates again after an uncertain create and a later 404", async () => {
+    const { db, provider } = setup();
+    db.claimProviderCreate.mockResolvedValueOnce(true).mockResolvedValue(false);
+    provider.createOrder.mockRejectedValue(new Error("create outcome unknown"));
+    provider.getOrderByKey.mockReset().mockResolvedValue(null);
+    expect(await issueReservedPayout(db, provider, reservation.sessionId)).toBe("unavailable");
+    expect(await issueReservedPayout(db, provider, reservation.sessionId)).toBe("unavailable");
+    expect(provider.createOrder).toHaveBeenCalledOnce();
+    expect(db.recordOrder).not.toHaveBeenCalled();
+    expect(db.claimProviderCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets only the first concurrent caller submit a create", async () => {
+    const { db, provider } = setup();
+    db.claimProviderCreate.mockResolvedValueOnce(true).mockResolvedValue(false);
+    provider.getOrderByKey.mockReset().mockResolvedValue(null);
+    const outcomes = await Promise.all([
+      issueReservedPayout(db, provider, reservation.sessionId),
+      issueReservedPayout(db, provider, reservation.sessionId),
+    ]);
+    expect(outcomes).toEqual(["unavailable", "unavailable"]);
+    expect(provider.createOrder).toHaveBeenCalledOnce();
+  });
+
   it("does not create when the provider lookup is unavailable", async () => {
     const { db, provider } = setup();
     provider.getOrderByKey.mockReset().mockRejectedValue(new Error("lookup timeout"));
     expect(await issueReservedPayout(db, provider, reservation.sessionId)).toBe("unavailable");
     expect(provider.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("freezes the issuer before provider lookup and refuses a conflicting retry", async () => {
+    const { db, provider } = setup();
+    db.claimIssuer.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    expect(await issueReservedPayout(db, provider, reservation.sessionId)).toBe("blocked");
+    expect(provider.getOrderByKey).not.toHaveBeenCalled();
+    expect(provider.createOrder).not.toHaveBeenCalled();
+    expect(await issueReservedPayout(db, provider, reservation.sessionId)).toBe("ordered");
+    expect(db.claimIssuer).toHaveBeenNthCalledWith(1, reservation.id);
+    expect(db.claimIssuer).toHaveBeenNthCalledWith(2, reservation.id);
+    expect(db.claimIssuer.mock.invocationCallOrder[1]).toBeLessThan(
+      provider.getOrderByKey.mock.invocationCallOrder[0]!);
   });
 });
 
@@ -124,6 +165,8 @@ describe("aggregated Visa batch issue", () => {
     state: "pending" as const, providerOrderId: null };
   it("does not contact the provider below the account Visa minimum", async () => {
     const db = { reserveBatchPayout: vi.fn().mockResolvedValue({ status: "below_minimum" }),
+      claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
       recordOrder: vi.fn() };
     const provider = { createOrder: vi.fn(), getOrderByKey: vi.fn() };
     expect(await issueReservedBatchPayout(db, provider,
@@ -137,6 +180,8 @@ describe("aggregated Visa batch issue", () => {
     const batchOrder = { ...order, recipientId: batch.id };
     const db = { reserveBatchPayout: vi.fn().mockResolvedValueOnce(batch)
       .mockResolvedValue({ ...batch, state: "delivered", providerOrderId: batchOrder.id }),
+      claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
       recordOrder: vi.fn().mockResolvedValue(undefined) };
     const provider = { createOrder: vi.fn().mockRejectedValue(new Error("timeout")),
       getOrderByKey: vi.fn().mockResolvedValueOnce(null).mockResolvedValue(batchOrder) };
@@ -154,6 +199,8 @@ describe("aggregated Visa batch issue", () => {
     const db = { reserveBatchPayout: vi.fn()
       .mockRejectedValueOnce(new PayoutReservationDenied())
       .mockRejectedValueOnce(new Error("database timeout")),
+    claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
     recordOrder: vi.fn() };
     const provider = { createOrder: vi.fn(), getOrderByKey: vi.fn() };
     expect(await issueReservedBatchPayout(db, provider,
@@ -165,7 +212,9 @@ describe("aggregated Visa batch issue", () => {
   });
   it("blocks a batch whose recipient is not its frozen payout ID", async () => {
     const db = { reserveBatchPayout: vi.fn().mockResolvedValue({
-      ...batch, recipientId: "other" }), recordOrder: vi.fn() };
+      ...batch, recipientId: "other" }), claimIssuer: vi.fn().mockResolvedValue(true),
+      claimProviderCreate: vi.fn().mockResolvedValue(true),
+      recordOrder: vi.fn() };
     const provider = { createOrder: vi.fn(), getOrderByKey: vi.fn() };
     expect(await issueReservedBatchPayout(db, provider,
       batch.respondentId, "stable-request")).toBe("blocked");

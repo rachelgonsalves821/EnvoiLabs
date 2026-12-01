@@ -4,10 +4,15 @@ import { failure, input, reply } from "../../../../../../server/auth/http";
 import { appOrigin, requestSession, trustedClient } from "../../../../../../server/auth/supabase";
 import { createGate2CheckoutDatabase } from "../../../../../../server/platform/gate2-checkout-db";
 import { createStripeTestCheckoutProvider } from "../../../../../../server/platform/gate2-stripe-test";
+import { gate2TestProviderIsolated } from "../../../../../../server/platform/gate2-test-provider-isolation";
+import { fictionalCheckoutRequested } from
+  "../../../../../../server/gate5/fictional-checkout-guard";
 
 export async function POST(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
+  if (fictionalCheckoutRequested()) return failure(404);
   if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") return failure(404);
+  if (!gate2TestProviderIsolated()) return failure(503);
   const parsed = await input(request);
   if (parsed.error !== undefined) return failure(parsed.error);
   if (Object.keys(parsed.body).length !== 0) return failure(400);
@@ -30,12 +35,12 @@ export async function POST(request: NextRequest,
   if (!trusted || !origin?.startsWith("https://") || !secretKey?.startsWith("sk_test_"))
     return session.commit(failure(503));
   try {
-    const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}`;
+    const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}/checkout-return`;
+    const db = createGate2CheckoutDatabase(trusted, {
+      id: researcher.id, organizationId: researcher.organization_id, authUserId });
     const provider = createStripeTestCheckoutProvider({ secretKey,
       successUrl: `${returnPath}?checkout=returned`,
       cancelUrl: `${returnPath}?checkout=cancelled` });
-    const db = createGate2CheckoutDatabase(trusted, {
-      id: researcher.id, organizationId: researcher.organization_id, authUserId });
     const result = await prepareStudyCheckout(db, provider, studyId);
     return session.commit(result.status === "ready"
       ? reply(200, { quoteId: result.quote.id, totalCents: result.quote.totalCents,
