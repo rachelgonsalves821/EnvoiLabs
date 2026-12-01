@@ -249,6 +249,11 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       } else if (scenario === "reredaction") {
         mutateDisposableReport("update public.transcripts set redacted_text = " +
           "'A current redacted answer.' where id = 'a9700000-0000-4000-8000-000000000005'");
+        const replacementVersion = runDisposableSql("select redacted_source_version::text " +
+          "from public.transcripts where id = 'a9700000-0000-4000-8000-000000000005'");
+        expect(replacementVersion).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        expect(replacementVersion).not.toBe(quote.sourceVersion);
       } else if (scenario === "deletion") {
         mutateDisposableReport("update public.respondents set status = 'deleted' " +
           "where id = '90500000-0000-4000-8000-000000000001'");
