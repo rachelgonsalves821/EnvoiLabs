@@ -23,9 +23,17 @@ cleanup() {
 trap cleanup EXIT
 
 cat >"$work/setup.sql" <<'SQL'
+-- Use this race's own study so the preceding pgTAP and payment scripts cannot
+-- leave a valid invite for the same (study, respondent) unique key.
+insert into public.studies (id, organization_id, title, state,
+  target_completes, length_minutes, deadline_at)
+values ('a9900000-0000-4000-8000-000000000001',
+  '90100000-0000-4000-8000-000000000001',
+  'Fictional payout issuer race', 'fielding', 10, 10,
+  clock_timestamp() + interval '3 days');
 insert into public.invites (id, study_id, respondent_id, state, reward_cents, expires_at)
 select format('a9930000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  '90600000-0000-4000-8000-000000000001',
+  'a9900000-0000-4000-8000-000000000001',
   format('90500000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   'accepted', 1000,
   clock_timestamp() + interval '1 day'
@@ -33,7 +41,7 @@ from generate_series(1, 2) as n;
 insert into public.sessions (id, invite_id, study_id, state)
 select format('a9940000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   format('a9930000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  '90600000-0000-4000-8000-000000000001', 'quality_hold'
+  'a9900000-0000-4000-8000-000000000001', 'quality_hold'
 from generate_series(1, 2) as n;
 insert into public.payouts (id, session_id, respondent_id,
   amount_cents, idempotency_key)
