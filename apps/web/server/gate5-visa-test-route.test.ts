@@ -43,6 +43,23 @@ function enabled() {
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
 describe("default-off TEST Visa invocation", () => {
+  it("never turns the alternate local fictional project into a TEST issuer", async () => {
+    enabled();
+    vi.stubEnv("VERCEL_ENV", "");
+    vi.stubEnv("ENVOI_GATE5_ALT_SCOPE", "1");
+    vi.stubEnv("ENVOI_TEST_LOCAL_SUPABASE", "1");
+    vi.stubEnv("ENVOI_APP_ORIGIN", "http://127.0.0.1:55700");
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:55721");
+    const batch = await POST(request());
+    const referral = await POST(request(secret, { kind: "referral", vestingId }));
+    expect(batch.status).toBe(404);
+    expect(referral.status).toBe(404);
+    expect(batch.headers.get("cache-control")).toBe("private, no-store");
+    expect(referral.headers.get("cache-control")).toBe("private, no-store");
+    expect(issue).not.toHaveBeenCalled();
+    expect(issueReferral).not.toHaveBeenCalled();
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
   it("does nothing when disabled or attached to production", async () => {
     expect((await POST(request())).status).toBe(404);
     expect((await POST(request(secret, { kind: "referral", vestingId }))).status)
