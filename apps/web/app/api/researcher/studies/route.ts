@@ -5,7 +5,7 @@ import { getResearcher } from "../../../../server/auth/identity";
 import { trustedClient } from "../../../../server/auth/supabase";
 
 export async function POST(request: NextRequest) {
-  const parsed = await input(request);
+  const parsed = await input(request, 64 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   const researcher = await getResearcher();
   if (!researcher) return failure(403);
