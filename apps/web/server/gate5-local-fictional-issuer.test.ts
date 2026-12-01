@@ -56,6 +56,13 @@ describe("disposable fictional issuer receipt", () => {
     expect(read.mock.calls[0]?.[0]).toMatch(/\.gate5-auth[\\/]supabase[\\/]config\.toml$/u);
   });
 
+  it("refuses the scope runner when its local config names a different project", () => {
+    vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_gate5-scope-a1b2c3d4");
+    read.mockReturnValue('project_id = "gate5-scope-deadbeef"\n');
+    expect(() => localFictionalIssuerClient()).toThrow(/receipt does not match/u);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it("refuses an unrelated project even with a matching forged config", () => {
     vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_other-agent-a1b2c3d4");
     read.mockReturnValue('project_id = "other-agent-a1b2c3d4"\n');
