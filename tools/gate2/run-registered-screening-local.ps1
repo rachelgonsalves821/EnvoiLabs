@@ -10,6 +10,8 @@ $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $project = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $spec = Join-Path $repo 'apps\web\e2e\gate2-screening-timer.spec.ts'
 $seed = Join-Path $repo 'apps\web\e2e\fixtures\gate2-registered-screening-timer.sql'
+$playwrightConfig = Join-Path $repo 'tools\gate5\scope-playwright.config.ts'
+$recoveryPath = Join-Path $repo '.gate5-scope-recovery.json'
 $configPath = Join-Path $project 'supabase\config.toml'
 $head = (& git -C $repo rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit -or
@@ -21,6 +23,22 @@ if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit -or
 if (-not $Run) {
   Write-Output 'Registered-screening source preflight passed; no services started.'
   return
+}
+if (-not (Test-Path -LiteralPath $playwrightConfig -PathType Leaf) -or
+    (Get-Content -LiteralPath $playwrightConfig -Raw) -match '\bwebServer\s*:') {
+  throw 'The owned-app Playwright configuration is missing or can launch another app.'
+}
+$ownedApp = Get-Content -LiteralPath $recoveryPath -Raw |
+  ConvertFrom-Json -DateKind String
+if ([int]$ownedApp.webPid -le 0 -or
+    $ownedApp.webLaunchState -ne 'running') {
+  throw 'The owned app process receipt is unavailable.'
+}
+$webProcess = Get-Process -Id ([int]$ownedApp.webPid) -ErrorAction SilentlyContinue
+if (-not $webProcess -or
+    $webProcess.StartTime.ToUniversalTime().ToString('o') -ne $ownedApp.webStartUtc -or
+    -not (Get-NetTCPConnection -State Listen -LocalPort 3100 -ErrorAction SilentlyContinue)) {
+  throw 'The owned app process or port differs from its receipt.'
 }
 if ($env:ENVOI_TEST_LOCAL_SUPABASE -ne '1' -or
     $env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -ne '1' -or
@@ -43,6 +61,9 @@ $projectId = [regex]::Match($config,
 if (-not $projectId -or
     $env:ENVOI_GATE2_SCREENING_PROJECT_ID -ne $projectId) {
   throw 'The generated project ID differs from the app receipt.'
+}
+if ($ownedApp.projectId -ne $projectId) {
+  throw 'The owned app process belongs to another generated project.'
 }
 $cli = [IO.Path]::GetFullPath($SupabaseExe)
 if ($cli -ne $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE -or
@@ -144,7 +165,8 @@ try {
   $env:ENVOI_GATE2_SCREENING_REGISTERED = '1'
   Push-Location $repo
   try {
-    pnpm exec playwright test --project=desktop-chromium --workers=1 `
+    pnpm exec playwright test --config=tools/gate5/scope-playwright.config.ts `
+      --project=desktop-chromium --workers=1 `
       --retries=0 apps/web/e2e/gate2-screening-timer.spec.ts
     if ($LASTEXITCODE -ne 0) { throw 'The registered timer browser case failed.' }
   } finally { Pop-Location }
