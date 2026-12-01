@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fictionalCheckoutAllowed, fictionalCheckoutRequested } from "./fictional-checkout-guard";
+import { fictionalCheckoutAllowed, fictionalCheckoutMode,
+  fictionalCheckoutRequested } from "./fictional-checkout-guard";
+import { parseLocalFictionalCheckoutReceipt } from "./fictional-checkout-local";
 
 const valid = {
   NODE_ENV: "test" as const,
@@ -40,5 +42,51 @@ describe("fictional Checkout deployment boundary", () => {
       ["ENVOI_GATE2_TEST_REFUND_ENABLED", "true"],
       ["STRIPE_TEST_SECRET_KEY", "sk_test_forbidden"],
     ] as const) expect(fictionalCheckoutAllowed({ ...valid, [field]: value })).toBe(false);
+  });
+
+  it("requires the generated alternate local project and its current service key", () => {
+    const projectId = "gate5-alt-1234abcd";
+    const local = { ...valid, VERCEL_ENV: undefined,
+      VERCEL_PROJECT_ID: undefined, VERCEL_DEPLOYMENT_ID: undefined,
+      VERCEL_GIT_COMMIT_SHA: undefined, VERCEL_URL: undefined,
+      ENVOI_GATE5_LOCAL_FICTIONAL_CHECKOUT: "1",
+      ENVOI_TEST_LOCAL_SUPABASE: "1",
+      ENVOI_GATE5_LOCAL_CHECKOUT_PROJECT_ID: projectId,
+      ENVOI_GATE5_MOUNTED_DB_CONTAINER: `supabase_db_${projectId}`,
+      ENVOI_APP_ORIGIN: "http://127.0.0.1:55700",
+      SUPABASE_URL: "http://127.0.0.1:55721",
+      SUPABASE_SERVICE_ROLE_KEY: "fictional-local-service-key" };
+    const config = `project_id = "${projectId}"\n[api]\nport = 55721\n[db]\nport = 55722\n`;
+    const receipt = parseLocalFictionalCheckoutReceipt(config,
+      `API_URL="http://127.0.0.1:55721"\nSERVICE_ROLE_KEY="fictional-local-service-key"\n`,
+      projectId);
+    expect(receipt).toEqual({ projectId,
+      apiUrl: "http://127.0.0.1:55721",
+      serviceKey: "fictional-local-service-key" });
+    expect(parseLocalFictionalCheckoutReceipt(config.replace("55722", "55723"),
+      `API_URL="http://127.0.0.1:55721"\nSERVICE_ROLE_KEY="fictional-local-service-key"\n`,
+      projectId)).toBeNull();
+    const inspect = vi.fn(() => receipt);
+    expect(fictionalCheckoutMode(local, inspect)).toBe("local");
+    expect(fictionalCheckoutAllowed(local, inspect)).toBe(true);
+    for (const change of [
+      { ENVOI_GATE5_LOCAL_FICTIONAL_CHECKOUT: undefined },
+      { VERCEL_ENV: "preview" },
+      { SUPABASE_URL: "http://127.0.0.1:54321" },
+      { ENVOI_APP_ORIGIN: "http://127.0.0.1:3100" },
+      { ENVOI_GATE5_LOCAL_CHECKOUT_PROJECT_ID: "gate5-alt-deadbeef" },
+      { ENVOI_GATE5_MOUNTED_DB_CONTAINER: "supabase_db_gate5-alt-deadbeef" },
+      { STRIPE_TEST_SECRET_KEY: "sk_test_forbidden" },
+      { TREMENDOUS_API_KEY: "forbidden" },
+      { OPENAI_API_KEY: "forbidden" },
+    ]) {
+      inspect.mockClear();
+      expect(fictionalCheckoutMode({ ...local, ...change }, inspect)).toBeNull();
+      expect(inspect).not.toHaveBeenCalled();
+    }
+    expect(fictionalCheckoutRequested({ ...local,
+      ENVOI_GATE5_FICTIONAL_CHECKOUT_ENABLED: "false" })).toBe(true);
+    expect(fictionalCheckoutMode({ ...local,
+      SUPABASE_SERVICE_ROLE_KEY: "foreign-local-key" }, inspect)).toBeNull();
   });
 });

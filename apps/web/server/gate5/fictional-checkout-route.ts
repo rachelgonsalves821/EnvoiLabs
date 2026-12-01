@@ -6,7 +6,8 @@ import { failure, input, reply } from "../auth/http";
 import { appOrigin, requestSession, trustedClient } from "../auth/supabase";
 import { createGate2CheckoutDatabase } from "../platform/gate2-checkout-db";
 import { createGate2PaidStudyDatabase } from "../platform/gate2-paid-study-db";
-import { fictionalCheckoutAllowed } from "./fictional-checkout-guard";
+import { fictionalCheckoutMode } from "./fictional-checkout-guard";
+import { localFictionalCheckoutOrigin } from "./fictional-checkout-local";
 import { fictionalCheckoutProvider } from "./fictional-checkout-provider";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -31,7 +32,8 @@ function exactPreviewQuote(raw: unknown, studyId: string) {
 
 export async function handleFictionalCheckout(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
-  if (!fictionalCheckoutAllowed()) return failure(404);
+  const mode = fictionalCheckoutMode();
+  if (!mode) return failure(404);
   const parsed = await input(request, 64 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   if (Object.keys(parsed.body).length !== 0) return failure(400);
@@ -49,7 +51,9 @@ export async function handleFictionalCheckout(request: NextRequest,
   if (!researcher) return session.commit(failure(403));
   const trusted = trustedClient();
   const origin = appOrigin();
-  if (!trusted || !origin?.startsWith("https://")) return session.commit(failure(503));
+  if (!trusted || !origin ||
+    (mode === "preview" ? !origin.startsWith("https://") :
+      origin !== localFictionalCheckoutOrigin)) return session.commit(failure(503));
   try {
     const db = createGate2CheckoutDatabase(trusted, {
       id: researcher.id, organizationId: researcher.organization_id, authUserId });
