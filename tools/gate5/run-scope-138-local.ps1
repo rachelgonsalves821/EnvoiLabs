@@ -188,7 +188,7 @@ try {
   if (-not (Test-Path -LiteralPath $nextBin -PathType Leaf)) {
     throw 'Pinned checkout has no installed Next executable'
   }
-  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
       $recorded.ownerStartUtc -ne $ownerStartUtc -or
       $recorded.webLaunchState -ne 'not-started') {
@@ -204,7 +204,7 @@ try {
     -RedirectStandardOutput (Join-Path $target 'web.stdout.log') `
     -RedirectStandardError (Join-Path $target 'web.stderr.log') -PassThru
   $webStartUtc = (Get-Process -Id $web.Id -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')
-  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
       $recorded.ownerStartUtc -ne $ownerStartUtc) {
     throw 'Recovery marker changed before web child receipt'
@@ -240,7 +240,7 @@ try {
   } finally { Pop-Location }
 } finally {
   $cleanupIssues = @()
-  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {
     $recorded.webPid = $web.Id
     $recorded.webStartUtc = $webStartUtc
