@@ -24,6 +24,14 @@ if ($owner) {
   }
   throw 'Original scope runner is still active; refusing recovery'
 }
+if ($marker.webLaunchState -eq 'pending') {
+  throw 'Web launch has no verified PID/start receipt; retain project for owner inspection'
+}
+if ($marker.webLaunchState -notin @('not-started', 'running') -or
+    ($marker.webLaunchState -eq 'not-started' -and [int]$marker.webPid -ne 0) -or
+    ($marker.webLaunchState -eq 'running' -and [int]$marker.webPid -le 0)) {
+  throw 'Recovery marker has an invalid web launch state'
+}
 if ($null -eq $marker.webPid -or [int]$marker.webPid -lt 0 -or
     ([int]$marker.webPid -gt 0 -and
       $marker.webStartUtc -notmatch '^\d{4}-\d\d-\d\dT')) {

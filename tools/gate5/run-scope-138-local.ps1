@@ -130,7 +130,8 @@ $ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
 $web = $null
 $webStartUtc = ''
 @{ projectId = $projectId; target = $target; sourceCommit = $head;
-  ownerPid = $PID; ownerStartUtc = $ownerStartUtc; webPid = 0; webStartUtc = '' } |
+  ownerPid = $PID; ownerStartUtc = $ownerStartUtc; webPid = 0;
+  webStartUtc = ''; webLaunchState = 'not-started' } |
   ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
 try {
   New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
@@ -187,6 +188,16 @@ try {
   if (-not (Test-Path -LiteralPath $nextBin -PathType Leaf)) {
     throw 'Pinned checkout has no installed Next executable'
   }
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
+      $recorded.ownerStartUtc -ne $ownerStartUtc -or
+      $recorded.webLaunchState -ne 'not-started') {
+    throw 'Recovery marker changed before web launch'
+  }
+  # A parent death after this write but before the PID receipt is ambiguous.
+  # The reaper must preserve marker/Auth instead of assuming no child exists.
+  $recorded.webLaunchState = 'pending'
+  $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
   $web = Start-Process -FilePath $node -ArgumentList @($nextBin, 'start',
       '--hostname', '127.0.0.1', '--port', '3100') `
     -WorkingDirectory (Join-Path $repoRoot 'apps\web') -WindowStyle Hidden `
@@ -200,6 +211,7 @@ try {
   }
   $recorded.webPid = $web.Id
   $recorded.webStartUtc = $webStartUtc
+  $recorded.webLaunchState = 'running'
   $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
   $ready = $false
   for ($attempt = 0; $attempt -lt 120; $attempt++) {
@@ -229,10 +241,14 @@ try {
 } finally {
   $cleanupIssues = @()
   $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
-  if ($web -and [int]$recorded.webPid -eq 0) {
+  if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {
     $recorded.webPid = $web.Id
     $recorded.webStartUtc = $webStartUtc
+    $recorded.webLaunchState = 'running'
     $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  }
+  if ($recorded.webLaunchState -eq 'pending') {
+    $cleanupIssues += 'Web launch may have orphaned a child; retain project for owner inspection'
   }
   if ($recorded.webPid -gt 0) {
     $currentWeb = Get-Process -Id ([int]$recorded.webPid) -ErrorAction SilentlyContinue
