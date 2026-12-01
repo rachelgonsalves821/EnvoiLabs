@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 -- Four parent-erasure assertions run inside a rolled-back savepoint. Keep the
 -- outer plan explicit so rolling back that fixture cannot shrink finish().
-select plan(43);
+select plan(47);
 
 update public.studies set state = 'draft', target_completes = 10,
     length_minutes = 15, deadline_at = null
