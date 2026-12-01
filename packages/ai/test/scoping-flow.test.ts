@@ -60,7 +60,7 @@ describe("offline scoping turn boundary", () => {
   });
 
   it("commits a versioned turn once and refuses stale or changed duplicate bytes", async () => {
-    const current: VersionedScopingDraft = { studyId: "study-1", version: 0, state: initial };
+    const current: VersionedScopingDraft = { draftId: "draft-1", version: 0, state: initial };
     const receipts = new Map<string, { bytes: string; draft: VersionedScopingDraft }>();
     let version = 0;
     const store: ScopingDraftStore = { async append(input) {
@@ -68,7 +68,7 @@ describe("offline scoping turn boundary", () => {
       if (existing) return existing.bytes === input.proposalBytes
         ? { kind: "duplicate", draft: existing.draft } : { kind: "denied" };
       if (input.expectedVersion !== version) return { kind: "stale" };
-      const draft = { studyId: input.studyId, version: ++version, state: input.accepted.state };
+      const draft = { draftId: input.draftId, version: ++version, state: input.accepted.state };
       receipts.set(input.turnId, { bytes: input.proposalBytes, draft });
       return { kind: "stored", draft };
     } };

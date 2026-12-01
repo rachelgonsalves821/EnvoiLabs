@@ -36,7 +36,7 @@ function patchFor(stage: VersionedScopingDraft["state"]["stage"], answer: string
 /** Local-only rehearsal. The Platform compare-and-append RPC is required before
  * this can become an actual versioned study brief. */
 export function ScopingPreview() {
-  const [draft, setDraft] = useState<VersionedScopingDraft>({ studyId: "local-preview",
+  const [draft, setDraft] = useState<VersionedScopingDraft>({ draftId: "local-preview",
     version: 0, state: { stage: "decision", brief: {} } });
   const [answer, setAnswer] = useState("");
   const [messages, setMessages] = useState<string[]>([]);
@@ -48,7 +48,7 @@ export function ScopingPreview() {
     if (prior) return prior.bytes === input.proposalBytes
       ? { kind: "duplicate", draft: prior.draft } : { kind: "denied" };
     if (input.expectedVersion !== current.current.version) return { kind: "stale" };
-    const next = { studyId: input.studyId, version: input.expectedVersion + 1,
+    const next = { draftId: input.draftId, version: input.expectedVersion + 1,
       state: input.accepted.state };
     receipts.current.set(input.turnId, { bytes: input.proposalBytes, draft: next });
     current.current = next;

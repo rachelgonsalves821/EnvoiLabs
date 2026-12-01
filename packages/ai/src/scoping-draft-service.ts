@@ -1,7 +1,7 @@
 import { acceptScopingTurn, type AcceptedScopingTurn, type ScopingState } from "./scoping-flow.js";
 
 export interface VersionedScopingDraft {
-  readonly studyId: string;
+  readonly draftId: string;
   readonly version: number;
   readonly state: ScopingState;
 }
@@ -10,7 +10,7 @@ export interface ScopingDraftStore {
   /** Must atomically check tenant/AAL2 scope, expected version and turn ID under
    * the study lock. Exact duplicate returns the original receipt. */
   append(input: {
-    readonly studyId: string; readonly researcherId: string;
+    readonly draftId: string; readonly researcherId: string;
     readonly expectedVersion: number; readonly turnId: string;
     readonly proposalBytes: string; readonly accepted: AcceptedScopingTurn;
   }): Promise<{ readonly kind: "stored" | "duplicate"; readonly draft: VersionedScopingDraft }
@@ -30,11 +30,11 @@ export async function saveScopingTurn(store: ScopingDraftStore, current: Version
   const accepted = acceptScopingTurn(current.state, request.proposed);
   if (!accepted) return { kind: "invalid" };
   const proposalBytes = JSON.stringify(request.proposed);
-  const result = await store.append({ studyId: current.studyId,
+  const result = await store.append({ draftId: current.draftId,
     researcherId: request.researcherId, expectedVersion: current.version,
     turnId: request.turnId, proposalBytes, accepted });
   if (!("draft" in result)) return result;
-  if (result.draft.studyId !== current.studyId
+  if (result.draft.draftId !== current.draftId
     || result.draft.version !== current.version + 1
     || JSON.stringify(result.draft.state) !== JSON.stringify(accepted.state)) return { kind: "denied" };
   return { kind: result.kind, draft: result.draft, announcement: accepted.changeAnnouncement };
