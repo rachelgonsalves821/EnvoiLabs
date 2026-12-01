@@ -28,6 +28,10 @@ bash "$db_dir/scripts/test-probe-same-slot-concurrency.sh" "$test_dir"
 bash "$db_dir/scripts/test-fictional-payment-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-payout-issuer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-analyst-deadline-race.sh" "$test_dir"
+# The full writer commits the opening of a pgTAP authority fixture, including
+# fixed policy/source IDs. Earlier payment and payout races also commit rows;
+# reset the disposable project so this fixture proves its own lock boundary.
+supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-analyst-full-writer-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-confirmed-audio-cleanup-race.sh" "$test_dir"
 bash "$db_dir/scripts/test-payout-retry-lease.sh" "$test_dir"
