@@ -1,5 +1,5 @@
 /** Structural match for Gate 3's ScreeningModelUsePort, kept at the Platform boundary. */
-import { readGate2QualifiedScreeningSource } from "./qualified-screening-source.js";
+import { readGate2QualifiedScreeningSource } from "@envoi-labs/services/qualified-screening-source";
 export type ScreeningAuthorizationAttempt = {
   purpose: "ai_screening"; providerModel: string; promptVersion: string;
   promptDigest: string; studyId: string; answerId: string;

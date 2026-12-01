@@ -1,4 +1,4 @@
-import { decideQualifiedScreeningAnswer } from "./qualified-screening-decision.js";
+import { decideQualifiedScreeningAnswer } from "@envoi-labs/services/qualified-screening-decision";
 
 type Database = Parameters<typeof decideQualifiedScreeningAnswer>[0];
 type Model = Parameters<typeof decideQualifiedScreeningAnswer>[1];

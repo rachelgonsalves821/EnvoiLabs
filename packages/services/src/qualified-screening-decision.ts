@@ -1,7 +1,7 @@
 import { ScreeningDecisionV1Schema, ScreeningInterpretationV1Schema,
   ScreeningRuleV1Schema } from "@envoi-labs/contracts";
-import { createQualifiedScreeningBridge } from "./qualified-screening-bridge.js";
-import { readGate2QualifiedScreeningSource } from "./qualified-screening-source.js";
+import { createQualifiedScreeningBridge } from "@envoi-labs/services/qualified-screening-bridge";
+import { readGate2QualifiedScreeningSource } from "@envoi-labs/services/qualified-screening-source";
 import type { ScreeningOutcome } from "./screening.js";
 
 type Database = Parameters<typeof createQualifiedScreeningBridge>[0];
