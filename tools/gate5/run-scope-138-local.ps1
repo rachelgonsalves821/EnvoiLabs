@@ -5,6 +5,7 @@ param(
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139, 141)][int]$RequiredMigrations = 138,
   [ValidateSet('scope', 'joined', 'joined-report', 'full-typed')][string]$Mode = 'scope',
+  [switch]$PrepareScreeningProjectBinding,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
@@ -14,6 +15,9 @@ if (($Mode -eq 'joined-report' -and $RequiredMigrations -ne 141) -or
     ($Mode -ne 'scope' -and $Mode -ne 'joined-report' -and
       $RequiredMigrations -ne 139)) {
   throw 'Joined fictional marketplace requires its exact migration count'
+}
+if ($PrepareScreeningProjectBinding -and $Mode -ne 'joined-report') {
+  throw 'Screening project binding is only prepared for the joined report fixture'
 }
 $repoRoot = [IO.Path]::GetFullPath($Repo)
 if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
@@ -95,6 +99,12 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
     ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
+}
+if ($env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -or
+    $env:ENVOI_GATE2_SCREENING_PROJECT_DIR -or
+    $env:ENVOI_GATE2_SCREENING_PROJECT_ID -or
+    $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE) {
+  throw 'Scope fixture refuses inherited screening worker or project binding'
 }
 if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
     ($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_PREPARE_GATE4) -or
@@ -226,6 +236,22 @@ try {
     throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
   Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
+  if ($PrepareScreeningProjectBinding) {
+    $screeningExe = [IO.Path]::GetFullPath((Join-Path `
+      (Split-Path $supabaseCli -Parent) '..\supabase\bin\supabase.exe'))
+    $screeningConfig = Get-Content -LiteralPath `
+      (Join-Path $target 'supabase\config.toml') -Raw
+    if (-not (Test-Path -LiteralPath $screeningExe -PathType Leaf) -or
+        (& $screeningExe --version) -ne '2.84.2' -or
+        $screeningConfig -notmatch "(?m)^project_id = `"$([regex]::Escape($projectId))`"\r?$" -or
+        $values['API_URL'] -ne 'http://127.0.0.1:54321') {
+      throw 'Disposable screening project or pinned executable receipt differs'
+    }
+    $env:ENVOI_GATE2_SCREENING_PROJECT_DIR = $target
+    $env:ENVOI_GATE2_SCREENING_PROJECT_ID = $projectId
+    $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE = $screeningExe
+    Write-Output 'Disposable screening project binding prepared; worker remains off'
+  }
   if ($Mode -eq 'joined-report') {
     foreach ($fixture in @(
         @{ source = 'packages\db\fixtures\gate3_fictional_report_receipts.sql';
@@ -361,6 +387,9 @@ try {
     }
   } finally { Pop-Location }
 } finally {
+  Remove-Item Env:ENVOI_GATE2_SCREENING_PROJECT_DIR -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE2_SCREENING_PROJECT_ID -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE2_SCREENING_SUPABASE_EXE -ErrorAction SilentlyContinue
   $cleanupIssues = @()
   $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {
