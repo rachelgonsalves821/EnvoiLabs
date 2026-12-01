@@ -38,7 +38,7 @@ if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
 }
 $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
   apps/web/components apps/web/server apps/web/e2e/support `
-  apps/web/e2e/gate5-approved-scope.spec.ts playwright.config.ts `
+  apps/web/e2e/gate5-approved-scope.spec.ts tools/gate5/scope-playwright.config.ts `
   packages/contracts/src packages/core/src packages/db/src `
   packages/db/migrations packages/db/seed.sql packages/db/templates `
   packages/db/scripts/auth-test-config.toml packages/services/src packages/ai/src `
@@ -46,10 +46,10 @@ $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
 if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
   throw 'App runtime or lockfile differs from the pinned source'
 }
-$playwrightConfig = Join-Path $repoRoot 'playwright.config.ts'
-if (-not (Select-String -LiteralPath $playwrightConfig -SimpleMatch -Quiet `
-      'reuseExistingServer: !process.env.CI')) {
-  throw 'Pinned Playwright config no longer refuses an existing app in CI mode'
+$playwrightConfig = Join-Path $repoRoot 'tools\gate5\scope-playwright.config.ts'
+if (-not (Test-Path -LiteralPath $playwrightConfig -PathType Leaf) -or
+    (Select-String -LiteralPath $playwrightConfig -Pattern 'webServer\s*:' -Quiet)) {
+  throw 'Scope Playwright config must not manage or reuse an untracked web child'
 }
 if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
@@ -62,7 +62,7 @@ if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false') {
 }
 Push-Location $repoRoot
 try {
-  $discovery = @(& pnpm exec playwright test --list --project=desktop-chromium `
+  $discovery = @(& pnpm exec playwright test --list --config=tools/gate5/scope-playwright.config.ts --project=desktop-chromium `
     apps/web/e2e/gate5-approved-scope.spec.ts 2>&1)
   if ($LASTEXITCODE -ne 0 -or
       @($discovery | Where-Object { $_ -match '^Total: 1 test in 1 file$' }).Count -ne 1) {
@@ -126,8 +126,11 @@ foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
 $projectId = 'gate5-scope-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
 $owner = Get-Process -Id $PID
+$ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
+$web = $null
+$webStartUtc = ''
 @{ projectId = $projectId; target = $target; sourceCommit = $head;
-  ownerPid = $PID; ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o') } |
+  ownerPid = $PID; ownerStartUtc = $ownerStartUtc; webPid = 0; webStartUtc = '' } |
   ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
 try {
   New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
@@ -179,17 +182,69 @@ try {
   $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
   $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
   $env:NEXT_TELEMETRY_DISABLED = '1'
+  $node = (Get-Command node -ErrorAction Stop).Source
+  $nextBin = Join-Path $repoRoot 'apps\web\node_modules\next\dist\bin\next'
+  if (-not (Test-Path -LiteralPath $nextBin -PathType Leaf)) {
+    throw 'Pinned checkout has no installed Next executable'
+  }
+  $web = Start-Process -FilePath $node -ArgumentList @($nextBin, 'start',
+      '--hostname', '127.0.0.1', '--port', '3100') `
+    -WorkingDirectory (Join-Path $repoRoot 'apps\web') -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $target 'web.stdout.log') `
+    -RedirectStandardError (Join-Path $target 'web.stderr.log') -PassThru
+  $webStartUtc = (Get-Process -Id $web.Id -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
+      $recorded.ownerStartUtc -ne $ownerStartUtc) {
+    throw 'Recovery marker changed before web child receipt'
+  }
+  $recorded.webPid = $web.Id
+  $recorded.webStartUtc = $webStartUtc
+  $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  $ready = $false
+  for ($attempt = 0; $attempt -lt 120; $attempt++) {
+    $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
+    if (-not $currentWeb -or $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
+      throw 'Owned Next web process exited before readiness'
+    }
+    try {
+      $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/' -Method Get `
+        -TimeoutSec 2 -UseBasicParsing
+      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) { $ready = $true; break }
+    } catch { }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $ready) { throw 'Owned Next web process did not become ready' }
   Push-Location $repoRoot
   try {
-    # The repository Playwright config reuses a listening app outside CI.
-    # Force a fresh server so a port race cannot attach to another checkout.
-    $env:CI = '1'
-    pnpm exec playwright test --project=desktop-chromium --retries=0 `
+    pnpm exec playwright test --config=tools/gate5/scope-playwright.config.ts `
+      --project=desktop-chromium --retries=0 `
       --workers=1 apps/web/e2e/gate5-approved-scope.spec.ts
     if ($LASTEXITCODE -ne 0) { throw 'Signed-in fictional scope browser case failed' }
+    $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
+    if (-not $currentWeb -or $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
+      throw 'Owned Next web process changed during browser case'
+    }
   } finally { Pop-Location }
 } finally {
   $cleanupIssues = @()
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+  if ($web -and [int]$recorded.webPid -eq 0) {
+    $recorded.webPid = $web.Id
+    $recorded.webStartUtc = $webStartUtc
+    $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  }
+  if ($recorded.webPid -gt 0) {
+    $currentWeb = Get-Process -Id ([int]$recorded.webPid) -ErrorAction SilentlyContinue
+    if ($currentWeb) {
+      if ($currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $recorded.webStartUtc) {
+        $cleanupIssues += 'Recorded web PID was reused; refusing web process stop'
+      } else {
+        & taskkill.exe /PID ([int]$recorded.webPid) /T /F *> $null
+        if ($LASTEXITCODE -ne 0) { $cleanupIssues += 'Owned web process stop failed' }
+      }
+    }
+  }
   try {
     & $supabaseCli stop --workdir $target --no-backup *> $null
     if ($LASTEXITCODE -ne 0) { $cleanupIssues += 'Disposable Supabase stop failed' }

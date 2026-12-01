@@ -24,6 +24,17 @@ if ($owner) {
   }
   throw 'Original scope runner is still active; refusing recovery'
 }
+if ($null -eq $marker.webPid -or [int]$marker.webPid -lt 0 -or
+    ([int]$marker.webPid -gt 0 -and
+      $marker.webStartUtc -notmatch '^\d{4}-\d\d-\d\dT')) {
+  throw 'Recovery marker lacks a verifiable web child receipt'
+}
+$web = if ([int]$marker.webPid -gt 0) {
+  Get-Process -Id ([int]$marker.webPid) -ErrorAction SilentlyContinue
+} else { $null }
+if ($web -and $web.StartTime.ToUniversalTime().ToString('o') -ne $marker.webStartUtc) {
+  throw 'Recorded web process ID was reused; refusing recovery'
+}
 $named = @(& docker ps -a --filter "name=$($marker.projectId)" --format '{{.Names}}')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot inventory disposable Docker containers' }
 foreach ($name in $named) {
@@ -44,6 +55,10 @@ if ((Test-Path -LiteralPath $configPath -PathType Leaf) -and
 }
 Write-Output "Scoped recovery project $($marker.projectId): $($named.Count) named containers"
 if ($WhatIf) { return }
+if ($web) {
+  & taskkill.exe /PID ([int]$marker.webPid) /T /F *> $null
+  if ($LASTEXITCODE -ne 0) { throw 'Could not stop verified owned web process' }
+}
 if (Test-Path -LiteralPath $configPath -PathType Leaf) {
   $cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
   $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' `
