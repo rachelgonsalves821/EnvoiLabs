@@ -98,9 +98,11 @@ if (-not $supabaseCli -or (& $supabaseCli --version) -ne '2.84.2') {
   throw 'Pinned local Supabase CLI 2.84.2 is unavailable'
 }
 $target = [IO.Path]::GetFullPath((Join-Path $repoRoot '.gate5-auth'))
+$recoveryPath = Join-Path $repoRoot '.gate5-scope-recovery.json'
 if (-not $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -or
     (Split-Path $target -Leaf) -ne '.gate5-auth' -or
-    (Test-Path -LiteralPath $target)) {
+    (Test-Path -LiteralPath $target) -or
+    (Test-Path -LiteralPath $recoveryPath)) {
   throw 'Refusing unexpected disposable Auth target'
 }
 foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
@@ -110,6 +112,10 @@ foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
 }
 $projectId = 'gate5-scope-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
+$owner = Get-Process -Id $PID
+@{ projectId = $projectId; target = $target; sourceCommit = $head;
+  ownerPid = $PID; ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o') } |
+  ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
 try {
   New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
   $configSource = Join-Path $repoRoot 'packages\db\scripts\auth-test-config.toml'
@@ -187,12 +193,21 @@ try {
         $LASTEXITCODE -ne 0) { throw 'Named disposable containers remain' }
   } catch { $cleanupIssues += $_.Exception.Message }
   try {
-    if ((Test-Path -LiteralPath $target) -and
+    if ($cleanupIssues.Count -eq 0 -and (Test-Path -LiteralPath $target) -and
         $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -and
         (Split-Path $target -Leaf) -eq '.gate5-auth') {
       Remove-Item -LiteralPath $target -Recurse -Force
     }
   } catch { $cleanupIssues += 'Disposable Auth directory removal failed' }
   Write-Output "Disposable Auth directory remains: $(Test-Path -LiteralPath $target)"
+  if ($cleanupIssues.Count -eq 0) {
+    $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json
+    if ($recorded.projectId -ne $projectId -or $recorded.target -ne $target) {
+      $cleanupIssues += 'Recovery marker changed during cleanup'
+    } else {
+      Remove-Item -LiteralPath $recoveryPath -Force
+    }
+  }
+  Write-Output "Scoped recovery marker remains: $(Test-Path -LiteralPath $recoveryPath)"
   if ($cleanupIssues.Count -gt 0) { throw ($cleanupIssues -join '; ') }
 }
