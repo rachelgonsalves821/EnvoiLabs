@@ -1,5 +1,9 @@
 import { runPendingQualifiedScreeningWakes } from
   "@envoi-labs/services/screening-wake";
+import { timingSafeEqual } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync, realpathSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import { trustedClient } from "../auth/supabase";
 
 const reviewedOrigins = {
@@ -37,8 +41,53 @@ function exactOrigin(value: string | undefined, expected: string) {
   } catch { return false; }
 }
 
+type ProjectReceipt = { projectId: string; apiUrl: string; serviceKey: string };
+type ProjectInspector = (env: NodeJS.ProcessEnv) => ProjectReceipt | null;
+
+function inspectLocalProject(env: NodeJS.ProcessEnv): ProjectReceipt | null {
+  const projectDir = env.ENVOI_GATE2_SCREENING_PROJECT_DIR;
+  const cli = env.ENVOI_GATE2_SCREENING_SUPABASE_EXE;
+  const expectedId = env.ENVOI_GATE2_SCREENING_PROJECT_ID;
+  if (!projectDir || !cli || !expectedId ||
+      !/^gate5-scope-[a-f0-9]{8}$/u.test(expectedId)) return null;
+  try {
+    const resolved = realpathSync(projectDir);
+    const appProject = realpathSync(resolve(process.cwd(), "..", "..", ".gate5-auth"));
+    if (resolved !== appProject || basename(resolved) !== ".gate5-auth" ||
+        !cli.toLowerCase().endsWith("\\node_modules\\supabase\\bin\\supabase.exe"))
+      return null;
+    const config = readFileSync(join(resolved, "supabase", "config.toml"), "utf8");
+    const projectLine = config.match(/^project_id = "([^"]+)"\r?$/mu);
+    if (projectLine?.[1] !== expectedId) return null;
+    const version = execFileSync(cli, ["--version"], {
+      encoding: "utf8", timeout: 5_000, windowsHide: true,
+    }).trim();
+    if (version !== "2.84.2") return null;
+    const output = execFileSync(cli,
+      ["status", "--workdir", resolved, "--output", "env"],
+      { encoding: "utf8", timeout: 5_000, windowsHide: true });
+    const values = new Map<string, string>();
+    for (const line of output.split(/\r?\n/u)) {
+      const match = line.match(/^([A-Z_]+)=(.*)$/u);
+      if (match?.[1] && match[2] !== undefined)
+        values.set(match[1], match[2].replace(/^"|"$/gu, ""));
+    }
+    const serviceKey = values.get("SERVICE_ROLE_KEY") ?? values.get("SECRET_KEY");
+    const apiUrl = values.get("API_URL");
+    if (!serviceKey || !apiUrl) return null;
+    return { projectId: expectedId, apiUrl, serviceKey };
+  } catch { return null; }
+}
+
+function exactSecret(actual: string, expected: string) {
+  const a = Buffer.from(actual);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 /** This worker has no external model adapter or hosted registration path. */
-export function gate2ScreeningFixtureConfig(env: NodeJS.ProcessEnv) {
+export function gate2ScreeningFixtureConfig(env: NodeJS.ProcessEnv,
+  inspect: ProjectInspector = inspectLocalProject) {
   if (env.ENVOI_GATE2_SCREENING_FIXTURE_WORKER !== "1" ||
       env.ENVOI_TEST_LOCAL_SUPABASE !== "1" || env.INNGEST_DEV !== "1" ||
       !["development", "production"].includes(env.NODE_ENV ?? "") ||
@@ -47,6 +96,10 @@ export function gate2ScreeningFixtureConfig(env: NodeJS.ProcessEnv) {
   if (!exactOrigin(env.SUPABASE_URL, reviewedOrigins.database) ||
       !exactOrigin(env.ENVOI_APP_ORIGIN, reviewedOrigins.app) ||
       !exactOrigin(env.INNGEST_BASE_URL, reviewedOrigins.queue)) return null;
+  const project = inspect(env);
+  if (!project || project.projectId !== env.ENVOI_GATE2_SCREENING_PROJECT_ID ||
+      project.apiUrl !== reviewedOrigins.database ||
+      !exactSecret(project.serviceKey, env.SUPABASE_SERVICE_ROLE_KEY!)) return null;
   return { client: { isDev: true } } as const;
 }
 
@@ -68,8 +121,9 @@ const fictionalModel = {
 };
 
 /** Returns counts only; neither source text nor answer IDs enter queue logs. */
-export async function runGate2ScreeningFixtureSweep() {
-  if (!gate2ScreeningFixtureConfig(process.env)) return "disabled" as const;
+export async function runGate2ScreeningFixtureSweep(
+  inspect: ProjectInspector = inspectLocalProject) {
+  if (!gate2ScreeningFixtureConfig(process.env, inspect)) return "disabled" as const;
   const client = trustedClient();
   if (!client) return "unavailable" as const;
   const result = await runPendingQualifiedScreeningWakes(client,
