@@ -9,7 +9,9 @@ $errors = $null
 if ($errors.Count -ne 0) { throw 'Registered timer runner does not parse.' }
 if ($source -notmatch '--config=tools/gate5/scope-playwright\.config\.ts' -or
     $source -notmatch '\$ownedApp\.webPid' -or
-    $source -notmatch 'Get-NetTCPConnection -State Listen -LocalPort 3100') {
+    $source -notmatch 'Get-NetTCPConnection -State Listen -LocalPort 3100' -or
+    $source -notmatch ':\(exclude\)\.gate5-auth' -or
+    $source -notmatch ':\(exclude\)\.gate5-scope-recovery\.json') {
   throw 'Registered timer must use the owned app and its no-webServer browser config.'
 }
 $config = Join-Path $repo 'tools\gate5\scope-playwright.config.ts'

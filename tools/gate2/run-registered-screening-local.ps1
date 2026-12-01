@@ -14,8 +14,10 @@ $playwrightConfig = Join-Path $repo 'tools\gate5\scope-playwright.config.ts'
 $recoveryPath = Join-Path $repo '.gate5-scope-recovery.json'
 $configPath = Join-Path $project 'supabase\config.toml'
 $head = (& git -C $repo rev-parse HEAD).Trim()
+$sourceChanges = @(& git -C $repo status --porcelain --untracked-files=all -- . `
+  ':(exclude).gate5-auth' ':(exclude).gate5-scope-recovery.json')
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit -or
-    @(& git -C $repo status --porcelain).Count -ne 0 -or
+    $sourceChanges.Count -ne 0 -or
     -not (Test-Path -LiteralPath $spec -PathType Leaf) -or
     -not (Test-Path -LiteralPath $seed -PathType Leaf)) {
   throw 'The exact clean registered-screening source is unavailable.'
