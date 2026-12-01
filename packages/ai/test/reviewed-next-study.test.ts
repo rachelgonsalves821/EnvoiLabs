@@ -20,9 +20,13 @@ const reviewed: RestrictedReviewedTextProposal = {
   reviewDigest: "b".repeat(64), quoteId: id(4), sourceSetVersion: id(5),
   consentRevision: id(6), reviewerReceiptId: id(7), briefVersion: 1,
   guideDigest: "c".repeat(64), pricingConfigVersion: 3,
+  executiveAnswer: { text: "Human reviewed fictional answer",
+    qualificationReceiptId: id(14), authorizationReceiptId: id(15) },
   themes: [{ position: 1, claim: "Human reviewed fictional claim",
     claimQualificationReceiptId: id(8), confidence: "medium", count: 6,
     total: 10, supportingSources: sources,
+    contradictingSources: members.slice(8).map(({ transcriptId, sourceVersion }) =>
+      ({ transcriptId, sourceVersion })),
     supportingQuotes: [quote(0)], contradictingQuotes: [quote(8), quote(9)],
     authorizationReceiptId: id(9) }],
   hypotheses: [{ hypothesis: "Original fictional hypothesis",
@@ -115,4 +119,18 @@ it("withholds unsupported score, changed price and absent human approval", async
   noApproval.setCurrent({ ...frozen, briefApprovalReceiptId: "" });
   expect(await prepareRestrictedNextStudy(noApproval.port, studyId)).toBeNull();
   expect(noApproval.port.quoteReviewedBrief).not.toHaveBeenCalled();
+  const noExecutive = fixture();
+  noExecutive.setCurrent({ ...frozen, reviewed: { ...reviewed,
+    executiveAnswer: { ...reviewed.executiveAnswer,
+      authorizationReceiptId: "" } } });
+  expect(await prepareRestrictedNextStudy(noExecutive.port, studyId)).toBeNull();
+  expect(noExecutive.port.quoteReviewedBrief).not.toHaveBeenCalled();
+  const unquotedContrary = fixture();
+  unquotedContrary.setCurrent({ ...frozen, reviewed: { ...reviewed,
+    themes: [{ ...reviewed.themes[0]!, contradictingSources: [
+      ...reviewed.themes[0]!.contradictingSources,
+      { transcriptId: members[7]!.transcriptId,
+        sourceVersion: members[7]!.sourceVersion } ] }] } });
+  expect(await prepareRestrictedNextStudy(unquotedContrary.port, studyId)).toBeNull();
+  expect(unquotedContrary.port.quoteReviewedBrief).not.toHaveBeenCalled();
 });

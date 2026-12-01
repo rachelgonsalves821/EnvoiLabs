@@ -429,6 +429,9 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(qualifyText.mock.calls.some(([request]) =>
     request.text === "Disallowed invented claim")).toBe(true);
   expect(attestExact).not.toHaveBeenCalled();
+  const unquotedContrarySource = qualifiedSources.find((item) =>
+    item.respondentId === approvedSessions[0]!.respondentId
+    && item.questionId !== questionId)!;
   const review: TrustedReviewedAnalysisDecision = {
     decisionReceiptId: id(701), proposalId: id(702), reviewerAuthUserId: id(703),
     action: "approve", studyId, quoteId: frozen.quoteId,
@@ -440,29 +443,42 @@ it("stores only a complete current-qualified private proposal and withholds stal
     bindingDigest: stored.bindingDigest,
     draftDigest: stored.qualification.draftDigest,
     screenedDigest: stored.qualification.screenedDigest,
+    executiveAnswer: { action: "accept", text: privateOutput.executiveAnswer,
+      textDigest: await analystTextDigest(privateOutput.executiveAnswer),
+      qualificationReceiptId: id(713) },
     themes: [{ position: 1, action: "accept", claim: privateOutput.themes[0]!.claim,
       confidence: "high", claimDigest: await analystTextDigest(privateOutput.themes[0]!.claim),
       claimQualificationReceiptId: id(709), count: 7, total: 10,
       supportingSources: sources.slice(0, 7).map((source) => ({
         transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
+      contradictingSources: [...sources.slice(7).map((source) => ({
+        transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
+      // A fourth contrary respondent is in the reviewed source set but has no
+      // representative quote in this theme.
+      { transcriptId: unquotedContrarySource.transcriptId,
+        sourceVersion: unquotedContrarySource.sourceVersion }],
       supportingQuotes: stored.screened.themes[0]!.supportingQuotes,
       contradictingQuotes: stored.screened.themes[0]!.contradictingQuotes }],
     hypotheses: [{ hypothesis, action: "accept", reviewedText: hypothesis,
       reviewedTextDigest: await analystTextDigest(hypothesis),
       textQualificationReceiptId: id(712), themePositions: [1],
-      score: { numerator: 4, denominator: 10 },
+      score: { numerator: 3, denominator: 10 },
       interpretation: "more_supporting_evidence" }],
   };
   let reviewedCurrent = { snapshot: frozen, review };
   const authorizeDecision = vi.fn(async (request: {
-    kind: "theme" | "hypothesis"; position: number; itemDigest: string;
+    kind: "executive" | "theme" | "hypothesis";
+    position: number; itemDigest: string;
     studyId: string; proposalId: string; decisionReceiptId: string;
     bindingDigest: string }) => ({ ...request,
-    authorizationReceiptId: request.kind === "theme" ? id(730) : id(731),
+    authorizationReceiptId: request.kind === "executive" ? id(729)
+      : request.kind === "theme" ? id(730) : id(731),
     reviewerAuthUserId: reviewedCurrent.review.reviewerAuthUserId,
-    action: (request.kind === "theme"
-      ? reviewedCurrent.review.themes[request.position - 1]!.action
-      : reviewedCurrent.review.hypotheses[request.position - 1]!.action) as "accept" | "edit",
+    action: (request.kind === "executive"
+      ? reviewedCurrent.review.executiveAnswer.action
+      : request.kind === "theme"
+        ? reviewedCurrent.review.themes[request.position - 1]!.action
+        : reviewedCurrent.review.hypotheses[request.position - 1]!.action) as "accept" | "edit",
     quoteId: reviewedCurrent.review.quoteId,
     sourceSetVersion: reviewedCurrent.review.sourceSetVersion,
     consentRevision: reviewedCurrent.review.consentRevision,
@@ -476,32 +492,45 @@ it("stores only a complete current-qualified private proposal and withholds stal
   expect(await preflight()).toMatchObject({ scope: "restricted_review_preflight",
     studyId, proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
   expect(authorizeDecision.mock.calls.map(([request]) => request.kind))
-    .toEqual(["theme", "hypothesis", "theme", "hypothesis"]);
+    .toEqual(["executive", "theme", "hypothesis",
+      "executive", "theme", "hypothesis"]);
   const assemble = () => assembleReviewedAnalysisText(trusted, studyId,
     stored.draft, stored.screened, stored.qualification);
   expect(await assemble()).toMatchObject({ scope: "restricted_reviewed_text_proposal",
     studyId, sourceSetVersion: frozen.sourceSetVersion,
+    executiveAnswer: { text: privateOutput.executiveAnswer,
+      authorizationReceiptId: id(729) },
     themes: [{ claim: review.themes[0]!.claim, count: 7, total: 10,
       supportingQuotes: review.themes[0]!.supportingQuotes,
       authorizationReceiptId: id(730) }],
     hypotheses: [{ hypothesis, reviewedText: hypothesis,
-      score: { numerator: 4, denominator: 10 },
+      score: { numerator: 3, denominator: 10 },
       authorizationReceiptId: id(731) }] });
   // Seven reviewed source rows can still represent only six people. The
   // independent reviewer receipt must bind the count to distinct owners.
-  const secondQuestionSamePerson = qualifiedSources.find((source) =>
-    source.respondentId === approvedSessions[0]!.respondentId
-      && source.questionId !== questionId)!;
   reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
     ...review.themes[0]!, supportingSources: [
       ...review.themes[0]!.supportingSources.slice(0, 6),
-      { transcriptId: secondQuestionSamePerson.transcriptId,
-        sourceVersion: secondQuestionSamePerson.sourceVersion },
+      { transcriptId: unquotedContrarySource.transcriptId,
+        sourceVersion: unquotedContrarySource.sourceVersion },
     ] }] } };
   const priorAuthorizations = authorizeDecision.mock.calls.length;
   expect(await preflight()).toBeNull();
   expect(await assemble()).toBeNull();
-  expect(authorizeDecision.mock.calls).toHaveLength(priorAuthorizations);
+  expect(authorizeDecision.mock.calls.slice(priorAuthorizations)
+    .map(([request]) => request.kind)).toEqual(["executive", "executive"]);
+  reviewedCurrent = { snapshot: frozen, review };
+  // Without the unquoted fourth contrary source, the reviewed score is stale.
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, contradictingSources:
+      review.themes[0]!.contradictingSources.slice(0, 3) }] } };
+  expect(await preflight()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review };
+  const withoutExecutive = { ...review, executiveAnswer: undefined };
+  reviewedCurrent = { snapshot: frozen,
+    review: withoutExecutive as unknown as TrustedReviewedAnalysisDecision };
+  expect(await preflight()).toBeNull();
+  expect(await assemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review };
   // The model may produce a structurally valid but unsupported claim. Its
   // changed private draft cannot reuse the persisted human review receipt.
@@ -510,9 +539,10 @@ it("stores only a complete current-qualified private proposal and withholds stal
       claim: "Invented moon-price claim without source support" })) } };
   const unsupportedQualification = await qualify(frozen, unsupportedDraft);
   expect(unsupportedQualification).not.toBeNull();
+  const beforeUnsupported = authorizeDecision.mock.calls.length;
   expect(await preflightReviewedAnalysisDecision(trusted, studyId,
     unsupportedDraft, stored.screened, unsupportedQualification!)).toBeNull();
-  expect(authorizeDecision.mock.calls).toHaveLength(priorAuthorizations);
+  expect(authorizeDecision.mock.calls).toHaveLength(beforeUnsupported);
   authorizeDecision.mockResolvedValueOnce(null as never);
   expect(await preflight()).toBeNull();
   const currentAuthorization = authorizeDecision.getMockImplementation()!;

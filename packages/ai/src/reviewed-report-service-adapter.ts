@@ -28,7 +28,8 @@ export interface RestrictedReviewedReportService extends RestrictedQualifiedAnal
     readonly decisionReceiptId: string; readonly reviewerAuthUserId: string;
     readonly quoteId: string; readonly sourceSetVersion: string;
     readonly consentRevision: string; readonly bindingDigest: string;
-    readonly kind: "theme" | "hypothesis"; readonly position: number;
+    readonly kind: "executive" | "theme" | "hypothesis";
+    readonly position: number;
     readonly itemDigest: string; readonly text: string;
     readonly textDigest: string; readonly qualificationReceiptId: string;
   }): Promise<boolean>;
@@ -74,23 +75,29 @@ export async function assembleReviewedReportFromService(
         || raw.guideDigest !== snapshot.guideDigest
         || raw.pricingConfigVersion !== snapshot.pricingConfigVersion
         || !digest.test(String(raw.bindingDigest))
+        || !object(raw.executiveAnswer)
         || !Array.isArray(raw.themes) || raw.themes.length < 1
         || raw.themes.length > 20
         || !Array.isArray(raw.hypotheses)
         || raw.hypotheses.length !== snapshot.hypotheses.length) return null;
       const review = structuredClone(raw) as unknown as TrustedReviewedAnalysisDecision;
-      for (const [kind, decisions] of [
-        ["theme", review.themes], ["hypothesis", review.hypotheses],
-      ] as const) {
-        for (const [index, decision] of decisions.entries()) {
-          if ((kind === "theme") !== ("claim" in decision)) return null;
-          const fields = "claim" in decision
-            ? { text: decision.claim, textDigest: decision.claimDigest,
-              qualificationReceiptId: decision.claimQualificationReceiptId }
-            : { text: decision.reviewedText,
-              textDigest: decision.reviewedTextDigest,
-              qualificationReceiptId: decision.textQualificationReceiptId };
-          const { text, textDigest, qualificationReceiptId } = fields;
+      const qualifiedItems = [
+        { kind: "executive" as const, position: 1,
+          decision: review.executiveAnswer,
+          text: review.executiveAnswer.text,
+          textDigest: review.executiveAnswer.textDigest,
+          qualificationReceiptId: review.executiveAnswer.qualificationReceiptId },
+        ...review.themes.map((decision, index) => ({
+          kind: "theme" as const, position: index + 1, decision,
+          text: decision.claim, textDigest: decision.claimDigest,
+          qualificationReceiptId: decision.claimQualificationReceiptId })),
+        ...review.hypotheses.map((decision, index) => ({
+          kind: "hypothesis" as const, position: index + 1, decision,
+          text: decision.reviewedText, textDigest: decision.reviewedTextDigest,
+          qualificationReceiptId: decision.textQualificationReceiptId })),
+      ];
+      for (const { kind, position, decision, text, textDigest,
+        qualificationReceiptId } of qualifiedItems) {
           if (!bounded(text) || !digest.test(textDigest)
             || !uuid.test(qualificationReceiptId)
             || textDigest !== await analystTextDigest(text)
@@ -101,10 +108,9 @@ export async function assembleReviewedReportFromService(
               quoteId: snapshot.quoteId,
               sourceSetVersion: snapshot.sourceSetVersion,
               consentRevision: snapshot.consentRevision,
-              bindingDigest: review.bindingDigest, kind, position: index + 1,
+              bindingDigest: review.bindingDigest, kind, position,
               itemDigest: await analystTextDigest(reviewedJson(decision)),
               text, textDigest, qualificationReceiptId }) !== true) return null;
-        }
       }
       return { snapshot, review };
     },

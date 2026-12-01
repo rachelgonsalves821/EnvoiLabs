@@ -24,11 +24,16 @@ export interface RestrictedReviewedTextProposal {
   readonly briefVersion: number;
   readonly guideDigest: string;
   readonly pricingConfigVersion: number;
+  readonly executiveAnswer: { readonly text: string;
+    readonly qualificationReceiptId: string;
+    readonly authorizationReceiptId: string };
   readonly themes: readonly { readonly position: number;
     readonly claim: string; readonly claimQualificationReceiptId: string;
     readonly confidence: "high" | "medium" | "low";
     readonly count: number; readonly total: number;
     readonly supportingSources: readonly { readonly transcriptId: string;
+      readonly sourceVersion: string }[];
+    readonly contradictingSources: readonly { readonly transcriptId: string;
       readonly sourceVersion: string }[];
     readonly supportingQuotes: readonly VerifiedEvidence[];
     readonly contradictingQuotes: readonly VerifiedEvidence[];
@@ -63,19 +68,19 @@ export async function assembleReviewedAnalysisText(
       || review.decisionReceiptId !== preflight.decisionReceiptId
       || review.bindingDigest !== preflight.bindingDigest) return null;
     const receipts: ReviewerItemAuthorization[] = [];
-    for (const [kind, decisions] of [
-      ["theme", review.themes], ["hypothesis", review.hypotheses],
-    ] as const) {
-      for (const [index, decision] of decisions.entries()) {
-        const request: ReviewerItemRequest = { studyId,
-          proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
-          kind, position: index + 1,
-          itemDigest: await analystTextDigest(reviewedJson(decision)),
-          bindingDigest: qualification.bindingDigest };
-        const receipt = await port.authorizeDecision(request);
-        if (!receipt) return null;
-        receipts.push(receipt);
-      }
+    for (const [kind, position, decision] of [
+      ["executive", 1, review.executiveAnswer] as const,
+      ...review.themes.map((item, index) => ["theme", index + 1, item] as const),
+      ...review.hypotheses.map((item, index) =>
+        ["hypothesis", index + 1, item] as const),
+    ]) {
+      const request: ReviewerItemRequest = { studyId,
+        proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
+        kind, position, itemDigest: await analystTextDigest(reviewedJson(decision)),
+        bindingDigest: qualification.bindingDigest };
+      const receipt = await port.authorizeDecision(request);
+      if (!receipt) return null;
+      receipts.push(receipt);
     }
     if (await analystTextDigest(reviewedJson({ review, authorizations: receipts }))
       !== preflight.reviewDigest) return null;
@@ -86,9 +91,10 @@ export async function assembleReviewedAnalysisText(
       claimQualificationReceiptId: decision.claimQualificationReceiptId,
       confidence: decision.confidence, count: decision.count, total: decision.total,
       supportingSources: decision.supportingSources.map((source) => ({ ...source })),
+      contradictingSources: decision.contradictingSources.map((source) => ({ ...source })),
       supportingQuotes: decision.supportingQuotes.map((quote) => ({ ...quote })),
       contradictingQuotes: decision.contradictingQuotes.map((quote) => ({ ...quote })),
-      authorizationReceiptId: receipts[index]!.authorizationReceiptId,
+      authorizationReceiptId: receipts[index + 1]!.authorizationReceiptId,
     }));
     const hypotheses = review.hypotheses.map((decision, index) => ({
       hypothesis: decision.hypothesis,
@@ -96,7 +102,7 @@ export async function assembleReviewedAnalysisText(
       textQualificationReceiptId: decision.textQualificationReceiptId,
       themePositions: [...decision.themePositions], score: { ...decision.score },
       interpretation: decision.interpretation,
-      authorizationReceiptId: receipts[review.themes.length + index]!.authorizationReceiptId,
+      authorizationReceiptId: receipts[review.themes.length + index + 1]!.authorizationReceiptId,
     }));
     return { scope: "restricted_reviewed_text_proposal", studyId,
       proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
@@ -105,6 +111,10 @@ export async function assembleReviewedAnalysisText(
       consentRevision: snapshot.consentRevision,
       reviewerReceiptId: snapshot.reviewerReceiptId,
       briefVersion: snapshot.briefVersion, guideDigest: snapshot.guideDigest,
-      pricingConfigVersion: snapshot.pricingConfigVersion, themes, hypotheses };
+      pricingConfigVersion: snapshot.pricingConfigVersion,
+      executiveAnswer: { text: review.executiveAnswer.text,
+        qualificationReceiptId: review.executiveAnswer.qualificationReceiptId,
+        authorizationReceiptId: receipts[0]!.authorizationReceiptId },
+      themes, hypotheses };
   } catch { return null; }
 }

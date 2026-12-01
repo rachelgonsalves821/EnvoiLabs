@@ -70,6 +70,9 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
     || !Number.isSafeInteger(currentStudyBriefVersion)
     || currentStudyBriefVersion < 1
     || reviewed.briefVersion !== currentStudyBriefVersion
+    || !reviewed.executiveAnswer?.text?.trim()
+    || !uuid.test(reviewed.executiveAnswer.authorizationReceiptId)
+    || !uuid.test(reviewed.executiveAnswer.qualificationReceiptId)
     || !BriefSchema.safeParse(brief).success || brief.targetCompletes < 10
     || reviewed.hypotheses.length === 0 || reviewed.themes.length === 0
     || brief.hypotheses.length !== reviewed.hypotheses.length
@@ -92,6 +95,8 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
     const support = new Set<string>();
     const supportKeys = new Set(theme.supportingSources.map((source) =>
       `${source.transcriptId}:${source.sourceVersion}`));
+    const contraryKeys = new Set(theme.contradictingSources?.map((source) =>
+      `${source.transcriptId}:${source.sourceVersion}`));
     for (const source of theme.supportingSources) {
       const owner = owners.get(`${source.transcriptId}:${source.sourceVersion}`);
       if (!owner || support.has(owner)) return null;
@@ -101,8 +106,12 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
       || !uuid.test(theme.authorizationReceiptId)
       || theme.supportingQuotes.some((quote) => quote.studyId !== studyId
         || !supportKeys.has(`${quote.transcriptId}:${quote.sourceVersion}`))
+      || !theme.contradictingSources
+      || contraryKeys.size !== theme.contradictingSources.length
+      || theme.contradictingSources.some((source) =>
+        !owners.has(`${source.transcriptId}:${source.sourceVersion}`))
       || theme.contradictingQuotes.some((quote) => quote.studyId !== studyId
-        || !owners.has(`${quote.transcriptId}:${quote.sourceVersion}`))) return null;
+        || !contraryKeys.has(`${quote.transcriptId}:${quote.sourceVersion}`))) return null;
   }
   for (const hypothesis of reviewed.hypotheses) {
     if (!uuid.test(hypothesis.authorizationReceiptId)
@@ -121,8 +130,8 @@ async function key(value: FrozenReviewedNextStudy, studyId: string): Promise<{
         if (!owner) return null;
         support.add(owner);
       }
-      for (const quote of theme.contradictingQuotes) {
-        const owner = owners.get(`${quote.transcriptId}:${quote.sourceVersion}`);
+      for (const source of theme.contradictingSources) {
+        const owner = owners.get(`${source.transcriptId}:${source.sourceVersion}`);
         if (!owner) return null;
         contradictions.add(owner);
       }

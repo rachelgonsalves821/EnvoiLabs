@@ -23,6 +23,9 @@ export interface TrustedReviewedAnalysisDecision {
   readonly bindingDigest: string;
   readonly draftDigest: string;
   readonly screenedDigest: string;
+  readonly executiveAnswer: { readonly action: "accept" | "edit" | "drop";
+    readonly text: string; readonly textDigest: string;
+    readonly qualificationReceiptId: string };
   readonly themes: readonly { readonly position: number;
     readonly action: "accept" | "edit" | "drop";
     readonly claim: string; readonly confidence: "high" | "medium" | "low";
@@ -31,6 +34,8 @@ export interface TrustedReviewedAnalysisDecision {
     readonly count: number; readonly total: number;
     /** Restricted, independently reviewed complete support, beyond ten public quotes. */
     readonly supportingSources: readonly { readonly transcriptId: string;
+      readonly sourceVersion: string }[];
+    readonly contradictingSources: readonly { readonly transcriptId: string;
       readonly sourceVersion: string }[];
     readonly supportingQuotes: readonly VerifiedEvidence[];
     readonly contradictingQuotes: readonly VerifiedEvidence[] }[];
@@ -57,7 +62,7 @@ export interface ReviewerItemRequest {
   readonly studyId: string;
   readonly proposalId: string;
   readonly decisionReceiptId: string;
-  readonly kind: "theme" | "hypothesis";
+  readonly kind: "executive" | "theme" | "hypothesis";
   readonly position: number;
   readonly itemDigest: string;
   readonly bindingDigest: string;
@@ -114,7 +119,8 @@ export async function preflightReviewedAnalysisDecision(
       || !exact(review, ["decisionReceiptId", "proposalId", "reviewerAuthUserId",
         "action", "studyId", "quoteId", "sourceSetVersion", "consentRevision",
         "reviewerReceiptId", "briefVersion", "guideDigest", "pricingConfigVersion",
-        "bindingDigest", "draftDigest", "screenedDigest", "themes", "hypotheses"])
+        "bindingDigest", "draftDigest", "screenedDigest", "executiveAnswer",
+        "themes", "hypotheses"])
       || qualification.scope !== "private_evidence_only"
       || !uuid.test(review.decisionReceiptId) || !uuid.test(review.proposalId)
       || !uuid.test(review.reviewerAuthUserId) || review.action !== "approve"
@@ -129,7 +135,8 @@ export async function preflightReviewedAnalysisDecision(
       || review.draftDigest !== qualification.draftDigest
       || review.screenedDigest !== qualification.screenedDigest
       || !Array.isArray(review.themes) || !Array.isArray(review.hypotheses)) return null;
-    const output = draft.output as { readonly themes: readonly { readonly claim: string;
+    const output = draft.output as { readonly executiveAnswer: string;
+      readonly themes: readonly { readonly claim: string;
       readonly confidence: "high" | "medium" | "low" }[] };
     if (review.themes.length !== screened.themes.length
       || review.themes.length !== output.themes.length
@@ -165,12 +172,21 @@ export async function preflightReviewedAnalysisDecision(
       authorizations.push(receipt);
       return true;
     };
+    const executive = review.executiveAnswer;
+    if (!exact(executive, ["action", "text", "textDigest",
+      "qualificationReceiptId"])
+      || (executive.action !== "accept" && executive.action !== "edit")
+      || !executive.text?.trim() || !digest.test(executive.textDigest)
+      || executive.textDigest !== await analystTextDigest(executive.text)
+      || !uuid.test(executive.qualificationReceiptId)
+      || (executive.action === "accept" && executive.text !== output.executiveAnswer)
+      || !await authorize("executive", 1, executive.action, executive)) return null;
     for (const [index, decision] of review.themes.entries()) {
       const evidence = screened.themes[index];
       const proposed = output.themes[index];
       if (!evidence || !proposed || !exact(decision, ["position", "action",
         "claim", "confidence", "claimDigest", "claimQualificationReceiptId",
-        "count", "total", "supportingSources", "supportingQuotes",
+        "count", "total", "supportingSources", "contradictingSources", "supportingQuotes",
         "contradictingQuotes"])
         || decision.position !== index + 1
         || !["accept", "edit"].includes(decision.action)
@@ -184,7 +200,12 @@ export async function preflightReviewedAnalysisDecision(
           .themes[index]?.count
         || decision.total !== snapshot.approvedSessions.length
         || !Array.isArray(decision.supportingSources)
+        || !Array.isArray(decision.contradictingSources)
         || decision.supportingSources.some((source: { transcriptId: string;
+          sourceVersion: string }) => !exact(source,
+          ["transcriptId", "sourceVersion"])
+          || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion))
+        || decision.contradictingSources.some((source: { transcriptId: string;
           sourceVersion: string }) => !exact(source,
           ["transcriptId", "sourceVersion"])
           || !uuid.test(source.transcriptId) || !uuid.test(source.sourceVersion))
@@ -201,10 +222,17 @@ export async function preflightReviewedAnalysisDecision(
         transcriptId: string; sourceVersion: string }) =>
         `${source.transcriptId}:${source.sourceVersion}`);
       const supporting = new Set(sourceKeys.map((key: string) => owners.get(key)));
+      const contraryKeys: string[] = decision.contradictingSources.map((source: {
+        transcriptId: string; sourceVersion: string }) =>
+        `${source.transcriptId}:${source.sourceVersion}`);
       if (supporting.has(undefined) || supporting.size !== decision.count
         || new Set(sourceKeys).size !== sourceKeys.length
+        || new Set(contraryKeys).size !== contraryKeys.length
+        || contraryKeys.some((key: string) => !owners.has(key))
         || decision.supportingQuotes.some((quote: VerifiedEvidence) => !sourceKeys.includes(
           `${quote.transcriptId}:${quote.sourceVersion}`))
+        || decision.contradictingQuotes.some((quote: VerifiedEvidence) =>
+          !contraryKeys.includes(`${quote.transcriptId}:${quote.sourceVersion}`))
         || !await authorize("theme", index + 1, decision.action, decision)) return null;
     }
     const positions = new Set(review.themes.map((item) => item.position));
@@ -238,8 +266,8 @@ export async function preflightReviewedAnalysisDecision(
           if (!owner) return null;
           supporting.add(owner);
         }
-        for (const quote of theme.contradictingQuotes) {
-          const owner = owners.get(`${quote.transcriptId}:${quote.sourceVersion}`);
+        for (const source of theme.contradictingSources) {
+          const owner = owners.get(`${source.transcriptId}:${source.sourceVersion}`);
           if (!owner) return null;
           contradicting.add(owner);
         }

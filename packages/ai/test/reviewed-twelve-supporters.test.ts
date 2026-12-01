@@ -105,10 +105,15 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     bindingDigest: qualification!.bindingDigest,
     draftDigest: qualification!.draftDigest,
     screenedDigest: qualification!.screenedDigest,
+    executiveAnswer: { action: "accept", text: reduced.executiveAnswer,
+      textDigest: await analystTextDigest(reduced.executiveAnswer),
+      qualificationReceiptId: id(909) },
     themes: [{ position: 1, action: "edit", claim: reviewedClaim,
       confidence: "high", claimDigest: await analystTextDigest(reviewedClaim),
       claimQualificationReceiptId: id(903), count: 12, total: 14,
       supportingSources: lead.slice(0, 12).map((source) => ({
+        transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
+      contradictingSources: lead.slice(12).map((source) => ({
         transcriptId: source.transcriptId, sourceVersion: source.sourceVersion })),
       supportingQuotes: screened!.themes[0]!.supportingQuotes,
       contradictingQuotes: screened!.themes[0]!.contradictingQuotes }],
@@ -120,10 +125,11 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   };
   let reviewedCurrent = { snapshot: frozen, review };
   const trusted = { loadCurrent: vi.fn(async () => reviewedCurrent),
-    authorizeDecision: vi.fn(async (request: { kind: "theme" | "hypothesis";
+    authorizeDecision: vi.fn(async (request: { kind: "executive" | "theme" | "hypothesis";
       position: number; studyId: string; proposalId: string;
       decisionReceiptId: string; itemDigest: string; bindingDigest: string }) => ({
-      ...request, authorizationReceiptId: request.kind === "theme" ? id(905) : id(906),
+      ...request, authorizationReceiptId: request.kind === "executive" ? id(908)
+        : request.kind === "theme" ? id(905) : id(906),
       reviewerAuthUserId: review.reviewerAuthUserId,
       action: request.kind === "theme" ? "edit" as const : "accept" as const,
       quoteId: frozen.quoteId, sourceSetVersion: frozen.sourceSetVersion,
@@ -135,6 +141,8 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     draft!, screened!, qualification!);
   const assembled = await assemble();
   expect(assembled).toMatchObject({ scope: "restricted_reviewed_text_proposal",
+    executiveAnswer: { text: reduced.executiveAnswer,
+      authorizationReceiptId: id(908) },
     themes: [{ claim: reviewedClaim, count: 12, total: 14,
       supportingQuotes: expect.any(Array), supportingSources: expect.any(Array),
       contradictingQuotes: expect.any(Array) }],
@@ -191,7 +199,13 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(vi.mocked(service.readHumanReview)).toHaveBeenCalledWith({
     studyId, quoteId: frozen.quoteId, researcherAuthUserId: identity.researcherAuthUserId,
     proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });
-  expect(qualifyReviewedText).toHaveBeenCalledTimes(16);
+  expect(qualifyReviewedText).toHaveBeenCalledTimes(24);
+  expect(qualifyReviewedText.mock.calls.some(([request]) =>
+    request.kind === "executive" && request.position === 1
+    && request.text === reduced.executiveAnswer)).toBe(true);
+  vi.mocked(service.readHumanReview).mockResolvedValueOnce({
+    ...review, executiveAnswer: undefined });
+  expect(await serviceAssemble()).toBeNull();
   vi.mocked(service.readHumanReview).mockResolvedValueOnce(null);
   expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
