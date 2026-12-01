@@ -204,6 +204,12 @@ try {
     if (@(& docker ps -a --filter "name=$projectId" --format '{{.Names}}').Count -ne 0 -or
         $LASTEXITCODE -ne 0) { throw 'Named disposable containers remain' }
   } catch { $cleanupIssues += $_.Exception.Message }
+  foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+    try { $listener.Start() }
+    catch { $cleanupIssues += "Disposable loopback port remains occupied: $port" }
+    finally { $listener.Stop() }
+  }
   try {
     if ($cleanupIssues.Count -eq 0 -and (Test-Path -LiteralPath $target) -and
         $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -and

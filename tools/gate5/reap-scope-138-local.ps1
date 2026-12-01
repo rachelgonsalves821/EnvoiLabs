@@ -68,6 +68,12 @@ foreach ($name in $named) {
 }
 if (@(& docker ps -a --filter "name=$($marker.projectId)" --format '{{.Names}}').Count -ne 0 -or
     $LASTEXITCODE -ne 0) { throw 'Named disposable containers remain' }
+foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
+  $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+  try { $listener.Start() }
+  catch { throw "Loopback listener remains; inspect its owner before recovery: $port" }
+  finally { $listener.Stop() }
+}
 if (Test-Path -LiteralPath $target) {
   if (-not $target.StartsWith($repo + [IO.Path]::DirectorySeparatorChar) -or
       (Split-Path $target -Leaf) -ne '.gate5-auth') {
