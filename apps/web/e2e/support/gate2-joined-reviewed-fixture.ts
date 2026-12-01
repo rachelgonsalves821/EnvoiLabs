@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Browser } from "@playwright/test";
-import { deliveredEmail, localService, loopbackOrigin } from "./disposable-auth";
+import { deliveredEmail, localService } from "./disposable-auth";
+import { assertJoinedReviewedProject } from "./gate2-joined-project";
 
 type Service = ReturnType<typeof localService>;
 type Offer = { id: string; respondent_id: string };
@@ -27,22 +28,9 @@ const profile = [
   ["food_orders_per_week", 2], ["interests", ["Food and drink"]],
 ] as const;
 
-function requireFictionalProject(origin: string) {
-  if (process.env.ENVOI_GATE5_JOINED_REPORT_FIXTURE !== "1" ||
-      process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1" ||
-      process.env.VERCEL_ENV || process.env.OPENAI_API_KEY ||
-      process.env.GROQ_API_KEY || process.env.STRIPE_SECRET_KEY ||
-      process.env.TREMENDOUS_API_KEY ||
-      loopbackOrigin(origin) !== origin ||
-      loopbackOrigin(process.env.SUPABASE_URL) !==
-        "http://127.0.0.1:54321") {
-    throw new Error("The joined reviewed fixture requires its disposable local project.");
-  }
-}
-
 /** Local-only browser and restricted-RPC fixture; never writes quality rows directly. */
 export async function runGate2JoinedReviewedFixture(input: JoinedReviewedInput) {
-  requireFictionalProject(input.origin);
+  assertJoinedReviewedProject(input.origin, process.env);
   const { service, studyId, quoteId, researcherAuthId, offers,
     respondentIds, respondentEmails } = input;
   if (offers.length !== 10 || respondentIds.length !== 10 ||
