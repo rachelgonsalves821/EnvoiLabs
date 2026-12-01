@@ -315,6 +315,7 @@ try {
   if ($Mode -eq 'joined-report') {
     $env:ENVOI_GATE5_JOINED_REPORT_FIXTURE = '1'
     $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+    $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
   }
   if ($Mode -eq 'full-typed') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'

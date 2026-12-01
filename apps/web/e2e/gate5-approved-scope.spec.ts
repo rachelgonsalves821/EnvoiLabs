@@ -338,6 +338,47 @@ test.describe("provisional signed-in marketplace scope approval", () => {
           researcherAuthId: account.data.user.id, offers: offers.data!,
           respondentIds: respondentIdsFromProfiles, respondentEmails: fictionalProfiles,
         });
+        const firstEmail = fictionalProfiles[
+          respondentIdsFromProfiles.indexOf(receipt.firstRespondentId)];
+        if (!firstEmail) throw new Error("Reviewed respondent has no fictional sign-in identity.");
+        const earningsContext = await browser.newContext({ baseURL: origin });
+        try {
+          const earningsPage = await earningsContext.newPage();
+          await earningsPage.goto("/r/signup");
+          await earningsPage.getByLabel("Email address").fill(firstEmail);
+          await earningsPage.getByRole("checkbox", { name: /18 or older/ }).check();
+          await earningsPage.getByRole("button", { name: "Email me a sign-in link" }).click();
+          await expect.poll(async () => (await earningsContext.cookies(origin +
+            "/api/respondent/auth/callback"))
+            .some(({ name }) => name === "envoi-respondent-age")).toBe(true);
+          const earningsLink = await deliveredEmail(earningsPage, firstEmail, origin,
+            "/api/respondent/auth/callback");
+          await earningsPage.goto(earningsLink.href);
+          await expect(earningsPage).toHaveURL(origin + "/r/status");
+          const currentEarnings = await earningsPage.request.get("/api/respondent/earnings");
+          expect(currentEarnings.status()).toBe(200);
+          expect(currentEarnings.headers()["cache-control"]).toBe("private, no-store");
+          const earnings = await currentEarnings.json() as {
+            containsFictionalMoney: boolean; earnedCents: number;
+            deliveredCents: number; sessions: { sessionId: string;
+              studyId: string; earnedCents: number;
+              simulationProvenance: string }[] };
+          expect(earnings).toMatchObject({ containsFictionalMoney: true,
+            earnedCents: 500, deliveredCents: 0 });
+          expect(earnings.sessions).toEqual([expect.objectContaining({
+            sessionId: receipt.approvedSessionIds[0], studyId,
+            earnedCents: 500, simulationProvenance: "fictional",
+          })]);
+          await earningsPage.goto("/r/earnings");
+          await expect(earningsPage.getByRole("heading", { name: "Earned" })
+            .locator("..")).toContainText("$5.00");
+          await expect(earningsPage.getByText(
+            "Fictional product test reward. No real payment made.")).toBeVisible();
+          await expect(earningsPage.getByRole("heading", { name: "Delivered" })
+            .locator("..")).toContainText("$0.00");
+          await expect(earningsPage.locator(".respondent-earnings-list li"))
+            .not.toContainText("Receipt");
+        } finally { await earningsContext.close(); }
         const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
         if (!mountedDb ||
             !/^supabase_db_gate5-scope-[a-f0-9]{8}$/u.test(mountedDb)) {

@@ -1313,7 +1313,12 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(revokedRead.headers()["cache-control"]).toBe("private, no-store");
           let staleExportDownloaded = false;
           page.once("download", () => { staleExportDownloaded = true; });
+          const staleReportRead = page.waitForResponse((response) =>
+            response.url().endsWith(
+              `/api/researcher/studies/${qualifiedStudyId}/report`) &&
+              response.request().method() === "GET");
           await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
+          expect((await staleReportRead).status()).toBe(404);
           await expect(page.getByText("The report is currently unavailable.")).toBeVisible();
           expect(staleExportDownloaded).toBe(false);
           await page.reload();

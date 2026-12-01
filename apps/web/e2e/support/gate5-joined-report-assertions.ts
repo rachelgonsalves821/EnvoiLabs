@@ -108,7 +108,10 @@ export async function assertJoinedReviewedReport({ page, db, studyId, quoteId, r
   expect(denied.headers()["cache-control"]).toBe("private, no-store");
   let staleDownload = false;
   page.once("download", () => { staleDownload = true; });
+  const staleRead = page.waitForResponse((response) =>
+    response.url().endsWith(path) && response.request().method() === "GET");
   await page.getByRole("button", { name: "Download themes and quotes CSV" }).click();
+  expect((await staleRead).status()).toBe(404);
   await expect(page.getByText("The report is currently unavailable.")).toBeVisible();
   expect(staleDownload).toBe(false);
   await page.reload();
