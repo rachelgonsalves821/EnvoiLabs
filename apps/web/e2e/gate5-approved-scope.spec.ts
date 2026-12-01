@@ -19,6 +19,8 @@ const questions = [
   "What would you change next time?",
   "What would make ordering easier?",
 ];
+const decisionQuestion = "How do meal ordering options affect confidence?";
+const hypothesis = "A clear meal choice reduces hesitation.";
 
 test.describe("provisional signed-in marketplace scope approval", () => {
   test.skip(process.env.ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE !== "1"
@@ -103,6 +105,14 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     for (const [index, question] of questions.entries()) {
       await page.getByLabel(`Question ${index + 1}`, { exact: true }).fill(question);
     }
+    const decisionControl = page.getByLabel("Research decision question");
+    const hasReviewedBriefControls = await decisionControl.count() === 1;
+    if (hasReviewedBriefControls) {
+      await decisionControl.fill(decisionQuestion);
+      await page.getByLabel("Hypothesis 1", { exact: true }).fill(hypothesis);
+    } else if (process.env.ENVOI_GATE5_JOINED_SCOPE_FIXTURE === "1") {
+      throw new Error("UI-authored joined study requires preapproval brief controls.");
+    }
     const [created] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith("/api/researcher/studies")
         && response.request().method() === "POST"),
@@ -121,6 +131,11 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     expect(brief.error).toBeNull();
     expect(brief.data?.brief_json).toMatchObject({ targetCompletes: 10,
       coreQuestions: questions });
+    if (hasReviewedBriefControls) {
+      expect(brief.data?.brief_json).toMatchObject({
+        decision: decisionQuestion, hypotheses: [hypothesis],
+      });
+    }
 
     const [current] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith(scopePath)
@@ -135,6 +150,13 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     // Gate 1 creates a 15-minute draft; explicit marketplace approval freezes 10.
     expect(reviewed).toMatchObject({ studyId, state: "draft", targetCompletes: 10,
       lengthMinutes: 15, coreQuestions: questions });
+    if (hasReviewedBriefControls) {
+      expect(reviewed).toMatchObject({
+        decision: decisionQuestion, hypotheses: [hypothesis],
+      });
+      await expect(page.getByText(decisionQuestion)).toBeVisible();
+      await expect(page.getByText(hypothesis)).toBeVisible();
+    }
     expect(reviewed.criteria).toHaveLength(2);
     expect(reviewed.briefVersion).toBeGreaterThan(0);
     expect(reviewed.briefVersion).toBe(brief.data?.version);
@@ -169,6 +191,17 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       target_completes: 10, length_minutes: 10 });
     expect(new Date(storedStudy.data!.deadline_at!).getTime())
       .toBe(new Date(String(approvalBody.deadlineAt)).getTime());
+    if (hasReviewedBriefControls) {
+      const frozenBrief = await service.from("brief_versions")
+        .select("version,brief_json").eq("study_id", studyId)
+        .order("version", { ascending: false }).limit(1).single();
+      expect(frozenBrief.error).toBeNull();
+      expect(frozenBrief.data?.version).toBe(brief.data?.version);
+      expect(frozenBrief.data?.brief_json).toMatchObject({
+        decision: decisionQuestion, hypotheses: [hypothesis],
+        coreQuestions: questions,
+      });
+    }
     const currentScope = await page.request.get(scopePath);
     expect(currentScope.status()).toBe(200);
     expect(currentScope.headers()["cache-control"]).toBe("private, no-store");
@@ -177,6 +210,11 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       briefVersion: reviewed.briefVersion, guideDigest: reviewed.guideDigest,
       criteriaDigest: reviewed.criteriaDigest,
       targetCompletes: 10, lengthMinutes: 10 });
+    if (hasReviewedBriefControls) {
+      expect(currentScopeBody).toMatchObject({
+        decision: decisionQuestion, hypotheses: [hypothesis],
+      });
+    }
     expect(new Date(currentScopeBody.deadlineAt).getTime())
       .toBe(new Date(String(approvalBody.deadlineAt)).getTime());
 

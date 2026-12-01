@@ -32,10 +32,10 @@ begin
             where brief.study_id = (select study_id from gate5_same)
               and brief.version = (select max(version) from public.brief_versions
                   where study_id = brief.study_id)
-              and case when jsonb_typeof(brief.brief_json -> 'hypotheses')
-                  = 'array' then jsonb_array_length(
-                    brief.brief_json -> 'hypotheses') >= 1 else false end
-              and nullif(btrim(brief.brief_json ->> 'decision'), '') is not null)
+              and brief.brief_json ->> 'decision'
+                  = 'How do meal ordering options affect confidence?'
+              and brief.brief_json -> 'hypotheses'
+                  = '["A clear meal choice reduces hesitation."]'::jsonb)
         or not exists (select 1 from public.researchers as researcher
             join public.studies as study
               on study.organization_id = researcher.organization_id
