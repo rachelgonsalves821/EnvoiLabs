@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'owned-web-listener.ps1')
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $project = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $spec = Join-Path $repo 'apps\web\e2e\gate2-screening-timer.spec.ts'
@@ -37,9 +38,11 @@ if ([int]$ownedApp.webPid -le 0 -or
   throw 'The owned app process receipt is unavailable.'
 }
 $webProcess = Get-Process -Id ([int]$ownedApp.webPid) -ErrorAction SilentlyContinue
+$webListeners = @(Get-NetTCPConnection -State Listen -LocalPort 3100 `
+  -ErrorAction SilentlyContinue)
 if (-not $webProcess -or
     $webProcess.StartTime.ToUniversalTime().ToString('o') -ne $ownedApp.webStartUtc -or
-    -not (Get-NetTCPConnection -State Listen -LocalPort 3100 -ErrorAction SilentlyContinue)) {
+    -not (Test-Gate2OwnedWebListener $webListeners ([int]$ownedApp.webPid))) {
   throw 'The owned app process or port differs from its receipt.'
 }
 if ($env:ENVOI_TEST_LOCAL_SUPABASE -ne '1' -or
