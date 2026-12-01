@@ -51,6 +51,8 @@ supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-probe-timeout-consent-race.sh" "$test_dir"
 supabase db reset --workdir "$test_dir"
 bash "$db_dir/scripts/test-gate2-scope-approval-race.sh" "$test_dir"
+supabase db reset --workdir "$test_dir"
+bash "$db_dir/scripts/test-gate2-screening-wake-race.sh" "$test_dir"
 
 types_file="$db_dir/src/database.generated.ts"
 generated="$test_dir/database.generated.ts"

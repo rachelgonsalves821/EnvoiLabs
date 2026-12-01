@@ -119,10 +119,10 @@ describe("qualified screening wake boundary", () => {
   });
 
   it.each([
-    [{ answerId: id, answerText: "private sentinel" }],
-    [{ answerId: id }, { answerId: id }],
-    [{ answerId: "not a UUID" }],
-  ])("rejects malformed poll responses before any model or claim", async (rows) => {
+    { rows: [{ answerId: id, answerText: "private sentinel" }] },
+    { rows: [{ answerId: id }, { answerId: id }] },
+    { rows: [{ answerId: "not a UUID" }] },
+  ])("rejects malformed poll responses before any model or claim", async ({ rows }) => {
     const { model, decide } = setup();
     const rpc = vi.fn(async () => ({ data: rows, error: null }));
     expect(await runPendingQualifiedScreeningWakes({ rpc }, model,
