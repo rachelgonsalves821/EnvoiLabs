@@ -4,13 +4,13 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
-  [ValidateSet('scope', 'full-typed')][string]$Mode = 'scope',
+  [ValidateSet('scope', 'joined', 'full-typed')][string]$Mode = 'scope',
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Mode -eq 'full-typed' -and $RequiredMigrations -ne 139) {
+if ($Mode -ne 'scope' -and $RequiredMigrations -ne 139) {
   throw 'Joined fictional marketplace requires exact 139 migrations'
 }
 $repoRoot = [IO.Path]::GetFullPath($Repo)
@@ -76,10 +76,10 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
 }
-if ($Mode -eq 'full-typed' -and
-    ($env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE -or
-     $env:ENVOI_GATE5_VOICE_COMPLETION -or
-     $env:ENVOI_GATE5_MOBILE_TRACE)) {
+if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
+    ($Mode -eq 'scope' -and $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE) -or
+    ($Mode -ne 'scope' -and
+      ($env:ENVOI_GATE5_VOICE_COMPLETION -or $env:ENVOI_GATE5_MOBILE_TRACE))) {
   throw 'Joined full-typed fixture refuses unrelated local test modes'
 }
 if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false') {
@@ -243,8 +243,13 @@ try {
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
-  if ($Mode -eq 'scope') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
+  if ($Mode -ne 'full-typed') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
   $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+  if ($Mode -eq 'joined') {
+    $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE = '1'
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+  }
   if ($Mode -eq 'full-typed') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
     $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'

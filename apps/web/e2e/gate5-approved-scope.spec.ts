@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
+import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
+import { reconcilePaidStudyLaunch } from "@envoi-labs/services/paid-study";
+import type { Database } from "../../../packages/db/src/database.generated";
+import { createGate2CheckoutDatabase } from "../server/platform/gate2-checkout-db";
+import { createGate2PaidStudyDatabase } from "../server/platform/gate2-paid-study-db";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
 
@@ -40,8 +46,9 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     const membership = await service.from("researchers").insert({
       auth_user_id: account.data.user.id, organization_id: organization.data.id,
       terms_version: "fictional-scope-test", terms_accepted_at: new Date().toISOString(),
-    });
+    }).select("id").single();
     expect(membership.error).toBeNull();
+    if (!membership.data) throw new Error("Fictional researcher membership missing.");
 
     const fictionalProfiles = Array.from({ length: 10 }, (_, index) =>
       `gate5-scope-profile-${index}-${randomUUID()}@example.test`);
@@ -183,8 +190,97 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     await expect(page.getByRole("button", { name: "Check available profiles" }))
       .toBeFocused();
 
-    // Checkout is intercepted at this single route. No Stripe route or provider is called.
-    const quoteId = randomUUID();
+    // The optional bridge carries the UI-authored ID into a real frozen quote,
+    // while all money observations stay inside the disposable fictional client.
+    const joined = process.env.ENVOI_GATE5_JOINED_SCOPE_FIXTURE === "1";
+    let joinedQuoteId: string | null = null;
+    let finishJoined: (() => Promise<void>) | undefined;
+    if (joined) {
+      if (process.env.ENVOI_GATE5_FICTIONAL_WALKTHROUGH !== "true") {
+        throw new Error("Joined study requires the isolated fictional display flag.");
+      }
+      const typedService = service as unknown as SupabaseClient<Database>;
+      const quoteDb = createGate2CheckoutDatabase(typedService, {
+        id: membership.data.id, organizationId: organization.data.id,
+        authUserId: account.data.user.id,
+      });
+      const approvedScope = await quoteDb.readApprovedScope(studyId);
+      expect(approvedScope).toMatchObject({ studyId,
+        coreQuestionCount: 5, targetRespondents: 10 });
+      let providerSession: CheckoutSession | null = null;
+      let createdSessions = 0;
+      const provider = {
+        simulationProvenance: "fictional" as const,
+        async create(key: string, quote: { id: string; studyId: string;
+          pricingConfigVersion: number; totalCents: number }) {
+          expect(key).toBe(`gate2-checkout:${quote.id}`);
+          expect(quote.studyId).toBe(studyId);
+          createdSessions++;
+          providerSession = { id: `cs_test_fixture_${quote.id.replaceAll("-", "")}`,
+            studyId, quoteId: quote.id, pricingConfigVersion: quote.pricingConfigVersion,
+            amountCents: quote.totalCents, currency: "usd" as const,
+            status: "open" as const,
+            url: "https://checkout.stripe.com/c/pay/fictional-ui-only",
+            simulationProvenance: "fictional" } as CheckoutSession;
+          return providerSession as CheckoutSession;
+        },
+        async get(id: string) {
+          if (!providerSession || id !== providerSession.id) {
+            throw new Error("Unknown fictional Checkout session.");
+          }
+          return providerSession;
+        },
+      };
+      const prepared = await prepareStudyCheckout(quoteDb, provider, studyId);
+      expect(prepared.status).toBe("ready");
+      if (prepared.status !== "ready") throw new Error("UI-authored quote was unavailable.");
+      expect(prepared.quote).toMatchObject({ studyId, pricingConfigVersion: 101,
+        totalCents: 10_000, incentiveCentsPerComplete: 500 });
+      const repeated = await prepareStudyCheckout(quoteDb, provider, studyId);
+      expect(repeated.status).toBe("ready");
+      if (repeated.status === "ready") expect(repeated.quote.id).toBe(prepared.quote.id);
+      expect(createdSessions).toBe(1);
+      joinedQuoteId = prepared.quote.id;
+
+      finishJoined = async () => {
+      const awaiting = await service.from("studies").update({ state: "awaiting_payment" })
+        .eq("id", studyId);
+      expect(awaiting.error).toBeNull();
+      const launched = await reconcilePaidStudyLaunch(
+        createGate2PaidStudyDatabase(typedService), {
+          async getCheckout(id) {
+            expect(id).toBe(prepared.checkout.id);
+            return { id, eventId: `fictional-paid:${id}`, studyId,
+              quoteId: prepared.quote.id, pricingConfigVersion: 101,
+              amountCents: 10_000, currency: "usd", status: "paid" as const,
+              refundedCents: 0, observedAt: new Date().toISOString(),
+              simulationProvenance: "fictional" as const };
+          },
+        }, studyId, prepared.quote.id);
+      expect(launched).toBe("launched");
+      const matched = await service.rpc("create_gate2_marketplace_offers", {
+        supplied_study_id: studyId, supplied_quote_id: prepared.quote.id,
+        supplied_auth_user_id: account.data.user.id, requested_count: 10,
+      });
+      expect(matched.error).toBeNull();
+      expect(matched.data).toMatchObject({ created: 10, remaining: 0 });
+      const offers = await service.from("invites").select("id,respondent_id")
+        .eq("study_id", studyId);
+      expect(offers.error).toBeNull();
+      expect(offers.data).toHaveLength(10);
+      expect(new Set(offers.data?.map(({ respondent_id }) => respondent_id)).size).toBe(10);
+      await page.goto(`/app/studies/${studyId}`);
+      await expect(page.getByRole("region", { name: "Study tracking" })
+        .getByTestId("gate5-simulated-payment-inline"))
+        .toContainText("No card charged");
+      const withheld = await page.request.get(`/api/researcher/studies/${studyId}/report`);
+      expect(withheld.status()).toBe(404);
+      expect(withheld.headers()["cache-control"]).toBe("private, no-store");
+      };
+    }
+
+    // This UI Checkout request is intercepted. It never reaches Stripe.
+    const quoteId = joinedQuoteId ?? randomUUID();
     let intercepted = 0;
     await page.route(`**${scopePath.replace(/\/scope$/, "/checkout")}`, async (route) => {
       if (route.request().method() !== "POST") return route.abort();
@@ -201,5 +297,6 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     await expect(page.getByRole("link", { name: "Continue to Stripe TEST checkout" }))
       .toHaveAttribute("href", "https://checkout.stripe.com/c/pay/fictional-ui-only");
     expect(intercepted).toBe(1);
+    if (finishJoined) await finishJoined();
   });
 });
