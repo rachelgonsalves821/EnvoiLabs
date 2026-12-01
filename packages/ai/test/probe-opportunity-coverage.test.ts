@@ -152,6 +152,10 @@ it("rejects inconsistent comparable flags and incomplete stored rows", () => {
     { ...shown, browserUploadConfirmedMs: 900 },
     { ...shown, browserRenderedMs: 999 },
     { ...shown, browserMeasurementComparable: false },
+    { ...shown, outcome: "rendered_unmeasured" as const,
+      browserMeasurementComparable: false },
+    { ...shown, outcome: "rendered_unmeasured" as const,
+      browserRenderedMs: 999, browserMeasurementComparable: false },
   ]) expect(() => scorePersistedProbeSnapshot({ recordedCount: 1, items: [bad] }))
     .toThrow("Invalid private probe timing");
   expect(() => scorePersistedProbeSnapshot({ recordedCount: 2, items: [shown] }))

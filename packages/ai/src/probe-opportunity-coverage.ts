@@ -140,7 +140,12 @@ export function scorePersistedProbeSnapshot(snapshot: PersistedTimedProbeSnapsho
         || item.browserRenderedMs < item.browserUploadConfirmedMs
         || (!item.browserMeasurementComparable && item.browserClockOriginId !== null
           && item.browserUploadReceiptMs === item.browserUploadConfirmedMs
-          && item.browserRenderedMs >= item.browserUploadReceiptMs))))
+          && item.browserRenderedMs >= item.browserUploadReceiptMs)))
+      || (item.outcome === "rendered_unmeasured"
+        && item.browserUploadConfirmedMs !== null && item.browserRenderedMs !== null
+        && (item.browserRenderedMs < item.browserUploadConfirmedMs
+          || (item.browserClockOriginId !== null
+            && item.browserUploadReceiptMs === item.browserUploadConfirmedMs))))
       throw new Error("Invalid private probe timing");
     return item.outcome === "rendered" && !item.browserMeasurementComparable
       ? { ...item, outcome: "rendered_unmeasured" as const } : item;

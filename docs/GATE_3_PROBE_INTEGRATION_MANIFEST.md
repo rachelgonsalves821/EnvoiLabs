@@ -69,6 +69,12 @@ but only the persisted same-page-clock, upload-confirmation-to-browser-shown
 series can establish the less-than-six-second p95. Keep timeout/error/no-probe
 and clockless opportunities in the outcome denominator even when no measured
 paint exists.
+If a shown row retains the same page-clock origin and complete ordered upload
+and render timestamps, it is a measured render even when it exceeds six
+seconds. The Gate 3 scorer now rejects a snapshot that labels such a row
+`rendered_unmeasured`; otherwise slow paints could disappear from p95 while
+the 40-opportunity count still looked complete. This is a synthetic snapshot
+guard, not physical iOS/Android latency evidence.
 
 Migration 196 now binds targeted read, begin, ready read and commit to the
 latest core answer in the same session/question slot, and Gate 2's #279

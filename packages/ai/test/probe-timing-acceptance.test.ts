@@ -35,6 +35,10 @@ it("joins all forty voice/typed opportunities and includes a valid slow paint in
   const threeSlow = rows.map((item, n) => n === 37 || n === 38 ? { ...item,
     browserRenderedMs: 7100 } : item);
   expect(score(threeSlow).underSixSecondP95).toBe(false);
+  const hiddenSlow = items.map((item, n) => n >= 37 ? { ...item,
+    outcome: "rendered_unmeasured" as const, browserRenderedMs: 7100,
+    browserMeasurementComparable: false } : item);
+  expect(() => score(hiddenSlow)).toThrow("Invalid private probe timing");
 });
 
 it("retains no-probe, error, timeout and clockless shown in the forty-run denominator", () => {
