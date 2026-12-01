@@ -47,7 +47,8 @@ export async function runQualifiedScreeningDecisionWake(db: Database,
     const value = claimedResult.data;
     if (value && typeof value === "object" && !Array.isArray(value) &&
         Object.keys(value).length === 1 && "status" in value &&
-        (value.status === "stale" || value.status === "retry"))
+        (value.status === "stale" || value.status === "retry" ||
+          value.status === "decided"))
       return value.status;
     const claim = claimed(value, answerId);
     if (!claim) return "unavailable";

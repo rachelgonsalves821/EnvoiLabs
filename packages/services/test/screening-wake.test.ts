@@ -65,7 +65,7 @@ describe("qualified screening wake boundary", () => {
   });
 
   it("keeps a denied or busy claim away from model input", async () => {
-    for (const status of ["stale", "retry"] as const) {
+    for (const status of ["stale", "retry", "decided"] as const) {
       const { rpc, model, decide } = setup({ status });
       expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
         { enabled: true, decide })).toBe(status);
