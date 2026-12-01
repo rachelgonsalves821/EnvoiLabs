@@ -27,6 +27,55 @@ Before any apply, Gate 2 and the coordinator must record the exact reviewed sour
 5. Configure the new project's Auth site URL and allowlisted researcher/respondent callback URLs for the pinned protected deployment, TOTP for researcher AAL2, controlled team inbox and a preview-only sender. The loopback `packages/db/scripts/auth-test-config.toml` is explicitly local and must never be pushed to hosted Auth. Verify sender/test-inbox delivery and both callback paths with invented accounts only after deployment isolation; do not contact participants.
 6. Assign only the new project's Supabase URL/publishable/service credentials to the exact Vercel Preview branch, then verify by non-secret ref/host and server-side route receipts. The previous Vercel encrypted-env pull was rejected; do not use it. Keep all feature and provider switches off until the separately reviewed fictional no-provider path exists.
 
+### Concrete protected identity and binding receipt, still unexecuted
+
+The draft #260 head `9d0aca6` is published but its exact CI, Database and Local
+Auth checks are red. It is not a staging candidate. After the coordinator has
+an exact-green successor, record these credential-free facts together before
+any fictional flag or participant fixture is enabled:
+
+1. **Source and database:** immutable Git SHA, lockfile hash, build/deployment
+   ID, 141-file source migration manifest, the new project's read-only prior
+   `schema_migrations` list and app-schema/role inventory, then Gate 2's reviewed
+   ordered apply/rollback decision. The project already has two private empty
+   audio buckets; record their existing IDs/settings before any upsert. A later
+   separately authorized apply must yield the exact ordered 141 versions and
+   private-bucket/policy negatives on `qmbmyqistkgbkanizmaz`. Do not infer an
+   empty schema from absent migration history.
+2. **Preview binding:** immutable Vercel deployment source/build/branch and
+   protected access; variable *names and branch scopes* for API/Auth URL,
+   publishable and service client; independently observed project ref behind
+   each Auth, DB and Storage endpoint. Compare the independently observed
+   production ref and Gate 0/1 `ndanhlqodsgfipwrulji`. Refuse any mixed ref,
+   non-Preview assignment, old 96-migration build or unverified key provenance.
+   Do not export secret values into a local config or status file.
+3. **Fictional sign-in:** configure only the new project's controlled team
+   sender/test inbox and exact protected site/callback allowlist. Create an
+   invented researcher in its own fictional tenant, complete email-link sign-in
+   and TOTP AAL2, and record only a boolean AAL2/tenant receipt. Keep the
+   browser cookie state in a local ignored path, never in Git, screenshots,
+   logs or the non-secret readiness JSON. Create ten distinct invented
+   respondent identities only after the source/database binding is proven;
+   verify profile matching and never contact real participants. Use a second
+   fictional tenant and its own AAL2 researcher for the cross-tenant denial.
+4. **No-provider checkout:** with Stripe/Tremendous credentials and payout
+   flags absent, Gate 2's paired marketplace/fictional switches may be enabled
+   only after the protected guard's deployment/project receipt and direct-route
+   denial are verified. A signed-in researcher must author and approve five
+   questions, see the frozen $100 quote, call `/checkout/fictional` without
+   interception, open the same-origin private return receipt, and see
+   `Payment simulated · No card charged` after tracking reload. Direct Stripe
+   Checkout, webhook, refund and payout routes must remain unavailable. A
+   cross-tenant study ID must be denied before the fictional provider, paid
+   observation or offer wave. Record only invented IDs and status/counts.
+
+The new `gate5-preview-fictional-checkout.spec.ts` covers the first tenant's
+route/receipt/tracking read when a separately verified AAL2 state and approved
+study exist. `gate5-fictional-checkout-tenant.test.ts` is the source-level
+cross-tenant negative; a distinct two-tenant disposable or protected browser
+negative is still required. This plan does not create identities, apply SQL,
+set Vercel variables or contact a hosted service.
+
 For the non-secret target comparison, run `node tools/gate5/check-preview-141-target.mjs --config <ignored-absolute-json-path>` with only `vercelEnvironment`, `previewSupabaseUrl`, separately observed `authProjectRef`, `databaseProjectRef`, `storageProjectRef`, `gate01ProjectRef`, and the **independently observed** `productionProjectRef`. It pins the approved `qmbmyqistkgbkanizmaz` project and rejects Gate 0/1 reuse, cross-project Auth/DB/Storage, a shared/absent production comparison, non-Preview scope, and extra fields that could contain credentials. This is an operator-supplied comparison, not proof of Vercel's actual environment, key ownership, ACLs or the production ref. The local `gate5-alt-<8hex>` runner stays strictly loopback-only and must never connect to `qmbmyqistkgbkanizmaz`.
 
 ## Feature switch boundary
