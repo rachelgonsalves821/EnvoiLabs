@@ -1,0 +1,47 @@
+# Local IT-3.5 queue sample preparation
+
+`tools/gate2/sample-it35-queue.ps1` is a default-off, read-only sampler for
+Gate 3's 200 fictional voice uploads. Start it before k6 confirmations and run
+it through at least 60 seconds after the last confirmation. Its private
+manifest and numeric output must live under this checkout's `.gate5-auth`.
+The output contains only the four fields expected by Gate 3's scorer:
+`observedEpochMs`, `pendingCount`, `oldestPendingAgeMs`, `terminalCount`.
+
+The sampler requires `ENVOI_IT35_LOCAL=1`,
+`ENVOI_TEST_LOCAL_SUPABASE=1`, the exact loopback app and database URLs,
+the generated `gate5-scope-<8 hex>` project, its running matching database
+container, the current full source SHA and the current `.next/BUILD_ID`.
+It rejects provider keys, hosted settings, and enabled probe/analyst modes.
+It also stops if any of the 200 answers has a probe opportunity or if its
+study has a private analyst request. This narrow run therefore measures Gate 1
+source processing only. A probe/analysis-enabled load needs a broader
+attributed queue reader before its result can qualify.
+
+Each sample is one database statement. A confirmed voice answer counts as
+pending until its root `internal.gate1_answer_jobs.completed_at` is set,
+including the interval before a job row exists. Oldest pending age uses the
+root job's queue time, or the saved answer's creation time if its job is
+missing. Terminal count is the number of distinct confirmed root answer jobs
+completed; retries cannot inflate it. The manifest must contain exactly 200
+distinct UUID answer IDs. IDs go to local `psql` on stdin and never enter the
+numeric output. Sampling stops on a database error, forbidden work, or a gap
+over five seconds; a partial file is not an acceptance receipt.
+
+Example, after starting the disposable project and building the exact source:
+
+```powershell
+$env:ENVOI_IT35_LOCAL = '1'
+$env:ENVOI_TEST_LOCAL_SUPABASE = '1'
+$env:SUPABASE_URL = 'http://127.0.0.1:54321'
+$env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
+$sha = (git rev-parse HEAD).Trim()
+$buildId = (Get-Content apps/web/.next/BUILD_ID -Raw).Trim()
+./tools/gate2/sample-it35-queue.ps1 `
+  -ManifestPath .gate5-auth/it35-respondents.json `
+  -OutputPath .gate5-auth/it35-queue.jsonl `
+  -SourceSha $sha -BuildId $buildId -DurationSeconds 180
+```
+
+This script has not yet been run against a 200-person disposable stack. Gate
+3's k6 and scorer, source/build clock receipt, and clean teardown remain
+separate acceptance checks.
