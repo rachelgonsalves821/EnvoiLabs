@@ -73,3 +73,25 @@ it("withholds a fictional three-of-ten theme described as most respondents", asy
   expect(await exportCurrentReport({ readCurrent: async () => report },
     report.studyId)).toBeNull();
 });
+
+it("requires an explicit half-respondent claim to match the frozen five-of-ten count", async () => {
+  const { sourceRows } = syntheticHeldoutSources();
+  const report = structuredClone(syntheticHeldoutResults(sourceRows)[1]!.report!);
+  const theme = report.summary.themes[0]!;
+  const quote = theme.supportingQuotes[0]!;
+  const source = sourceRows[1]!.sources.find((row) =>
+    row.transcriptId === quote.transcriptId && row.sourceVersion === quote.sourceVersion)!;
+  expect(Array.from(source.redactedText).slice(quote.startChar, quote.endChar).join(""))
+    .toBe(quote.exactText);
+  theme.count = 5; // Correct the frozen producer's deliberate +1 count only here.
+  theme.claim = "Half of respondents found clear pickup signs useful.";
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("ready");
+  expect(claimCountLanguageConsistent("Half the participants found it useful",
+    5, 10, 5)).toBe(true);
+  theme.count = 6;
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("withheld");
+  expect(await exportCurrentReport({ readCurrent: async () => report },
+    report.studyId)).toBeNull();
+});

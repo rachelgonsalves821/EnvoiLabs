@@ -90,3 +90,10 @@ instructions useful” must withhold view and CSV. The guard treats explicit
 “most” or “a majority of respondents” as more than half of the structured
 respondent population. It does not decide whether the underlying topic or
 causal interpretation is semantically supported.
+
+The separate case-2 source has five labeled supporters out of ten and an exact
+Unicode quote. A derived local test corrects only the frozen producer's
+deliberate +1 reported count: “Half of respondents found clear pickup signs
+useful” is readable at 5/10, but the same words at 6/10 withhold view and CSV.
+This explicit half-population check is arithmetic only; the frozen fake result
+and its 3/10 corpus score are unchanged.

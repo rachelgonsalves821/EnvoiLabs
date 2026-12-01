@@ -16,6 +16,8 @@ export function claimCountLanguageConsistent(claim: string, count: number,
     && (count !== total || contraryCount !== 0)) return false;
   const majority = /^\s*(?:most\s+(?:(?:of\s+)?(?:the\s+)?)?(?:respondents|participants|interviewees)|(?:a|the)\s+majority\s+of\s+(?:respondents|participants|interviewees))\b/iu.test(claim);
   if (majority && count <= total / 2) return false;
+  const half = /^\s*half\s+(?:of\s+)?(?:the\s+)?(?:respondents|participants|interviewees)\b/iu.test(claim);
+  if (half && count !== total / 2) return false;
   const declaredCounts = claim.matchAll(
     /\b(\d{1,5})\s+(?:out\s+)?of\s+(\d{1,5})\s+(?:respondents|participants|interviewees)\b/giu);
   for (const match of declaredCounts) {
