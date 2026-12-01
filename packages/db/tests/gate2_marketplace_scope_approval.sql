@@ -166,11 +166,11 @@ select ok(public.record_gate2_refund_observation(
         where study_id = '90600000-0000-4000-8000-000000000001'),
     're_test_legacy_scope', 'succeeded', 8000, clock_timestamp()),
     'legacy refund can settle without a fabricated brief approval');
+reset role;
 select is((select count(*) from internal.gate2_refund_events
     where reservation_id = (select id from public.gate2_refund_reservations
         where study_id = '90600000-0000-4000-8000-000000000001')),
     2::bigint, 'pending and settled observations share one refund identity');
-reset role;
 rollback to savepoint quote_without_approval;
 
 set local request.jwt.claims =
