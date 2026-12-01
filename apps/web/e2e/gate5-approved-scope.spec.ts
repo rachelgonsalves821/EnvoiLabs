@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { prepareStudyCheckout, type CheckoutSession } from "@envoi-labs/services/checkout";
@@ -8,6 +9,8 @@ import { createGate2CheckoutDatabase } from "../server/platform/gate2-checkout-d
 import { createGate2PaidStudyDatabase } from "../server/platform/gate2-paid-study-db";
 import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "./support/disposable-auth";
+import { assertJoinedReviewedReport, type JoinedReviewedReceipt } from
+  "./support/gate5-joined-report-assertions";
 
 const questions = [
   "What prompted your last food order?",
@@ -24,7 +27,7 @@ test.describe("provisional signed-in marketplace scope approval", () => {
   test.skip(({ browserName }) => browserName !== "chromium",
     "The guarded first slice uses signed-in desktop Chromium.");
 
-  test("AAL2 current draft approval, feasibility and fictional Checkout display", async ({ page, baseURL }) => {
+  test("AAL2 current draft approval, feasibility and fictional Checkout display", async ({ page, baseURL, browser }) => {
     test.setTimeout(300_000);
     const origin = loopbackOrigin(baseURL);
     if (process.env.SUPABASE_URL !== "http://127.0.0.1:54321"
@@ -52,6 +55,7 @@ test.describe("provisional signed-in marketplace scope approval", () => {
 
     const fictionalProfiles = Array.from({ length: 10 }, (_, index) =>
       `gate5-scope-profile-${index}-${randomUUID()}@example.test`);
+    const respondentIdsFromProfiles: string[] = [];
     for (const profileEmail of fictionalProfiles) {
       const user = await service.auth.admin.createUser({ email: profileEmail,
         email_confirm: true });
@@ -61,6 +65,7 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       });
       if (profile.error || !profile.data) throw new Error("Fictional profile setup failed.");
       const respondent_id = profile.data as string;
+      respondentIdsFromProfiles.push(respondent_id);
       const attributes = await service.from("profile_attributes").insert([
         ["age_range", "25-34"], ["gender", "undisclosed"],
         ["student_year", "not_student"], ["lives_on_campus", false],
@@ -276,6 +281,38 @@ test.describe("provisional signed-in marketplace scope approval", () => {
       const withheld = await page.request.get(`/api/researcher/studies/${studyId}/report`);
       expect(withheld.status()).toBe(404);
       expect(withheld.headers()["cache-control"]).toBe("private, no-store");
+      if (process.env.ENVOI_GATE5_JOINED_REPORT_FIXTURE === "1") {
+        const modulePath = "./support/gate2-joined-reviewed-fixture";
+        const ownerModule = await import(modulePath) as {
+          runGate2JoinedReviewedFixture?: (input: {
+            browser: typeof browser; origin: string; service: typeof service;
+            studyId: string; quoteId: string; researcherAuthId: string;
+            offers: NonNullable<typeof offers.data>; respondentIds: string[];
+            respondentEmails: string[];
+          }) => Promise<JoinedReviewedReceipt>;
+        };
+        if (typeof ownerModule.runGate2JoinedReviewedFixture !== "function") {
+          throw new Error("Reviewed Gate 2 joined quality helper is unavailable.");
+        }
+        const receipt = await ownerModule.runGate2JoinedReviewedFixture({
+          browser, origin, service, studyId, quoteId: prepared.quote.id,
+          researcherAuthId: account.data.user.id, offers: offers.data!,
+          respondentIds: respondentIdsFromProfiles, respondentEmails: fictionalProfiles,
+        });
+        const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
+        if (!mountedDb ||
+            !/^supabase_db_gate5-scope-[a-f0-9]{8}$/u.test(mountedDb)) {
+          throw new Error("UI-authored report requires the scope runner's exact local DB.");
+        }
+        execFileSync("docker", ["exec", mountedDb, "psql", "-U", "postgres",
+          "-d", "postgres", "-v", "ON_ERROR_STOP=1",
+          "-v", `study_id=${studyId}`, "-v", `quote_id=${prepared.quote.id}`,
+          "-v", `offer_id=${receipt.firstOfferId}`,
+          "-v", `researcher_auth_id=${account.data.user.id}`,
+          "-f", "/tmp/gate5-ui-authored-report.sql"], { stdio: "pipe" });
+        await assertJoinedReviewedReport({ page, db: service, studyId,
+          quoteId: prepared.quote.id, receipt });
+      }
       };
     }
 

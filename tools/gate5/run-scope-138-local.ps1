@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
-  [ValidateSet('scope', 'joined', 'full-typed')][string]$Mode = 'scope',
+  [ValidateSet('scope', 'joined', 'joined-report', 'full-typed')][string]$Mode = 'scope',
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
@@ -24,6 +24,20 @@ if ($LASTEXITCODE -ne 0 -or -not $headOutput) {
 $head = ($headOutput | Select-Object -First 1).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
   throw "Exact $RequiredMigrations scope source differs from the reviewed commit"
+}
+if ($Mode -eq 'joined-report') {
+  $ownerHelper = Join-Path $repoRoot 'apps\web\e2e\support\gate2-joined-reviewed-fixture.ts'
+  if (-not (Test-Path -LiteralPath $ownerHelper -PathType Leaf) -or
+      -not (Select-String -LiteralPath $ownerHelper `
+        -Pattern 'runGate2JoinedReviewedFixture' -Quiet)) {
+    throw 'Reviewed Gate 2 joined quality helper is absent; refusing before service startup'
+  }
+  $draftForm = Join-Path $repoRoot 'apps\web\app\(researcher)\app\study-draft-form.tsx'
+  $draftSource = Get-Content -LiteralPath $draftForm -Raw
+  if (-not $draftSource.Contains('hypotheses') -or
+      -not $draftSource.Contains('decision')) {
+    throw 'Preapproval decision and hypothesis authoring is absent'
+  }
 }
 $migrations = Join-Path $repoRoot 'packages\db\migrations'
 $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
@@ -78,6 +92,7 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
 }
 if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
     ($Mode -eq 'scope' -and $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE) -or
+    ($Mode -ne 'joined-report' -and $env:ENVOI_GATE5_JOINED_REPORT_FIXTURE) -or
     ($Mode -ne 'scope' -and
       ($env:ENVOI_GATE5_VOICE_COMPLETION -or $env:ENVOI_GATE5_MOBILE_TRACE))) {
   throw 'Joined full-typed fixture refuses unrelated local test modes'
@@ -204,6 +219,20 @@ try {
     throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
   Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
+  if ($Mode -eq 'joined-report') {
+    foreach ($fixture in @(
+        @{ source = 'packages\db\fixtures\gate3_fictional_report_receipts.sql';
+          target = '/tmp/gate3_fictional_report_receipts.sql' },
+        @{ source = 'apps\web\e2e\fixtures\gate5-ui-authored-report.sql';
+          target = '/tmp/gate5-ui-authored-report.sql' })) {
+      $source = Join-Path $repoRoot $fixture.source
+      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Joined report fixture is absent: $($fixture.source)"
+      }
+      & docker cp $source "$($dbContainer):$($fixture.target)" *> (Join-Path $target 'report.log')
+      if ($LASTEXITCODE -ne 0) { throw 'Joined report fixture copy failed' }
+    }
+  }
   if ($Mode -eq 'full-typed') {
     foreach ($fixture in @(
         @{ source = 'packages\db\fixtures\gate3_fictional_report_receipts.sql';
@@ -245,10 +274,14 @@ try {
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
   if ($Mode -ne 'full-typed') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
   $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
-  if ($Mode -eq 'joined') {
+  if ($Mode -eq 'joined' -or $Mode -eq 'joined-report') {
     $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE = '1'
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
     $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+  }
+  if ($Mode -eq 'joined-report') {
+    $env:ENVOI_GATE5_JOINED_REPORT_FIXTURE = '1'
+    $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
   }
   if ($Mode -eq 'full-typed') {
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
