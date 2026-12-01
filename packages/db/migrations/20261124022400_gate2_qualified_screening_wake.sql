@@ -147,6 +147,12 @@ begin
             = wake.source_version::text
         and current_decision ->> 'redactedSourceVersion'
             = wake.source_version::text
+        and not exists (select 1 from pii.gate2_screener_answers as newer
+            where newer.invite_id = answer_row.invite_id
+                and newer.rule_id = answer_row.rule_id
+                and newer.rule_version = answer_row.rule_version
+                and (newer.created_at, newer.recorded_sequence)
+                    > (answer_row.created_at, answer_row.recorded_sequence))
     then
         update internal.gate2_qualified_screening_wakes set status = 'decided',
             lease_id = null, lease_expires_at = null where id = wake.id;
