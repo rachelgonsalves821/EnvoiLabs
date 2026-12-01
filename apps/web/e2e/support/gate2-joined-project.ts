@@ -21,12 +21,17 @@ function portIn(config: string, section: string): number | null {
 export function assertJoinedReviewedProject(
   origin: string, env: FixtureEnv,
   readConfig: () => string = () => readFileSync(resolve(process.cwd(),
-    ".gate5-auth", "supabase", "config.toml"), "utf8"),
+    env.ENVOI_GATE5_ALT_SCOPE === "1" ? ".gate5-alt-auth" : ".gate5-auth",
+    "supabase", "config.toml"), "utf8"),
 ) {
+  const alternate = env.ENVOI_GATE5_ALT_SCOPE === "1";
   if (env.ENVOI_GATE5_JOINED_REPORT_FIXTURE !== "1" ||
       env.ENVOI_TEST_LOCAL_SUPABASE !== "1" || env.VERCEL_ENV ||
       env.OPENAI_API_KEY || env.GROQ_API_KEY || env.STRIPE_SECRET_KEY ||
-      env.TREMENDOUS_API_KEY || origin !== "http://127.0.0.1:3100") {
+      env.TREMENDOUS_API_KEY ||
+      (env.ENVOI_GATE5_ALT_SCOPE && !alternate) ||
+      origin !== (alternate ? "http://127.0.0.1:55700" :
+        "http://127.0.0.1:3100")) {
     throw new Error("The joined reviewed fixture requires its disposable local project.");
   }
   const provider = new URL(env.SUPABASE_URL ?? "");
@@ -36,10 +41,14 @@ export function assertJoinedReviewedProject(
     throw new Error("The joined reviewed fixture requires an exact loopback provider.");
   }
   const apiPort = Number(provider.port);
-  if (apiPort === 54321) return; // Existing fixed-port local Auth mode.
+  if (!alternate) {
+    if (apiPort !== 54321)
+      throw new Error("The fixed joined project requires its original Auth port.");
+    return;
+  }
   const container = env.ENVOI_GATE5_MOUNTED_DB_CONTAINER ?? "";
-  if (!/^supabase_db_gate5-auth-[a-f0-9]{8}$/u.test(container) ||
-      !Number.isInteger(apiPort) || apiPort < 55000 || apiPort > 55990) {
+  if (!/^supabase_db_gate5-alt-[a-f0-9]{8}$/u.test(container) ||
+      apiPort !== 55721) {
     throw new Error("The alternate joined project has no owned database receipt.");
   }
   const projectId = container.slice("supabase_db_".length);
