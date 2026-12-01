@@ -3,7 +3,7 @@
 This local preflight is default off. It does not seed respondents, run k6,
 sample jobs, call a model, or authorize a hosted project. Invoke
 `node apps/web/e2e/support/it35-verify-local.mjs` only after a fresh
-`gate5-it35-<8 lowercase hex>` project is running in this exact checkout's
+`gate5-scope-<8 lowercase hex>` project is running in this exact checkout's
 `.gate5-auth` and the app has a matching original-font build receipt.
 
 Process-local inputs are `ENVOI_IT35_LOCAL=1`, fixed app and Storage origins

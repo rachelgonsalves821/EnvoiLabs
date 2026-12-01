@@ -7,6 +7,10 @@ import { createServerClient } from "@supabase/ssr";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const purposes = ["recording", "retention", "transcription_vendor"];
 
+export function isIt35ProjectId(value) {
+  return typeof value === "string" && /^gate5-scope-[a-f0-9]{8}$/u.test(value);
+}
+
 function sameSecret(actual, expected) {
   if (typeof actual !== "string" || typeof expected !== "string") return false;
   const a = Buffer.from(actual);
@@ -78,7 +82,7 @@ function inspectIt35Project(env, repoRoot) {
       env.STRIPE_SECRET_KEY || env.TREMENDOUS_API_KEY ||
       env.TREMENDOUS_TEST_API_KEY || !env.SUPABASE_PUBLISHABLE_KEY ||
       !env.SUPABASE_SERVICE_ROLE_KEY ||
-      !/^gate5-it35-[a-f0-9]{8}$/u.test(env.ENVOI_IT35_PROJECT_ID ?? "")) return false;
+      !isIt35ProjectId(env.ENVOI_IT35_PROJECT_ID)) return false;
   try {
     const project = realpathSync(env.ENVOI_IT35_PROJECT_DIR);
     const expected = realpathSync(join(repoRoot, ".gate5-auth"));

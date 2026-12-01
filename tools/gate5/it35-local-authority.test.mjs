@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { createIt35LocalAuthority, currentIt35Ownership,
+import { createIt35LocalAuthority, currentIt35Ownership, isIt35ProjectId,
   parseIt35Cookie } from "../../apps/web/e2e/support/it35-local-authority.mjs";
 
 const authUserId = "11111111-1111-4111-8111-111111111111";
@@ -34,13 +34,16 @@ function snapshot() {
 }
 
 test("default-off and malformed/duplicate cookie input refuse before Auth", () => {
+  assert.equal(isIt35ProjectId("gate5-scope-12345678"), true);
+  assert.equal(isIt35ProjectId("gate5-it35-12345678"), false);
+  assert.equal(isIt35ProjectId("gate5-scope-1234567G"), false);
   assert.equal(createIt35LocalAuthority({}), null);
   assert.equal(createIt35LocalAuthority({ ENVOI_IT35_LOCAL: "1",
     ENVOI_IT35_ORIGIN: "http://127.0.0.1:3100",
     ENVOI_IT35_STORAGE_ORIGIN: "http://127.0.0.1:54321",
     SUPABASE_URL: "http://127.0.0.1:54321",
     SUPABASE_PUBLISHABLE_KEY: "invented", SUPABASE_SERVICE_ROLE_KEY: "invented",
-    ENVOI_IT35_PROJECT_ID: "gate5-it35-12345678",
+    ENVOI_IT35_PROJECT_ID: "gate5-scope-12345678",
     ENVOI_IT35_PROJECT_DIR: "/absent/project",
     ENVOI_IT35_SUPABASE_EXE: "/absent/cli" }), null);
   assert.equal(parseIt35Cookie(""), null);
