@@ -35,7 +35,8 @@ describe("clock receipt to fictional probe wake", () => {
   it("sends both stable local worker identities after the durable receipt", async () => {
     vi.stubEnv("ENVOI_GATE3_PROBE_DISPATCH_ENABLED", "true");
     fixture.rpc.mockResolvedValue({ data: "recorded", error: null });
-    const batch = vi.fn(async (_events: unknown) => {
+    const batch = vi.fn(async (events: unknown) => {
+      expect(events).toHaveLength(2);
       expect(fixture.rpc).toHaveBeenCalledTimes(batch.mock.calls.length);
       expect(fixture.rpc.mock.calls.at(-1)?.[0])
         .toBe("record_gate3_probe_upload_clock");

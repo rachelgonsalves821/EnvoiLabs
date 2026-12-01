@@ -167,6 +167,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
     const brief = await db.from("brief_versions").insert({
       study_id: study.data.id, version: 1, brief_json: {
         purpose: "Synthetic fixture replay",
+        decision: "Which meal choice is easier?",
         hypotheses: ["A clear meal choice reduces hesitation."],
         targetCompletes: 10, coreQuestions: core,
       },
@@ -222,7 +223,9 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           { supplied_study_id: id });
         expect(draft.error).toBeNull();
         expect(draft.data).toMatchObject({ studyId: id, state: "draft",
-          briefVersion: 1, coreQuestionCount: 5, targetCompletes: 10 });
+          briefVersion: 1, coreQuestionCount: 5, targetCompletes: 10,
+          decision: "Which meal choice is easier?",
+          hypotheses: ["A clear meal choice reduces hesitation."] });
         const scope = draft.data as { guideDigest: string; criteriaDigest: string };
         const deadlineAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
         const approved = await researcherSession.rpc("approve_gate2_marketplace_scope", {

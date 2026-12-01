@@ -34,7 +34,9 @@ select format('a9910000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   'awaiting_payment', 10, 10, clock_timestamp() + interval '3 days'
 from generate_series(1, 2) as n;
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-select id, 1, '{}', '90400000-0000-4000-8000-000000000001'
+select id, 1,
+  '{"decision":"Which fictional payment path is safe?","hypotheses":["One issuer origin is bound to one quote."]}',
+  '90400000-0000-4000-8000-000000000001'
 from public.studies where id::text like 'a9910000-0000-4000-8000-%';
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9920000-0000-4000-8000-%s',
@@ -42,6 +44,17 @@ select format('a9920000-0000-4000-8000-%s',
   format('a9910000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   position, 'Race question ' || position
 from generate_series(1, 2) as n cross join generate_series(1, 5) as position;
+-- The race exercises issuer origin, not AAL2 approval. Seed an exact
+-- synthetic scope receipt so the quote invariant remains enforced.
+insert into internal.gate2_marketplace_scope_approvals
+  (study_id, brief_version, guide_digest, criteria_digest,
+   target_completes, length_minutes, deadline_at, approved_by)
+select study.id, 1, public.gate2_guide_digest(study.id),
+  public.gate2_criteria_digest(study.id), study.target_completes,
+  study.length_minutes, study.deadline_at,
+  '90400000-0000-4000-8000-000000000001'
+from public.studies as study
+where study.id::text like 'a9910000-0000-4000-8000-%';
 set role service_role;
 select count(public.freeze_gate2_marketplace_quote(id, 1,
   (select id from public.pricing_configs where version = 101), 101,
