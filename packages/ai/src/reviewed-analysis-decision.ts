@@ -1,6 +1,7 @@
 import { analystTextDigest } from "./analyst-draft.js";
 import { reviewedJson } from "./reviewed-json.js";
-import { claimCountLanguageConsistent } from "./report-claim-grounding.js";
+import { claimCountLanguageConsistent, isUniversalRespondentClaim } from
+  "./report-claim-grounding.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { VerifiedEvidence } from "./report-evidence.js";
@@ -188,6 +189,8 @@ export async function preflightReviewedAnalysisDecision(
       || executive.textDigest !== await analystTextDigest(executive.text)
       || !uuid.test(executive.qualificationReceiptId)
       || (executive.action === "accept" && executive.text !== output.executiveAnswer)
+      // Executive text has no claim-to-source membership in this DTO.
+      || isUniversalRespondentClaim(executive.text)
       || !await authorize("executive", 1, executive.action, executive)) return null;
     for (const [index, decision] of review.themes.entries()) {
       const evidence = screened.themes[index];

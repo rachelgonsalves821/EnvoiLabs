@@ -57,3 +57,10 @@ both to 10 makes this narrow test readable. The frozen case-9 score remains a
 failure. A single-theme false “of 11” cannot be identified from public JSON
 alone and still requires Gate 2 to compare every theme total with the locked
 approved-complete population at publication and current read.
+The same private preflight refuses an edited executive answer that begins with
+explicit universal respondent wording. Its current DTO has no source-membership
+field for the executive item, so no numeric or semantic grounding for that
+sentence can be established. This narrow refusal does not assess other prose;
+the independently qualified exact text and evidence-linked human decision
+remain required before any public executive answer. Public hypotheses remain
+disabled.

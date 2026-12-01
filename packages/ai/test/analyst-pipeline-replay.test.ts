@@ -566,6 +566,13 @@ it("stores only a complete current-qualified private proposal and withholds stal
       reviewedText: editedHypothesis,
       reviewedTextDigest: await analystTextDigest(editedHypothesis) }] } };
   expect((await assemble())?.hypotheses[0]?.reviewedText).toBe(editedHypothesis);
+  const unsupportedExecutive = "Every respondent supported the fictional answer.";
+  reviewedCurrent = { snapshot: frozen, review: { ...review,
+    executiveAnswer: { ...review.executiveAnswer, action: "edit",
+      text: unsupportedExecutive,
+      textDigest: await analystTextDigest(unsupportedExecutive) } } };
+  expect(await preflight()).toBeNull();
+  expect(await assemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review };
   const staleAuthorization = { ...authorizeDecision.mock.calls[0]![0],
     authorizationReceiptId: id(730), reviewerAuthUserId: review.reviewerAuthUserId,
