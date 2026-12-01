@@ -38,12 +38,24 @@ describe("Gate 1 study draft route", () => {
     getResearcher.mockResolvedValue(researcher);
     rpc.mockResolvedValue({ data: { studyId, state: "draft" }, error: null });
     const five = { ...draft, targetCompletes: 10,
+      decision: "What makes a delivery choice feel easy?",
+      hypotheses: ["A clear menu reduces hesitation."],
       coreQuestions: [...draft.coreQuestions, "What would you choose next time?"] };
     expect((await post(five)).status).toBe(400);
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
     expect((await post(five)).status).toBe(201);
     expect(rpc).toHaveBeenCalledExactlyOnceWith("create_gate1_study",
       expect.objectContaining({ draft: five }));
+    for (const invalid of [
+      { ...five, decision: undefined },
+      { ...five, decision: " " },
+      { ...five, hypotheses: undefined },
+      { ...five, hypotheses: [] },
+      { ...five, hypotheses: [" "] },
+    ]) {
+      expect((await post(invalid)).status).toBe(400);
+    }
+    expect(rpc).toHaveBeenCalledTimes(1);
     expect((await post({ ...five, targetCompletes: 9 })).status).toBe(400);
     expect((await post({ ...five, coreQuestions: Array.from({ length: 11 },
       (_, index) => `Question ${index + 1}?`) })).status).toBe(400);
