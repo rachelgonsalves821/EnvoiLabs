@@ -49,3 +49,11 @@ explicit “Every respondent” wording conflicts with 7/10 support and contrary
 evidence. The same versioned quotes with “Some respondents” pass this narrow
 check. This does not prove semantic support for other claim wording; an
 independent human reviewer and Gate 2's locked publisher remain required.
+
+The next post-hoc consumer guard rejects conflicting denominators across themes
+in one report. A derived version of case 9 with otherwise source-exact themes
+showing both “of 11” and “of 10” is withheld from view and export; changing
+both to 10 makes this narrow test readable. The frozen case-9 score remains a
+failure. A single-theme false “of 11” cannot be identified from public JSON
+alone and still requires Gate 2 to compare every theme total with the locked
+approved-complete population at publication and current read.

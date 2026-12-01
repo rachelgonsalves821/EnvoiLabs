@@ -94,6 +94,23 @@ describe("qualified report view and export boundary", () => {
     }
   });
 
+  it("withholds conflicting theme denominators before panel or export", async () => {
+    const conflicting = { ...current, summary: { ...current.summary, themes: [
+      { ...current.summary.themes[0]!, total: 10, confidence: "low" },
+      { ...current.summary.themes[0]!, claim: "Another fictional finding",
+        total: 11, confidence: "low" },
+    ] } };
+    expect((await readReportDisplay({ readCurrent: async () => conflicting }, studyId)).kind)
+      .toBe("withheld");
+    expect(await exportCurrentReport({ readCurrent: async () => conflicting }, studyId))
+      .toBeNull();
+    const consistent = { ...conflicting, summary: { ...conflicting.summary, themes: [
+      conflicting.summary.themes[0]!, { ...conflicting.summary.themes[1]!, total: 10 },
+    ] } };
+    expect((await readReportDisplay({ readCurrent: async () => consistent }, studyId)).kind)
+      .toBe("ready");
+  });
+
   it("withholds a universal claim backed by seven of ten or contradicted evidence", async () => {
     const seven = { ...current, summary: { ...current.summary, themes: [{
       ...current.summary.themes[0]!, claim: "Every respondent ordered soup",

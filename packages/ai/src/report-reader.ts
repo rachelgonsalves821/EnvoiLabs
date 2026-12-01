@@ -101,6 +101,8 @@ function snapshot(value: unknown, studyId: string): value is PublicReportSnapsho
   return fields(summary, ["version", "executiveAnswer", "themes", "hypotheses"])
     && summary.version === 2 && nonblank(summary.executiveAnswer)
     && Array.isArray(summary.themes) && summary.themes.every((item) => theme(item, studyId))
+    && (summary.themes as PublicReportTheme[]).every((item) => item.total
+      === (summary.themes as PublicReportTheme[])[0]?.total)
     && (!numericPercentage(summary.executiveAnswer)
       || (summary.themes.length > 0 && summary.themes.every((item) =>
         (item as PublicReportTheme).total >= 30)))

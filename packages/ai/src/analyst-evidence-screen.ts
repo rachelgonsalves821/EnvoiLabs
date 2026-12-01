@@ -153,11 +153,14 @@ function privateV2(value: unknown): value is { themes: readonly {
   if (!value.hypotheses.every((item: unknown) => record(item)
     && exact(item, ["hypothesis", "result"]) && nonblank(item.hypothesis)
     && ["supported", "weakened", "untested"].includes(String(item.result)))) return false;
+  const declaredTotal = value.themes.length > 0 && record(value.themes[0])
+    ? value.themes[0].total : null;
   return value.themes.every((item: unknown) => record(item)
     && exact(item, ["claim", "count", "total", "confidence", "supportingQuotes",
       "contradictingQuotes"]) && nonblank(item.claim)
     && Number.isSafeInteger(item.count) && Number(item.count) > 0
     && Number.isSafeInteger(item.total) && Number(item.total) >= Number(item.count)
+    && item.total === declaredTotal
     && ["high", "medium", "low"].includes(String(item.confidence))
     && meetsConfidenceFloor(Number(item.count), Number(item.total),
       item.confidence as FindingConfidence)
