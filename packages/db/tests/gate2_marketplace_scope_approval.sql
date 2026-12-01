@@ -3,14 +3,14 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 -- Four parent-erasure assertions run inside a rolled-back savepoint. Keep the
 -- outer plan explicit so rolling back that fixture cannot shrink finish().
-select plan(42);
+select plan(47);
 
 update public.studies set state = 'draft', target_completes = 10,
     length_minutes = 15, deadline_at = null
 where id = '90600000-0000-4000-8000-000000000001';
 insert into public.brief_versions (study_id, version, brief_json, created_by)
 values ('90600000-0000-4000-8000-000000000001', 1,
-    '{"targetCompletes":10,"coreQuestions":["First question?","Second question?","Third question?","Fourth question?"]}',
+    '{"targetCompletes":10,"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."],"coreQuestions":["First question?","Second question?","Third question?","Fourth question?"]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 values ('90600000-0000-4000-8000-000000000001', 1, 'First question?'),
@@ -156,6 +156,13 @@ select is(public.read_gate2_marketplace_scope_draft(
     '90600000-0000-4000-8000-000000000001') ->> 'guideDigest',
     (select guide_digest from scope_review),
     'researcher reads the canonical digest for explicit confirmation');
+select is(public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001') ->> 'decision',
+    'Which meal choice is easier?', 'researcher reviews the stored decision');
+select is(public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001') -> 'hypotheses',
+    '["A clear choice reduces hesitation."]'::jsonb,
+    'researcher reviews the stored hypothesis before approval');
 select is(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     repeat('a', 64), (select criteria_digest from scope_review),
@@ -237,6 +244,23 @@ create temporary table five_question_review as select
     public.gate2_criteria_digest('a9c40000-0000-4000-8000-000000000001') as criteria_digest,
     clock_timestamp() + interval '3 days' as deadline_at;
 grant select on five_question_review to authenticated;
+select is(internal.gate2_report_ready_brief(
+    'a9c40000-0000-4000-8000-000000000001', 1), false,
+    'incomplete legacy brief is not report-ready');
+set local role authenticated;
+select is(public.approve_gate2_marketplace_scope(
+    'a9c40000-0000-4000-8000-000000000001', 1,
+    (select guide_digest from five_question_review),
+    (select criteria_digest from five_question_review),
+    (select deadline_at from five_question_review)), false,
+    'AAL2 cannot approve a brief without decision and hypotheses');
+reset role;
+update public.brief_versions set brief_json = brief_json ||
+    '{"decision":"Which choice is easier?","hypotheses":["A clear choice reduces hesitation."]}'::jsonb
+where study_id = 'a9c40000-0000-4000-8000-000000000001';
+select is(internal.gate2_report_ready_brief(
+    'a9c40000-0000-4000-8000-000000000001', 1), true,
+    'complete frozen brief becomes eligible for approval');
 set local role authenticated;
 select ok(public.approve_gate2_marketplace_scope(
     'a9c40000-0000-4000-8000-000000000001', 1,

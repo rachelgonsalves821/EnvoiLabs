@@ -17,7 +17,7 @@ update public.studies set state = 'brief_ready', target_completes = 10,
 where id = '90600000-0000-4000-8000-000000000001';
 insert into public.brief_versions (study_id, version, brief_json, created_by)
 values ('90600000-0000-4000-8000-000000000001', 1,
-    '{"targetCompletes":10,"coreQuestions":["Marketplace question 1","Marketplace question 2","Marketplace question 3","Marketplace question 4","Marketplace question 5"]}',
+    '{"targetCompletes":10,"decision":"Which marketplace choice is easier?","hypotheses":["A clear choice reduces hesitation."],"coreQuestions":["Marketplace question 1","Marketplace question 2","Marketplace question 3","Marketplace question 4","Marketplace question 5"]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 select '90600000-0000-4000-8000-000000000001', position,
@@ -196,7 +196,7 @@ values ('a9d00000-0000-4000-8000-000000000001',
     'Next version synthetic study', 'draft', 10, 10);
 insert into public.brief_versions (study_id, version, brief_json, created_by)
 values ('a9d00000-0000-4000-8000-000000000001', 1,
-    '{"targetCompletes":10,"coreQuestions":["Next question 1","Next question 2","Next question 3","Next question 4","Next question 5"]}',
+    '{"targetCompletes":10,"decision":"Which next choice is easier?","hypotheses":["A clear choice reduces hesitation."],"coreQuestions":["Next question 1","Next question 2","Next question 3","Next question 4","Next question 5"]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 select 'a9d00000-0000-4000-8000-000000000001', position,

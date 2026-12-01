@@ -13,10 +13,18 @@ describe("Gate 2 additive contracts", () => {
   it("accepts 4–10 marketplace questions and at least ten respondents", () => {
     const draft = CreateMarketplaceStudyRequestSchema.parse(example(CreateMarketplaceStudyRequestSchema));
     expect(draft.coreQuestions).toHaveLength(5);
+    expect(draft.hypotheses).toHaveLength(1);
     expect(CreateMarketplaceStudyRequestSchema.safeParse({ ...draft,
       coreQuestions: draft.coreQuestions.slice(0, 4) }).success).toBe(true);
     for (const invalid of [
       { ...draft, targetCompletes: 9 },
+      { ...draft, decision: undefined },
+      { ...draft, decision: "" },
+      { ...draft, decision: "   " },
+      { ...draft, hypotheses: undefined },
+      { ...draft, hypotheses: [] },
+      { ...draft, hypotheses: ["   "] },
+      { ...draft, hypotheses: ["A", "B", "C", "D", "E", "F"] },
       { ...draft, coreQuestions: draft.coreQuestions.slice(0, 3) },
       { ...draft, coreQuestions: Array.from({ length: 11 }, (_, i) => `Question ${i + 1}?`) },
     ]) expect(CreateMarketplaceStudyRequestSchema.safeParse(invalid).success).toBe(false);

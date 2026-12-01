@@ -21,7 +21,9 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
   const [saved, setSaved] = useState<{ title: string; target: number;
     questionCount: number; study: StudyMutationResponse }>();
   const [questionCount, setQuestionCount] = useState(checkoutEnabled ? 5 : 4);
+  const [hypothesisCount, setHypothesisCount] = useState(1);
   const questionNumbers = Array.from({ length: questionCount }, (_, index) => index + 1);
+  const hypothesisNumbers = Array.from({ length: hypothesisCount }, (_, index) => index + 1);
   const [feasibility, setFeasibility] = useState<ReturnType<typeof MarketplaceFeasibilitySchema.parse>>();
   const [scopeDraft, setScopeDraft] = useState<ReturnType<typeof MarketplaceScopeDraftSchema.parse>>();
   const [deadlineInput, setDeadlineInput] = useState("");
@@ -51,6 +53,11 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         text: form.get(`criterion-${number}`),
       })),
       coreQuestions: questionNumbers.map((number) => form.get(`question-${number}`)?.toString().trim()),
+      ...(checkoutEnabled ? {
+        decision: form.get("decision")?.toString().trim(),
+        hypotheses: hypothesisNumbers.map((number) =>
+          form.get(`hypothesis-${number}`)?.toString().trim()),
+      } : {}),
     });
     if (!draft.success || (checkoutEnabled && draft.data.targetCompletes < 10)
       || new Set(draft.data.criteria.map(({ text }) => text)).size !== criterionNumbers.length) {
@@ -260,6 +267,10 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
               <p>{copy.scopeQuestions}</p>
               <ol>{scopeDraft.coreQuestions.map((question, index) =>
                 <li key={index}>{question}</li>)}</ol>
+              <p>{copy.scopeDecision}: {scopeDraft.decision}</p>
+              <p>{copy.scopeHypotheses}</p>
+              <ol>{scopeDraft.hypotheses.map((hypothesis, index) =>
+                <li key={index}>{hypothesis}</li>)}</ol>
               <label htmlFor="scope-deadline">{copy.scopeDeadline}</label>
               <input id="scope-deadline" type="datetime-local" required
                 value={deadlineInput} onChange={(event) => setDeadlineInput(event.target.value)} />
@@ -307,6 +318,7 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
             setError(undefined); setSaved(undefined); setFeasibility(undefined);
             setScopeDraft(undefined); setDeadlineInput(""); setCheckout(undefined);
             setQuestionCount(checkoutEnabled ? 5 : 4);
+            setHypothesisCount(1);
           }}>
             {copy.another}
           </Button>
@@ -362,6 +374,25 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
               {copy.removeQuestion}</Button>
           </div>}
         </fieldset>
+        {checkoutEnabled && <fieldset className={styles.group}>
+          <legend>{copy.researchDecision}</legend>
+          <p>{copy.researchDecisionHint}</p>
+          <Field id="decision" name="decision" label={copy.decisionQuestion} required />
+          {hypothesisNumbers.map((number) =>
+            <Field key={number} id={`hypothesis-${number}`}
+              name={`hypothesis-${number}`}
+              label={`${copy.hypothesis} ${number}`} required />)}
+          <div className={styles.savedActions}>
+            <Button type="button" variant="secondary"
+              disabled={hypothesisCount >= 5 || saving}
+              onClick={() => setHypothesisCount((count) => Math.min(5, count + 1))}>
+              {copy.addHypothesis}</Button>
+            <Button type="button" variant="secondary"
+              disabled={hypothesisCount <= 1 || saving}
+              onClick={() => setHypothesisCount((count) => Math.max(1, count - 1))}>
+              {copy.removeHypothesis}</Button>
+          </div>
+        </fieldset>}
         {error && <p role="alert" className={styles.error}>{error}</p>}
         <div><Button type="submit">{saving ? copy.saving : copy.save}</Button></div>
       </fieldset>

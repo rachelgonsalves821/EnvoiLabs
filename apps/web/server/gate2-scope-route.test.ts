@@ -64,6 +64,8 @@ describe("researcher marketplace scope confirmation", () => {
       criteriaDigest,
       targetCompletes: 10, coreQuestionCount: 4, lengthMinutes: 15,
       coreQuestions: ["First?", "Second?", "Third?", "Fourth?"],
+      decision: "Which option reduces hesitation?",
+      hypotheses: ["A clear first choice reduces hesitation."],
       criteria: [{ kind: "must", text: "Currently a student",
         attributeKey: "student", operator: "eq", value: true }],
       deadlineAt: null };
@@ -72,6 +74,8 @@ describe("researcher marketplace scope confirmation", () => {
     expect(current.status).toBe(200);
     expect(current.headers.get("cache-control")).toBe("private, no-store");
     expect(await current.json()).toEqual(scope);
+    rpc.mockResolvedValueOnce({ data: { ...scope, hypotheses: [] }, error: null });
+    expect((await get()).status).toBe(404);
     rpc.mockResolvedValueOnce({ data: true, error: null });
     const approved = await post();
     expect(approved.status).toBe(200);
