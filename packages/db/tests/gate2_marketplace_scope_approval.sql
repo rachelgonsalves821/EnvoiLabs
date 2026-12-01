@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 -- Four parent-erasure assertions run inside a rolled-back savepoint. Keep the
 -- outer plan explicit so rolling back that fixture cannot shrink finish().
-select plan(47);
+select plan(54);
 
 update public.studies set state = 'draft', target_completes = 10,
     length_minutes = 15, deadline_at = null
@@ -121,6 +121,56 @@ where id = '90600000-0000-4000-8000-000000000001';
 select throws_ok($$update public.studies set state = 'fielding'
     where id = '90600000-0000-4000-8000-000000000001'$$,
     '23514', null, 'direct fielding transition cannot bypass missing approval');
+-- A payment observed under the older release does not create a review
+-- receipt. It must remain refundable at the frozen price after cancellation.
+insert into public.gate2_payment_events (quote_id, study_id,
+    provider_checkout_id, provider_event_id, event_kind, amount_cents,
+    currency, provider_observed_at)
+select quote.id, quote.study_id, 'cs_test_preapproval',
+    'paid:preapproval', 'paid', quote.total_cents,
+    'usd', clock_timestamp()
+from public.gate2_quote_snapshots as quote
+where quote.study_id = '90600000-0000-4000-8000-000000000001';
+set local role service_role;
+select is(public.launch_gate2_paid_study_checked(
+    '90600000-0000-4000-8000-000000000001',
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    'paid:preapproval'), false,
+    'paid legacy quote with incomplete brief still cannot enter fielding');
+reset role;
+update public.studies set state = 'closed'
+where id = '90600000-0000-4000-8000-000000000001';
+set local role service_role;
+select is((public.reserve_gate2_unfilled_slot_refund(
+    '90600000-0000-4000-8000-000000000001',
+    (select id from public.gate2_quote_snapshots
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    '90200000-0000-4000-8000-000000000001') ->> 'amountCents')::integer,
+    8000, 'closed legacy study can reserve its original frozen-price refund');
+select is((select count(*) from public.gate2_refund_reservations
+    where study_id = '90600000-0000-4000-8000-000000000001'),
+    1::bigint, 'legacy refund reservation remains a single durable ledger row');
+select is(public.claim_gate2_refund_intent(
+    (select id from public.gate2_refund_reservations
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    '90200000-0000-4000-8000-000000000001') ->> 'status',
+    'create', 'old-release paid quote can claim one synthetic refund intent');
+select ok(public.record_gate2_refund_observation(
+    (select id from public.gate2_refund_reservations
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    're_test_legacy_scope', 'pending', 8000, clock_timestamp()),
+    'legacy refund keeps its original amount in a pending observation');
+select ok(public.record_gate2_refund_observation(
+    (select id from public.gate2_refund_reservations
+        where study_id = '90600000-0000-4000-8000-000000000001'),
+    're_test_legacy_scope', 'succeeded', 8000, clock_timestamp()),
+    'legacy refund can settle without a fabricated brief approval');
+select is((select count(*) from internal.gate2_refund_events
+    where reservation_id = (select id from public.gate2_refund_reservations
+        where study_id = '90600000-0000-4000-8000-000000000001')),
+    2::bigint, 'pending and settled observations share one refund identity');
+reset role;
 rollback to savepoint quote_without_approval;
 
 set local request.jwt.claims =
