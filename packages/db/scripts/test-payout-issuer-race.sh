@@ -27,35 +27,35 @@ cat >"$work/setup.sql" <<'SQL'
 -- leave a valid invite for the same (study, respondent) unique key.
 insert into public.studies (id, organization_id, title, state,
   target_completes, length_minutes, deadline_at)
-values ('a9900000-0000-4000-8000-000000000001',
+values ('a9970000-0000-4000-8000-000000000001',
   '90100000-0000-4000-8000-000000000001',
   'Fictional payout issuer race', 'fielding', 10, 10,
   clock_timestamp() + interval '3 days');
 insert into public.invites (id, study_id, respondent_id, state, reward_cents, expires_at)
-select format('a9930000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  'a9900000-0000-4000-8000-000000000001',
+select format('a9971000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+  'a9970000-0000-4000-8000-000000000001',
   format('90500000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   'accepted', 1000,
   clock_timestamp() + interval '1 day'
 from generate_series(1, 2) as n;
 insert into public.sessions (id, invite_id, study_id, state)
-select format('a9940000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  format('a9930000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  'a9900000-0000-4000-8000-000000000001', 'quality_hold'
+select format('a9972000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+  format('a9971000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+  'a9970000-0000-4000-8000-000000000001', 'quality_hold'
 from generate_series(1, 2) as n;
 insert into public.payouts (id, session_id, respondent_id,
   amount_cents, idempotency_key)
-select format('a9950000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  format('a9940000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+select format('a9973000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+  format('a9972000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   format('90500000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   1000,
-  'payout:a9940000-0000-4000-8000-' || lpad(n::text, 12, '0')
+  'payout:a9972000-0000-4000-8000-' || lpad(n::text, 12, '0')
 from generate_series(1, 2) as n;
 insert into internal.gate2_sandbox_visa_intents (payout_id, session_id,
   respondent_id, amount_cents, recipient_name, recipient_email, country,
   product_id, verification_receipt, catalog_receipt)
-select format('a9950000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
-  format('a9940000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+select format('a9973000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
+  format('a9972000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   format('90500000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
   1000,
   'Fictional Race Person', 'race@example.test', 'US', 'sandbox_visa',
@@ -70,7 +70,7 @@ cat >"$work/first.sql" <<SQL
 begin;
 set local role gate2_fictional_issuer;
 select public.claim_gate2_payout_issuer(
-  'a9950000-0000-4000-8000-000000000001', 'fictional');
+  'a9973000-0000-4000-8000-000000000001', 'fictional');
 \! touch '$work/first-holds-lock'
 \! sh -c 'while [ ! -f "$work/release-first" ]; do sleep 0.05; done'
 commit;
@@ -85,7 +85,7 @@ if [[ ! -f "$work/first-holds-lock" ]] || [[ $(tail -n 1 "$work/first.out") != t
 fi
 PGAPPNAME=envoi_real_issuer_waiter psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "set role service_role; select public.claim_gate2_payout_issuer(
-    'a9950000-0000-4000-8000-000000000001', 'test_provider');" \
+    'a9973000-0000-4000-8000-000000000001', 'test_provider');" \
   >"$work/second.out" 2>"$work/second.err" & second_pid=$!
 observed=0
 for _ in $(seq 1 100); do
@@ -112,7 +112,7 @@ cat >"$work/second-first.sql" <<SQL
 begin;
 set local role service_role;
 select public.claim_gate2_payout_issuer(
-  'a9950000-0000-4000-8000-000000000002', 'test_provider');
+  'a9973000-0000-4000-8000-000000000002', 'test_provider');
 \! touch '$work/second-first-holds-lock'
 \! sh -c 'while [ ! -f "$work/release-second" ]; do sleep 0.05; done'
 commit;
@@ -128,7 +128,7 @@ if [[ ! -f "$work/second-first-holds-lock" ]] ||
 fi
 PGAPPNAME=envoi_fictional_issuer_waiter psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "set role gate2_fictional_issuer; select public.claim_gate2_payout_issuer(
-    'a9950000-0000-4000-8000-000000000002', 'fictional');" \
+    'a9973000-0000-4000-8000-000000000002', 'fictional');" \
   >"$work/marker-second.out" 2>"$work/marker-second.err" & second_pid=$!
 observed=0
 for _ in $(seq 1 100); do
@@ -157,7 +157,7 @@ cat >"$work/create-first.sql" <<SQL
 begin;
 set local role gate2_fictional_issuer;
 select public.claim_gate2_sandbox_payout_create(
-  'a9950000-0000-4000-8000-000000000001');
+  'a9973000-0000-4000-8000-000000000001');
 \! touch '$work/create-first-holds-lock'
 \! sh -c 'while [ ! -f "$work/release-create" ]; do sleep 0.05; done'
 commit;
@@ -173,7 +173,7 @@ if [[ ! -f "$work/create-first-holds-lock" ]] ||
 fi
 PGAPPNAME=envoi_payout_create_waiter psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
   "set role gate2_fictional_issuer; select public.claim_gate2_sandbox_payout_create(
-    'a9950000-0000-4000-8000-000000000001');" \
+    'a9973000-0000-4000-8000-000000000001');" \
   >"$work/create-second.out" 2>"$work/create-second.err" & second_pid=$!
 observed=0
 for _ in $(seq 1 100); do
@@ -195,7 +195,7 @@ first_pid=''; second_pid=''
 if [[ $(tail -n 1 "$work/create-second.out") != f ]] ||
   [[ $(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
     "select count(*) from internal.gate2_sandbox_payout_create_claims
-      where payout_id = 'a9950000-0000-4000-8000-000000000001'") != 1 ]]; then
+      where payout_id = 'a9973000-0000-4000-8000-000000000001'") != 1 ]]; then
   printf 'Competing payout create escaped its one-time claim.\n' >&2; exit 1
 fi
 printf 'Observed one durable payout create claim across two workers.\n'
