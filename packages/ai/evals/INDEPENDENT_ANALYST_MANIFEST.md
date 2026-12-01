@@ -3,27 +3,37 @@
 The acceptance corpus is intentionally **empty** in this repository. The
 neutral reader is `run-independent-analyst-manifest.mjs`; it takes four private
 JSON files in order: manifest, current qualified sources, independent human
-labels, and separately produced report results. Keep these files in a
+labels, and separately produced report results, followed by the **previously
+frozen** SHA-256 of `JSON.stringify(parsedManifest)`. Record that digest in a
+separate restricted receipt before scoring; a digest generated from a changed
+manifest at scoring time does not establish a freeze. Keep these files in a
 restricted evaluation store, never in Git or shared logs.
 
-The manifest is version 1 with `corpusKind: "independent-heldout"`, a random
+The manifest is version 2 with `corpusKind: "independent-heldout"`, a random
 `corpusReceiptId`, freeze time, one pinned model and prompt version, and
 exactly ten distinct study entries. Each entry binds `studyId`, a current
 source-set digest and source receipt ID, an independent label digest and label
-receipt ID, and `approvedRespondentCount` (at least ten). Source rows contain
-the exact redacted text, immutable transcript/source UUIDs and study ID.
-Labels contain one independently adjudicated count and denominator per theme
-position plus reviewer receipt ID. Every label denominator must equal the
-frozen approved respondent count. Result rows contain a random result receipt,
+receipt ID, `approvedRespondentCount` (at least ten), the exact distinct
+`approvedRespondentIds`, and four to ten frozen `guideQuestionIds`. Source rows
+contain the exact redacted text, immutable transcript/source UUIDs, respondent
+ID, question ID and study ID. Exactly one source for every approved respondent
+and guide question pair is required. Labels contain one independently
+adjudicated count and denominator per theme position, complete distinct
+`supportingRespondentIds` and `contradictingRespondentIds`, plus reviewer
+receipt ID. The hand count must equal the complete supporter list; every label
+denominator must equal the frozen approved respondent count. A supporting or
+contradicting public quote must resolve to the matching side's labeled
+respondent, version and exact Unicode source span. Result rows contain a random result receipt,
 `ready | withheld | error`, a provider receipt ID for a ready result, and
 the actual qualified public V2 report JSON (or null for withheld/error).
 
-Scored threshold: ten studies, at least one theme and quote, **100% exact
+Scored threshold: ten studies, a matching pre-frozen manifest digest, complete
+approved respondent-by-question source grids, at least one theme and quote, **100% exact
 Unicode spans against the immutable versioned source**, every theme count
 within **±1** of its independent label, and every total exactly equal to the
 approved population. Withheld/error rows remain in the denominator and make
 the scored threshold fail. Duplicate IDs/receipts, changed digests, missing
-labels/provenance, private fields in report JSON, development metadata and
+labels/provenance, unsupported quote-side membership, private fields in report JSON, development metadata and
 fewer than ten studies are rejected. The reader prints aggregate counts only,
 without text, study IDs, labels or paths.
 

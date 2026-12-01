@@ -1,16 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { scoreIndependentAnalystManifest } from "./independent-analyst-manifest.mjs";
 
-const files = process.argv.slice(2);
-if (files.length !== 4) {
-  console.error("Usage: node run-independent-analyst-manifest.mjs manifest.json sources.json labels.json results.json");
+const [manifestFile, sourcesFile, labelsFile, resultsFile,
+  frozenManifestDigest] = process.argv.slice(2);
+if (process.argv.length !== 7 || !/^[a-f0-9]{64}$/.test(frozenManifestDigest ?? "")) {
+  console.error("Usage: node run-independent-analyst-manifest.mjs manifest.json sources.json labels.json results.json frozen-manifest-sha256");
   process.exit(2);
 }
 try {
-  const [manifest, sources, labels, results] = await Promise.all(files.map(
+  const [manifest, sources, labels, results] = await Promise.all([
+    manifestFile, sourcesFile, labelsFile, resultsFile].map(
     async (file) => JSON.parse(await readFile(file, "utf8"))));
   const report = scoreIndependentAnalystManifest(manifest, sources, labels,
-    results);
+    results, frozenManifestDigest);
   console.log(JSON.stringify(report, null, 2));
   if (!report.scoredRubricPass) process.exitCode = 1;
 } catch {

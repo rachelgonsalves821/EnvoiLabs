@@ -7,6 +7,11 @@ const record = (value) => value !== null && typeof value === "object" && !Array.
 const exact = (value, keys) => record(value)
   && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
 const hash = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const digestAnalystManifest = (manifest) => hash(manifest);
+const distinctIds = (rows, minimum, maximum = Infinity) => Array.isArray(rows)
+  && rows.length >= minimum && rows.length <= maximum
+  && rows.every((value) => typeof value === "string" && uuid.test(value))
+  && new Set(rows.map((value) => value.toLowerCase())).size === rows.length;
 
 function index(rows, name) {
   if (!Array.isArray(rows) || rows.length !== 10) throw new Error(`${name}: ten studies required`);
@@ -23,19 +28,26 @@ function index(rows, name) {
 export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
   if (!uuid.test(studyId) || !Array.isArray(sources) || sources.length === 0
     || !sources.every((source) => exact(source,
-      ["studyId", "transcriptId", "sourceVersion", "redactedText"])
+      ["studyId", "transcriptId", "sourceVersion", "respondentId",
+        "questionId", "redactedText"])
       && source.studyId === studyId && uuid.test(source.transcriptId)
-      && uuid.test(source.sourceVersion) && typeof source.redactedText === "string"
+      && uuid.test(source.sourceVersion) && uuid.test(source.respondentId)
+      && uuid.test(source.questionId)
+      && typeof source.redactedText === "string"
       && !!source.redactedText.trim())
     || new Set(sources.map((source) => source.transcriptId.toLowerCase())).size
       !== sources.length
     || !Array.isArray(labels) || labels.length === 0
     || !labels.every((label) => exact(label,
-      ["position", "handCount", "handTotal"])
+      ["position", "handCount", "handTotal", "supportingRespondentIds",
+        "contradictingRespondentIds"])
       && Number.isSafeInteger(label.position) && label.position > 0
       && Number.isSafeInteger(label.handCount) && label.handCount > 0
       && Number.isSafeInteger(label.handTotal)
-      && label.handTotal >= label.handCount)
+      && label.handTotal >= label.handCount
+      && distinctIds(label.supportingRespondentIds, 1)
+      && label.supportingRespondentIds.length === label.handCount
+      && distinctIds(label.contradictingRespondentIds, 0))
     || new Set(labels.map((label) => label.position)).size !== labels.length
     || !exact(result, ["studyId", "status", "resultReceiptId",
       "providerReceiptId", "report"])
@@ -79,7 +91,10 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
     if (theme.total === label.handTotal) totalsMatched++;
     const seenQuotes = new Set();
     let distinctQuotes = true;
-    for (const quote of [...theme.supportingQuotes, ...theme.contradictingQuotes]) {
+    for (const [sideQuotes, members] of [
+      [theme.supportingQuotes, label.supportingRespondentIds],
+      [theme.contradictingQuotes, label.contradictingRespondentIds],
+    ]) for (const quote of sideQuotes) {
       quotes++;
       if (!record(quote) || !exact(quote, ["studyId", "transcriptId",
         "sourceVersion", "startChar", "endChar", "exactText", "confidence"])) continue;
@@ -88,8 +103,12 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
         quote.exactText]);
       if (seenQuotes.has(key)) distinctQuotes = false;
       seenQuotes.add(key);
+      const source = sources.find((row) => row.transcriptId === quote.transcriptId
+        && row.sourceVersion === quote.sourceVersion);
       const proposed = { ...quote, rationale: "evaluation-only" };
-      if (verifyEvidence(studyId, [proposed], sources.map((source) => ({
+      if (source && members.some((id) => id.toLowerCase()
+        === source.respondentId.toLowerCase())
+        && verifyEvidence(studyId, [proposed], sources.map((source) => ({
         ...source, published: true, withdrawn: false })))[0]?.action === "accept")
         exactQuotes++;
     }
@@ -104,10 +123,10 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
 
 /** A neutral scorer. Syntactic receipts do not prove independent provenance. */
 export function scoreIndependentAnalystManifest(manifest, sourceRows, labelRows,
-  resultRows) {
+  resultRows, frozenManifestDigest) {
   if (!exact(manifest, ["version", "corpusKind", "corpusReceiptId",
     "frozenAt", "model", "promptVersion", "studies"])
-    || manifest.version !== 1 || manifest.corpusKind !== "independent-heldout"
+    || manifest.version !== 2 || manifest.corpusKind !== "independent-heldout"
     || !uuid.test(manifest.corpusReceiptId)
     || typeof manifest.frozenAt !== "string"
     || !Number.isFinite(Date.parse(manifest.frozenAt))
@@ -116,6 +135,9 @@ export function scoreIndependentAnalystManifest(manifest, sourceRows, labelRows,
     || /fictional|synthetic|fixture|development/i.test(`${manifest.model} ${manifest.promptVersion}`))
     throw new Error("Independent corpus provenance required");
   const studies = index(manifest.studies, "manifest");
+  if (!digest.test(frozenManifestDigest)
+    || digestAnalystManifest(manifest) !== frozenManifestDigest)
+    throw new Error("Frozen independent manifest receipt required");
   const sources = index(sourceRows, "sources");
   const labels = index(labelRows, "labels");
   const results = index(resultRows, "results");
@@ -128,11 +150,15 @@ export function scoreIndependentAnalystManifest(manifest, sourceRows, labelRows,
     const source = sources.get(id); const label = labels.get(id);
     const result = results.get(id);
     if (!exact(entry, ["studyId", "sourceDigest", "labelDigest",
-      "sourceReceiptId", "labelReceiptId", "approvedRespondentCount"])
+      "sourceReceiptId", "labelReceiptId", "approvedRespondentCount",
+      "approvedRespondentIds", "guideQuestionIds"])
       || !source || !label || !result
       || !uuid.test(entry.sourceReceiptId) || !uuid.test(entry.labelReceiptId)
       || !Number.isSafeInteger(entry.approvedRespondentCount)
       || entry.approvedRespondentCount < 10
+      || !distinctIds(entry.approvedRespondentIds, 10)
+      || entry.approvedRespondentIds.length !== entry.approvedRespondentCount
+      || !distinctIds(entry.guideQuestionIds, 4, 10)
       || !digest.test(entry.sourceDigest) || !digest.test(entry.labelDigest)
       || !exact(source, ["studyId", "sources"])
       || !exact(label, ["studyId", "labels", "reviewerReceiptId"])
@@ -142,6 +168,23 @@ export function scoreIndependentAnalystManifest(manifest, sourceRows, labelRows,
       || label.labels.some((item) => item.handTotal
         !== entry.approvedRespondentCount))
       throw new Error("Missing or changed independent study provenance");
+    const approved = new Set(entry.approvedRespondentIds.map((id) => id.toLowerCase()));
+    const questions = new Set(entry.guideQuestionIds.map((id) => id.toLowerCase()));
+    const expectedPairs = approved.size * questions.size;
+    const pairs = new Set();
+    if (source.sources.length !== expectedPairs) throw new Error("Incomplete source population");
+    for (const row of source.sources) {
+      const respondent = String(row.respondentId).toLowerCase();
+      const question = String(row.questionId).toLowerCase();
+      const pair = `${respondent}:${question}`;
+      if (!approved.has(respondent) || !questions.has(question) || pairs.has(pair))
+        throw new Error("Incomplete source population");
+      pairs.add(pair);
+    }
+    if (label.labels.some((item) => !item.supportingRespondentIds.every((id) =>
+      approved.has(id.toLowerCase())) || !item.contradictingRespondentIds.every(
+      (id) => approved.has(id.toLowerCase()))))
+      throw new Error("Unapproved independent label member");
     for (const receipt of [entry.sourceReceiptId, entry.labelReceiptId,
       label.reviewerReceiptId, result.resultReceiptId,
       result.providerReceiptId].filter(Boolean)) {
@@ -166,6 +209,7 @@ export function scoreIndependentAnalystManifest(manifest, sourceRows, labelRows,
     if (scored.passed) passedStudies++;
   }
   return { mode: "independent-analyst-manifest-scoring", sampleSize: 10,
+    frozenManifestDigest,
     outcomes, passedStudies, themes, quotes, exactQuotes, countsWithinOne,
     totalsMatched, scoredRubricPass: passedStudies === 10
       && quotes > 0 && exactQuotes === quotes && countsWithinOne === themes
