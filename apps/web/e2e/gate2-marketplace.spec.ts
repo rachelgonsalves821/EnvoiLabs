@@ -314,6 +314,16 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       });
       expect(matched.error).toBeNull();
       expect(matched.data).toMatchObject({ created: 10, remaining: 0 });
+      const paymentReceiptResponse = await page.request.get(
+        `/api/researcher/studies/${study.data.id}/receipt`);
+      expect(paymentReceiptResponse.status()).toBe(200);
+      const paymentCache = paymentReceiptResponse.headers()["cache-control"]?.toLowerCase() ?? "";
+      expect(paymentCache).toContain("private");
+      expect(paymentCache).toContain("no-store");
+      expect(await paymentReceiptResponse.json()).toMatchObject({
+        studyId: study.data.id, quoteId: prepared.quote.id,
+        simulationProvenance: "fictional",
+      });
       await page.goto(`/app/studies/${study.data.id}`);
       await page.setViewportSize({ width: 320, height: 740 });
       await page.reload();

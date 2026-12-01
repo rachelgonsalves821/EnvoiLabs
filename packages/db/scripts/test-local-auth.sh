@@ -141,6 +141,10 @@ export ENVOI_GATE2_SCREENING_SHEET_ENABLED=true
 export ENVOI_GATE2_SCREENING_VOICE_ENABLED=true
 export ENVOI_GATE2_EARNINGS_ENABLED=true
 export ENVOI_MARKETPLACE_FEASIBILITY_ENABLED=true
+# The marketplace fixture creates only a fictional Checkout session and paid
+# observation. Its signed-in receipt route must be available for the simulated
+# payment label assertion on this verified disposable loopback project.
+export ENVOI_GATE2_TEST_CHECKOUT_ENABLED=true
 
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
   printf '::add-mask::%s\n' "$SUPABASE_PUBLISHABLE_KEY" "$SUPABASE_SERVICE_ROLE_KEY"
