@@ -9,6 +9,9 @@ export function claimCountLanguageConsistent(claim: string, count: number,
   if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total)
     || !Number.isSafeInteger(contraryCount) || count < 1 || total < count
     || contraryCount < 0) return false;
+  // This contract has only the whole-study population. Segment membership
+  // needs its own frozen denominator and source receipt before publication.
+  if (/^\s*among\b/iu.test(claim)) return false;
   const allCount = /^\s*all\s+(\d{1,5})\s+(?:respondents|participants|interviewees)\b/iu
     .exec(claim);
   if (allCount && Number(allCount[1]) !== total) return false;

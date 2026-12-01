@@ -95,3 +95,23 @@ it("requires an explicit half-respondent claim to match the frozen five-of-ten c
   expect(await exportCurrentReport({ readCurrent: async () => report },
     report.studyId)).toBeNull();
 });
+
+it("withholds a segment claim without frozen segment membership", async () => {
+  const { sourceRows } = syntheticHeldoutSources();
+  const report = structuredClone(syntheticHeldoutResults(sourceRows)[0]!.report!);
+  const theme = report.summary.themes[0]!;
+  const quote = theme.supportingQuotes[0]!;
+  const source = sourceRows[0]!.sources.find((row) =>
+    row.transcriptId === quote.transcriptId && row.sourceVersion === quote.sourceVersion)!;
+  expect(Array.from(source.redactedText).slice(quote.startChar, quote.endChar).join(""))
+    .toBe(quote.exactText);
+  expect(theme.count).toBe(4);
+  expect(theme.total).toBe(10);
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("ready");
+  theme.claim = "Among late-night buyers, 4 of 10 respondents found delivery updates useful.";
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("withheld");
+  expect(await exportCurrentReport({ readCurrent: async () => report },
+    report.studyId)).toBeNull();
+});

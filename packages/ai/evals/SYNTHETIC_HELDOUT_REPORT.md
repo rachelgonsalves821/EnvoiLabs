@@ -97,3 +97,12 @@ deliberate +1 reported count: “Half of respondents found clear pickup signs
 useful” is readable at 5/10, but the same words at 6/10 withhold view and CSV.
 This explicit half-population check is arithmetic only; the frozen fake result
 and its 3/10 corpus score are unchanged.
+
+Case 1's exact versioned source quote and 4/10 whole-study count can be made
+to look like a segment result by changing only the claim to “Among late-night
+buyers, 4 of 10 respondents ...”. The current frozen analysis and public V2
+contract carry no verified late-night-buyer membership or segment denominator.
+The consumer now withholds explicit leading “Among ...” claims rather than
+presenting a whole-study count as a segment cut. This limited text guard does
+not validate every possible segment wording; a trusted segment receipt and
+locked publisher predicate are required before PRD segment cuts can ship.
