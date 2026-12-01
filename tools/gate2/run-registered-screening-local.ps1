@@ -136,15 +136,45 @@ if ($endpoint.StatusCode -ne 200 -or $sdk.mode -ne 'dev' -or
     $sdk.function_count -lt 1) {
   throw 'The built app does not advertise the local Inngest route.'
 }
+function Set-Gate2QueueRecoveryState {
+  param([ValidateSet('pending','running','stopped')][string]$State,
+    [int]$QueuePid = 0, [string]$QueueStartUtc = '')
+  $marker = Get-Content -LiteralPath $recoveryPath -Raw |
+    ConvertFrom-Json -DateKind String
+  if ($marker.projectId -ne $projectId -or
+      $marker.sourceCommit -ne $head -or
+      [int]$marker.webPid -ne [int]$ownedApp.webPid -or
+      $marker.webStartUtc -ne $ownedApp.webStartUtc -or
+      $marker.webLaunchState -ne 'running') {
+    throw 'The owned app recovery receipt changed before queue handoff.'
+  }
+  $previousState = [string]$marker.queueLaunchState
+  if (($State -eq 'pending' -and $previousState -notin @('', 'stopped')) -or
+      ($State -eq 'running' -and $previousState -ne 'pending') -or
+      ($State -eq 'stopped' -and
+        ($previousState -ne 'running' -or
+          [int]$marker.queuePid -ne $QueuePid -or
+          $marker.queueStartUtc -ne $QueueStartUtc))) {
+    throw 'The queue recovery state changed unexpectedly.'
+  }
+  $marker | Add-Member -NotePropertyName queueLaunchState -NotePropertyValue $State -Force
+  $marker | Add-Member -NotePropertyName queuePid -NotePropertyValue $(if ($State -eq 'running') { $QueuePid } else { 0 }) -Force
+  $marker | Add-Member -NotePropertyName queueStartUtc -NotePropertyValue $(if ($State -eq 'running') { $QueueStartUtc } else { '' }) -Force
+  $marker | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+}
 $queue = $null
+$queueStartUtc = ''
 $previousMarker = $env:ENVOI_GATE2_SCREENING_REGISTERED
 try {
+  Set-Gate2QueueRecoveryState pending
   $queue = Start-Process -FilePath $queueCli -PassThru -WindowStyle Hidden `
     -WorkingDirectory $repo `
     -ArgumentList @('dev', '-u', 'http://127.0.0.1:3100/api/inngest',
       '--host', '127.0.0.1', '--port', '8288') `
     -RedirectStandardOutput (Join-Path $project 'screening-queue.log') `
     -RedirectStandardError (Join-Path $project 'screening-queue-error.log')
+  $queueStartUtc = (Get-Process -Id $queue.Id -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')
+  Set-Gate2QueueRecoveryState running $queue.Id $queueStartUtc
   $registered = $false
   for ($attempt = 0; $attempt -lt 60; $attempt++) {
     if ($queue.HasExited) { throw 'The local queue exited before registration.' }
@@ -182,5 +212,8 @@ try {
   if ($queue -and -not $queue.HasExited) {
     Stop-Process -Id $queue.Id -ErrorAction SilentlyContinue
     $queue.WaitForExit(5000)
+  }
+  if ($queue -and $queue.HasExited -and $queueStartUtc) {
+    Set-Gate2QueueRecoveryState stopped $queue.Id $queueStartUtc
   }
 }
