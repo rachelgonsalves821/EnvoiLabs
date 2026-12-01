@@ -9,6 +9,12 @@ export function claimCountLanguageConsistent(claim: string, count: number,
   if (!Number.isSafeInteger(count) || !Number.isSafeInteger(total)
     || !Number.isSafeInteger(contraryCount) || count < 1 || total < count
     || contraryCount < 0) return false;
-  return !isUniversalRespondentClaim(claim)
-    || (count === total && contraryCount === 0);
+  if (isUniversalRespondentClaim(claim)
+    && (count !== total || contraryCount !== 0)) return false;
+  const declaredCounts = claim.matchAll(
+    /\b(\d{1,5})\s+(?:out\s+)?of\s+(\d{1,5})\s+(?:respondents|participants|interviewees)\b/giu);
+  for (const match of declaredCounts) {
+    if (Number(match[1]) !== count || Number(match[2]) !== total) return false;
+  }
+  return true;
 }

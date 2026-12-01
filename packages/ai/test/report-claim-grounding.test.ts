@@ -18,6 +18,12 @@ it("uses the separate fictional corpus to withhold a plausible but unsupported u
     10, 10, 0)).toBe(true);
   expect(claimCountLanguageConsistent("Not every respondent found it useful",
     7, 10, 3)).toBe(true);
+  expect(claimCountLanguageConsistent("8 of 10 respondents found it useful",
+    7, 10, 3)).toBe(false);
+  expect(claimCountLanguageConsistent("7 of 10 respondents found it useful",
+    7, 10, 3)).toBe(true);
+  expect(claimCountLanguageConsistent("8 out of 10 participants found it useful",
+    7, 10, 3)).toBe(false);
   const unsupported = results[9]!.report!;
   expect((await readReportDisplay({ readCurrent: async () => unsupported },
     unsupported.studyId)).kind).toBe("withheld");
@@ -27,4 +33,9 @@ it("uses the separate fictional corpus to withhold a plausible but unsupported u
   limited.summary.themes[0]!.claim = "Some respondents found it useful.";
   expect((await readReportDisplay({ readCurrent: async () => limited },
     limited.studyId)).kind).toBe("ready");
+  limited.summary.themes[0]!.claim = "8 of 10 respondents found it useful.";
+  expect((await readReportDisplay({ readCurrent: async () => limited },
+    limited.studyId)).kind).toBe("withheld");
+  expect(await exportCurrentReport({ readCurrent: async () => limited },
+    limited.studyId)).toBeNull();
 });
