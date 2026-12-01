@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { acceptScopingTurn, type ScopingState } from "../src/scoping-flow.js";
+import { acceptScopingTurn, sizingPushback, type ScopingState } from "../src/scoping-flow.js";
+import { saveScopingTurn, type ScopingDraftStore, type VersionedScopingDraft } from "../src/scoping-draft-service.js";
 
 const reply = (briefPatch: object, message = "What would you like to learn?") => ({
   message, quickReplies: ["A recent decision", "Something else"], briefPatch,
@@ -49,5 +50,38 @@ describe("offline scoping turn boundary", () => {
     const accepted = acceptScopingTurn(state, reply({ criteria: who }));
     expect(accepted?.state.stage).toBe("targetCompletes");
     expect(accepted?.changeAnnouncement).toMatch(/no additional exclusions/u);
+  });
+
+  it("reframes market sizing without advancing or changing the brief", () => {
+    expect(sizingPushback("What percent of customers would pay?")).toMatch(/cannot estimate a market percentage/u);
+    expect(sizingPushback("How many people would buy this?")).toMatch(/Which decision/u);
+    expect(sizingPushback("How many would pay for it?")).toMatch(/cannot estimate/u);
+    expect(sizingPushback("Why did people abandon the cart?")).toBeNull();
+  });
+
+  it("commits a versioned turn once and refuses stale or changed duplicate bytes", async () => {
+    const current: VersionedScopingDraft = { studyId: "study-1", version: 0, state: initial };
+    const receipts = new Map<string, { bytes: string; draft: VersionedScopingDraft }>();
+    let version = 0;
+    const store: ScopingDraftStore = { async append(input) {
+      const existing = receipts.get(input.turnId);
+      if (existing) return existing.bytes === input.proposalBytes
+        ? { kind: "duplicate", draft: existing.draft } : { kind: "denied" };
+      if (input.expectedVersion !== version) return { kind: "stale" };
+      const draft = { studyId: input.studyId, version: ++version, state: input.accepted.state };
+      receipts.set(input.turnId, { bytes: input.proposalBytes, draft });
+      return { kind: "stored", draft };
+    } };
+    const turnId = "11111111-1111-4111-8111-111111111111";
+    const proposed = reply({ decision: "Which fee should we test?" });
+    expect((await saveScopingTurn(store, current, { researcherId: "r1", expectedVersion: 0,
+      turnId, proposed })).kind).toBe("stored");
+    expect((await saveScopingTurn(store, current, { researcherId: "r1", expectedVersion: 0,
+      turnId, proposed })).kind).toBe("duplicate");
+    expect((await saveScopingTurn(store, current, { researcherId: "r1", expectedVersion: 0,
+      turnId, proposed: reply({ decision: "Changed decision" }) })).kind).toBe("denied");
+    expect((await saveScopingTurn(store, current, { researcherId: "r1", expectedVersion: 0,
+      turnId: "22222222-2222-4222-8222-222222222222", proposed })).kind).toBe("stale");
+    expect(version).toBe(1);
   });
 });

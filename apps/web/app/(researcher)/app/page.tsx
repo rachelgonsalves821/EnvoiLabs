@@ -3,6 +3,7 @@ import { requireResearcher } from "../../../server/auth/identity";
 import { allowsTestLaunch } from "../../../server/studies/launch";
 import { researcherCopy as copy } from "./copy";
 import { StudyDraftForm } from "./study-draft-form";
+import { ScopingPreview } from "./scoping-preview";
 import styles from "./researcher.module.css";
 
 export default async function ResearcherPage() {
@@ -20,6 +21,8 @@ export default async function ResearcherPage() {
         <StudyDraftForm launchEnabled={allowsTestLaunch()}
           checkoutEnabled={process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED === "true"
             && process.env.VERCEL_ENV !== "production"} />
+        {process.env.NODE_ENV !== "production" && process.env.ENVOI_FICTIONAL_SCOPING_PREVIEW === "true"
+          && <ScopingPreview />}
       </main>
     </div>
   );

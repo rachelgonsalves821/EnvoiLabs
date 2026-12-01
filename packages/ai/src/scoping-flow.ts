@@ -17,6 +17,12 @@ export interface AcceptedScopingTurn {
   readonly changeAnnouncement: string;
 }
 
+/** An interview can explain reasons and language, not estimate prevalence. */
+export function sizingPushback(goal: string): string | null {
+  if (!/(?:what\s+(?:percent|percentage|proportion)|how\s+many\s+(?:(?:people|customers|users)\b|(?:would|will)\s+(?:pay|buy))|market\s+size|size\s+the\s+market)/iu.test(goal)) return null;
+  return "Interviews can show why people choose and what they struggle with, but they cannot estimate a market percentage. Which decision should these interviews help you make?";
+}
+
 const order: readonly ScopingStage[] = ["decision", "hypotheses", "who", "exclusions",
   "targetCompletes", "stimulus", "deadlineAt", "complete"];
 
