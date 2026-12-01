@@ -13,11 +13,12 @@ import styles from "./researcher.module.css";
 
 const criterionNumbers = [1, 2];
 
-type Checkout = { quoteId: string; totalCents: number; checkoutUrl: string };
+type Checkout = { quoteId: string; totalCents: number; checkoutUrl: string;
+  fictional: boolean };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
-export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
-  { launchEnabled: boolean; checkoutEnabled: boolean }) {
+export function StudyDraftForm({ launchEnabled, checkoutEnabled, fictionalCheckout = false }:
+  { launchEnabled: boolean; checkoutEnabled: boolean; fictionalCheckout?: boolean }) {
   const [saved, setSaved] = useState<{ title: string; target: number;
     questionCount: number; study: StudyMutationResponse }>();
   const [questionCount, setQuestionCount] = useState(checkoutEnabled ? 5 : 4);
@@ -220,7 +221,8 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
     setSaving(true);
     setError(undefined);
     try {
-      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/checkout`, {
+      const response = await fetch(`/api/researcher/studies/${saved.study.studyId}/checkout` +
+        (fictionalCheckout ? "/fictional" : ""), {
         method: "POST", body: "{}", headers: { "content-type": "application/json" },
         signal: AbortSignal.timeout(20_000),
       });
@@ -235,12 +237,20 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
         || typeof value.totalCents !== "number" || !Number.isSafeInteger(value.totalCents)
         || value.totalCents <= 0
         || value.totalCents !== saved.questionCount * saved.target * 200
-        || value.currency !== "usd" || url?.origin !== "https://checkout.stripe.com"
+        || value.currency !== "usd" ||
+        (fictionalCheckout
+          ? value.simulationProvenance !== "fictional" ||
+            value.paymentLabel !== "Payment simulated · No card charged" ||
+            url?.origin !== window.location.origin ||
+            url.pathname !== `/app/studies/${saved.study.studyId}/checkout-return` ||
+            url.searchParams.get("quoteId") !== value.quoteId
+          : value.simulationProvenance === "fictional" ||
+            url?.origin !== "https://checkout.stripe.com")
         || !frozenFeasibility.success || frozenFeasibility.data.studyId !== saved.study.studyId) {
         setError(copy.checkoutFailed); return;
       }
       setCheckout({ quoteId: value.quoteId, totalCents: Number(value.totalCents),
-        checkoutUrl: url.href });
+        checkoutUrl: url.href, fictional: fictionalCheckout });
     } catch { setError(copy.checkoutFailed); }
     finally { inFlight.current = false; setSaving(false); }
   }
@@ -282,11 +292,11 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled }:
                 ? ` ${copy.noFillEstimate}`
                 : ` ${copy.projectedCompletes}: ${feasibility.projectedCompletes}.`}</p>}
             {checkout && <p>{copy.frozenQuote}: ${(checkout.totalCents / 100).toFixed(2)} USD.
-              {` ${copy.noChargeYet}`}</p>}
+              {checkout.fictional ? " Payment simulated · No card charged" : ` ${copy.noChargeYet}`}</p>}
             {checkout && <p>{saved.questionCount} {copy.coreQuestionsAtPrice}
               {` × ${saved.target} ${copy.respondentsAtPrice}`}</p>}
             {checkout && <a href={checkout.checkoutUrl} className={`ev-button ${styles.trackingLink}`}>
-              {copy.continueTestCheckout}
+              {checkout.fictional ? "View simulated receipt" : copy.continueTestCheckout}
             </a>}
           </div>
         )}
