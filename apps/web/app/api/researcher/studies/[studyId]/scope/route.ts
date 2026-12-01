@@ -5,6 +5,21 @@ import { failure, input, reply } from "../../../../../../server/auth/http";
 import { requestSession } from "../../../../../../server/auth/supabase";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const databaseTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
+
+// PostgreSQL renders a timestamptz inside JSON as e.g. +00:00. Keep the
+// public response's UTC timestamp contract without changing the approval
+// request format or accepting an arbitrary date string from the database.
+function canonicalScope(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const row = value as Record<string, unknown>;
+  if (row.deadlineAt === null) return value;
+  if (typeof row.deadlineAt !== "string" ||
+      !databaseTimestamp.test(row.deadlineAt)) return value;
+  const instant = new Date(row.deadlineAt);
+  return Number.isFinite(instant.getTime())
+    ? { ...row, deadlineAt: instant.toISOString() } : value;
+}
 
 export async function GET(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
@@ -19,7 +34,7 @@ export async function GET(request: NextRequest,
   const { data, error } = await session.client.rpc(
     "read_gate2_marketplace_scope_draft", { supplied_study_id: studyId });
   if (error) return session.commit(failure(error.code === "42501" ? 403 : 503));
-  const scope = MarketplaceScopeDraftSchema.safeParse(data);
+  const scope = MarketplaceScopeDraftSchema.safeParse(canonicalScope(data));
   return session.commit(scope.success && scope.data.studyId === studyId
     ? reply(200, scope.data) : failure(404));
 }

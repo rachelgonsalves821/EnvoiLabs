@@ -44,6 +44,33 @@ describe("disposable fictional issuer receipt", () => {
     expect(exec).not.toHaveBeenCalled();
   });
 
+  it("accepts only the scope runner's exact generated project and matching config", async () => {
+    vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_gate5-scope-a1b2c3d4");
+    read.mockReturnValue('project_id = "gate5-scope-a1b2c3d4"\n');
+    exec.mockReturnValueOnce("FICTIONAL_ISSUER:true\n");
+    const issuer = localFictionalIssuerClient();
+    expect(await issuer.rpc("claim_gate2_payout_issuer", {
+      supplied_payout_id: payoutId, supplied_origin: "fictional",
+    })).toMatchObject({ data: true, error: null });
+    expect(exec.mock.calls[0]?.[1]).toContain("supabase_db_gate5-scope-a1b2c3d4");
+    expect(read.mock.calls[0]?.[0]).toMatch(/\.gate5-auth[\\/]supabase[\\/]config\.toml$/u);
+  });
+
+  it("refuses the scope runner when its local config names a different project", () => {
+    vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_gate5-scope-a1b2c3d4");
+    read.mockReturnValue('project_id = "gate5-scope-deadbeef"\n');
+    expect(() => localFictionalIssuerClient()).toThrow(/receipt does not match/u);
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unrelated project even with a matching forged config", () => {
+    vi.stubEnv("ENVOI_GATE5_MOUNTED_DB_CONTAINER", "supabase_db_other-agent-a1b2c3d4");
+    read.mockReturnValue('project_id = "other-agent-a1b2c3d4"\n');
+    expect(() => localFictionalIssuerClient()).toThrow(/disposable pinned migration database/u);
+    expect(read).not.toHaveBeenCalled();
+    expect(exec).not.toHaveBeenCalled();
+  });
+
   it("refuses extra output around an otherwise valid issuer receipt", async () => {
     exec.mockReturnValue("NOTICE: unexpected output\nFICTIONAL_ISSUER:true\n");
     const issuer = localFictionalIssuerClient();

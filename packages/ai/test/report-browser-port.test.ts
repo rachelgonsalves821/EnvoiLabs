@@ -42,6 +42,26 @@ it("withholds a previously visible report when a fresh request returns 404 or fa
   expect(await controller.refresh()).toEqual({ kind: "withheld", canExport: false });
 });
 
+it("clears a visible report before foreign-study PII or a private media field can reach CSV", async () => {
+  const sentinel = "Ada Example ada@example.test +1 555 010 0100 12 Example St Acme Example Corp";
+  const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200,
+    headers: { "cache-control": "private, no-store" } });
+  for (const poisoned of [
+    { ...report, studyId: "a9700000-0000-4000-8000-000000000099",
+      summary: { ...report.summary, executiveAnswer: sentinel } },
+    { ...report, privateAudioUrl: `https://private.example.test/${sentinel}` },
+  ]) {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(report))
+      .mockResolvedValueOnce(response(poisoned));
+    const controller = new ReportUiController(reportBrowserPort(fetcher), studyId);
+    expect((await controller.refresh()).kind).toBe("ready");
+    expect(await controller.requestExport()).toBeNull();
+    expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+    expect(JSON.stringify(controller.getState())).not.toContain(sentinel);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  }
+});
+
 it("withholds a 200 report without a private no-store response policy", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(report),
     { status: 200, headers: { "cache-control": "no-store" } }))

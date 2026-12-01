@@ -3,6 +3,8 @@ import { execFileSync } from "node:child_process";
 import { text } from "node:stream/consumers";
 import { expect, test } from "@playwright/test";
 import axe from "axe-core";
+import { resolveCurrentReportQuote } from "../../../../packages/ai/src/report-quote-link";
+import type { PublicReportQuote } from "../../../../packages/ai/src/report-reader";
 import { deliveredCallback, localService, loopbackOrigin, totp, useDefaultTemplate } from
   "../support/disposable-auth";
 
@@ -113,6 +115,7 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       expect(publicReport.studyId).toBe(studyId);
       expect(publicReport.summary.version).toBe(2);
       expect(publicReport.summary.themes).toHaveLength(1);
+      expect(publicReport.summary.hypotheses).toEqual([]);
       const quote = publicReport.summary.themes[0].supportingQuotes[0];
       expect(quote).toMatchObject({ studyId, startChar: 4, endChar: 16,
         exactText: "ordered soup" });
@@ -123,6 +126,29 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
         startChar: 18, endChar: 35, exactText: "delivery was slow" });
       expect(quote.sourceVersion).toMatch(
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+      const linkRequest = { reportId: publicReport.reportId, studyId,
+        quote: quote as PublicReportQuote };
+      // Mock the future restricted one-read port. The page must still withhold
+      // a link until Gate 2 and Gate 5 provide a real atomic click resolver.
+      const mockSource = { reportId: publicReport.reportId, studyId,
+        transcriptId: quote.transcriptId, sourceVersion: quote.sourceVersion,
+        redactedText: "A 😀 ordered soup.", kind: "typed",
+        currentQualified: true, researcherAccess: true };
+      const mockCurrent = { report: publicReport, source: mockSource };
+      expect(await resolveCurrentReportQuote({ readCurrentQuote: async () => mockCurrent },
+        linkRequest)).toMatchObject({ reportId: publicReport.reportId, studyId,
+        transcriptId: quote.transcriptId, sourceVersion: quote.sourceVersion,
+        startChar: 4, endChar: 16, kind: "typed" });
+      for (const stale of [
+        { report: publicReport, source: { ...mockSource, sourceVersion: randomUUID() } },
+        { report: publicReport, source: { ...mockSource, researcherAccess: false } },
+        { report: { ...publicReport, reportId: randomUUID() }, source: mockSource },
+      ]) {
+        expect(await resolveCurrentReportQuote({ readCurrentQuote: async () => stale },
+          linkRequest)).toBeNull();
+        await expect(page.getByRole("link", { name: "View source transcript" }))
+          .toHaveCount(0);
+      }
       // Read only the persisted source UUID, offsets and a boolean span check.
       // Never return private raw text to the test process or shared logs.
       const storedSpan = runDisposableSql("select quote.source_version::text || '|' || " +
@@ -150,6 +176,9 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       const panel = page.getByRole("region", { name: "Research report" });
       const visibleQuote = panel.locator("blockquote").filter({ hasText: "ordered soup" });
       await expect(visibleQuote).toBeVisible();
+      // The transcript reader has no immutable source version or Unicode span.
+      await expect(panel.getByRole("link", { name: "View source transcript" }))
+        .toHaveCount(0);
       const visibleContrary = panel.locator("blockquote").filter({ hasText: "delivery was slow" });
       if (dualQuote) await expect(visibleContrary).toBeVisible();
       await expect(panel.getByText("1 of 10 respondents · low confidence")).toBeVisible();
@@ -220,6 +249,11 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       } else if (scenario === "reredaction") {
         mutateDisposableReport("update public.transcripts set redacted_text = " +
           "'A current redacted answer.' where id = 'a9700000-0000-4000-8000-000000000005'");
+        const replacementVersion = runDisposableSql("select redacted_source_version::text " +
+          "from public.transcripts where id = 'a9700000-0000-4000-8000-000000000005'");
+        expect(replacementVersion).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+        expect(replacementVersion).not.toBe(quote.sourceVersion);
       } else if (scenario === "deletion") {
         mutateDisposableReport("update public.respondents set status = 'deleted' " +
           "where id = '90500000-0000-4000-8000-000000000001'");
@@ -237,6 +271,13 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       const freshGet = await page.request.get(reportPath);
       expect(freshGet.status()).toBe(404);
       expect(freshGet.headers()["cache-control"]).toBe("private, no-store");
+      expect(await resolveCurrentReportQuote({ readCurrentQuote: async () => {
+        const current = await page.request.get(reportPath);
+        return current.status() === 200 ? { report: await current.json(),
+          source: mockSource } : null;
+      } }, linkRequest)).toBeNull();
+      await expect(panel.getByRole("link", { name: "View source transcript" }))
+        .toHaveCount(0);
       const deniedBody = await freshGet.text();
       expect(deniedBody).not.toContain("ordered soup");
       if (dualQuote) expect(deniedBody).not.toContain("delivery was slow");
@@ -272,6 +313,8 @@ test.describe("mounted qualified report on disposable fictional Auth", () => {
       await expect(panel.getByText("The report is currently unavailable.")).toBeVisible();
       await expect(visibleQuote).toHaveCount(0);
       if (dualQuote) await expect(visibleContrary).toHaveCount(0);
+      await expect(panel.getByRole("link", { name: "View source transcript" }))
+        .toHaveCount(0);
       await expect(panel.getByRole("button", { name: "Check again" })).toBeVisible();
       expect(await staleDownload).toBe(false);
       expect(downloads).toHaveLength(1);

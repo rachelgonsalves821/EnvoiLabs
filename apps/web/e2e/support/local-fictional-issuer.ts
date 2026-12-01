@@ -24,7 +24,7 @@ export function localFictionalIssuerClient(): SupabaseClient<Database> {
   if (process.env.ENVOI_TEST_LOCAL_SUPABASE !== "1" ||
       process.env.ENVOI_GATE5_DISTINCT_ISSUER !== "1" ||
       process.env.SUPABASE_URL !== "http://127.0.0.1:54321" ||
-      !container || !/^supabase_db_gate5-auth-[a-f0-9]{8}$/u.test(container))
+      !container || !/^supabase_db_gate5-(?:auth|scope)-[a-f0-9]{8}$/u.test(container))
     throw new Error("Distinct fictional issuer requires a disposable pinned migration database");
   const projectId = container.slice("supabase_db_".length);
   let config: string;

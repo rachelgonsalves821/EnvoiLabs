@@ -1,4 +1,5 @@
 import { analystTextDigest } from "./analyst-draft.js";
+import { reviewedJson } from "./reviewed-json.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { VerifiedEvidence } from "./report-evidence.js";
@@ -90,7 +91,7 @@ const exact = (value: unknown, keys: readonly string[]): boolean =>
   !!value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).sort().join(",") === [...keys].sort().join(",");
 const same = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left) === JSON.stringify(right);
+  reviewedJson(left) === reviewedJson(right);
 const quoteKey = (quote: VerifiedEvidence): string => JSON.stringify([
   quote.studyId, quote.transcriptId, quote.sourceVersion,
   quote.startChar, quote.endChar, quote.exactText, quote.confidence ]);
@@ -141,7 +142,7 @@ export async function preflightReviewedAnalysisDecision(
       action: "accept" | "edit", item: unknown): Promise<boolean> => {
       const request: ReviewerItemRequest = { studyId, proposalId: review.proposalId,
         decisionReceiptId: review.decisionReceiptId, kind, position,
-        itemDigest: await analystTextDigest(JSON.stringify(item)),
+        itemDigest: await analystTextDigest(reviewedJson(item)),
         bindingDigest: qualification.bindingDigest };
       const receipt = await port.authorizeDecision(request);
       if (!receipt || !exact(receipt, [...Object.keys(request),
@@ -263,6 +264,6 @@ export async function preflightReviewedAnalysisDecision(
     return { scope: "restricted_review_preflight", studyId,
       proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
       bindingDigest: qualification.bindingDigest,
-      reviewDigest: await analystTextDigest(JSON.stringify({ review, authorizations })) };
+      reviewDigest: await analystTextDigest(reviewedJson({ review, authorizations })) };
   } catch { return null; }
 }

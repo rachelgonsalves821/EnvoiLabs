@@ -3,15 +3,27 @@ param(
     [string]$ExpectedSourceCommit,
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
+  [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
+  [ValidateSet('scope', 'joined', 'full-typed')][string]$Mode = 'scope',
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -ne 'scope' -and $RequiredMigrations -ne 139) {
+  throw 'Joined fictional marketplace requires exact 139 migrations'
+}
 $repoRoot = [IO.Path]::GetFullPath($Repo)
-$head = (& git -C $repoRoot rev-parse HEAD).Trim()
+if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
+  throw 'Pinned fictional checkout is absent'
+}
+$headOutput = & git -C $repoRoot rev-parse HEAD 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $headOutput) {
+  throw 'Pinned fictional checkout has no readable Git HEAD'
+}
+$head = ($headOutput | Select-Object -First 1).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
-  throw 'Exact 138 scope source differs from the reviewed commit'
+  throw "Exact $RequiredMigrations scope source differs from the reviewed commit"
 }
 $migrations = Join-Path $repoRoot 'packages\db\migrations'
 $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
@@ -19,53 +31,75 @@ $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
   '20261124021500', '20261124021600', '20261124021700',
   '20261124021800', '20261124021900', '20261124022000',
   '20261124022100', '20261124022200')
+if ($RequiredMigrations -eq 139) { $namedVersions += '20261124022300' }
 $migrationFiles = @(Get-ChildItem -LiteralPath $migrations -Filter '*.sql' -File)
-if ($migrationFiles.Count -ne 138) { throw 'Exact 138 migration source count differs' }
+if ($migrationFiles.Count -ne $RequiredMigrations) {
+  throw "Exact $RequiredMigrations migration source count differs"
+}
 foreach ($version in $namedVersions) {
   if (@($migrationFiles | Where-Object Name -Like "${version}_*").Count -ne 1) {
-    throw "Exact 138 named migration absent or duplicated: $version"
+    throw "Exact $RequiredMigrations named migration absent or duplicated: $version"
   }
 }
-$specPath = Join-Path $repoRoot 'apps\web\e2e\gate5-approved-scope.spec.ts'
+$specName = if ($Mode -eq 'full-typed') { 'gate2-marketplace.spec.ts' }
+  else { 'gate5-approved-scope.spec.ts' }
+$specPath = Join-Path $repoRoot (Join-Path 'apps\web\e2e' $specName)
 if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
     (Get-FileHash -LiteralPath $specPath -Algorithm SHA256).Hash -ne
       $ExpectedSpecHash.ToUpperInvariant()) {
-  throw 'Owned fictional scope spec differs from the reviewed overlay'
+  throw 'Selected fictional browser spec differs from the reviewed hash'
 }
 $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
   apps/web/components apps/web/server apps/web/e2e/support `
-  apps/web/e2e/gate5-approved-scope.spec.ts playwright.config.ts `
+  apps/web/e2e/gate5-approved-scope.spec.ts `
+  apps/web/e2e/gate2-marketplace.spec.ts apps/web/e2e/fixtures `
+  tools/gate5/scope-playwright.config.ts `
   packages/contracts/src packages/core/src packages/db/src `
   packages/db/migrations packages/db/seed.sql packages/db/templates `
-  packages/db/scripts/auth-test-config.toml packages/services/src packages/ai/src `
+  packages/db/scripts/auth-test-config.toml `
+  packages/db/scripts/gate2-visa-e2e-fixture.sql `
+  packages/db/fixtures/gate3_fictional_report_receipts.sql `
+  packages/services/src packages/ai/src `
   pnpm-lock.yaml)
 if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
   throw 'App runtime or lockfile differs from the pinned source'
 }
-$playwrightConfig = Join-Path $repoRoot 'playwright.config.ts'
-if (-not (Select-String -LiteralPath $playwrightConfig -SimpleMatch -Quiet `
-      'reuseExistingServer: !process.env.CI')) {
-  throw 'Pinned Playwright config no longer refuses an existing app in CI mode'
+$playwrightConfig = Join-Path $repoRoot 'tools\gate5\scope-playwright.config.ts'
+if (-not (Test-Path -LiteralPath $playwrightConfig -PathType Leaf) -or
+    (Select-String -LiteralPath $playwrightConfig -Pattern 'webServer\s*:' -Quiet)) {
+  throw 'Scope Playwright config must not manage or reuse an untracked web child'
 }
 if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
     $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
+    $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
     ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
+}
+if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
+    ($Mode -eq 'scope' -and $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE) -or
+    ($Mode -ne 'scope' -and
+      ($env:ENVOI_GATE5_VOICE_COMPLETION -or $env:ENVOI_GATE5_MOBILE_TRACE))) {
+  throw 'Joined full-typed fixture refuses unrelated local test modes'
 }
 if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false') {
   throw 'Scope fixture requires a clock-disabled local build'
 }
+if ($Mode -eq 'full-typed') {
+  & (Join-Path $PSScriptRoot 'check-it21-139-source.ps1') `
+    -ExpectedSourceCommit $ExpectedSourceCommit `
+    -ExpectedSpecHash $ExpectedSpecHash -Repo $repoRoot
+}
 Push-Location $repoRoot
 try {
-  $discovery = @(& pnpm exec playwright test --list --project=desktop-chromium `
-    apps/web/e2e/gate5-approved-scope.spec.ts 2>&1)
+  $discovery = @(& pnpm exec playwright test --list --config=tools/gate5/scope-playwright.config.ts --project=desktop-chromium `
+    "apps/web/e2e/$specName" 2>&1)
   if ($LASTEXITCODE -ne 0 -or
       @($discovery | Where-Object { $_ -match '^Total: 1 test in 1 file$' }).Count -ne 1) {
-    throw 'Scope browser discovery must select exactly one desktop case'
+    throw 'Selected browser discovery must select exactly one desktop case'
   }
 } finally { Pop-Location }
-Write-Output "Exact 138 source and one-case discovery passed: $head"
+Write-Output "Exact $RequiredMigrations $Mode source and one-case discovery passed: $head"
 if (-not $Run) {
   Write-Output 'Source-only preflight complete; no service or browser started'
   return
@@ -76,7 +110,7 @@ $receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'
 $buildIdPath = Join-Path $buildRoot 'BUILD_ID'
 if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf) -or
     -not (Test-Path -LiteralPath $buildIdPath -PathType Leaf)) {
-  throw 'Exact 138 original-font build receipt or BUILD_ID is absent'
+  throw "Exact $RequiredMigrations original-font build receipt or BUILD_ID is absent"
 }
 $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 $lockHash = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'pnpm-lock.yaml') `
@@ -94,9 +128,9 @@ if ($receipt.sourceCommit -ne $head -or $receipt.lockHash -ne $lockHash -or
     -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
     $receipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
     (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
-  throw 'Exact 138 build receipt differs from source, lock, build ID or clock-disabled chunk'
+  throw "Exact $RequiredMigrations build receipt differs from source, lock, build ID or clock-disabled chunk"
 }
-Write-Output "Exact 138 build receipt passed: $head / $buildId"
+Write-Output "Exact $RequiredMigrations build receipt passed: $head / $buildId"
 
 $cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
 $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' `
@@ -122,8 +156,12 @@ foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
 $projectId = 'gate5-scope-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
 $owner = Get-Process -Id $PID
+$ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
+$web = $null
+$webStartUtc = ''
 @{ projectId = $projectId; target = $target; sourceCommit = $head;
-  ownerPid = $PID; ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o') } |
+  ownerPid = $PID; ownerStartUtc = $ownerStartUtc; webPid = 0;
+  webStartUtc = ''; webLaunchState = 'not-started' } |
   ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
 try {
   New-Item -ItemType Directory -Path (Join-Path $target 'supabase') -Force | Out-Null
@@ -160,31 +198,151 @@ try {
   }) -join ','
   $migrationReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
     "select count(*),$versionChecks from supabase_migrations.schema_migrations"
-  $expectedReceipt = '138|' + (($namedVersions | ForEach-Object { 't' }) -join '|')
+  $expectedReceipt = "$RequiredMigrations|" +
+    (($namedVersions | ForEach-Object { 't' }) -join '|')
   if ($LASTEXITCODE -ne 0 -or $migrationReceipt -ne $expectedReceipt) {
-    throw "Exact 138 applied migration receipt differs: $migrationReceipt"
+    throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
-  Write-Output "Exact 138 applied named migration receipt: $migrationReceipt"
+  Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
+  if ($Mode -eq 'full-typed') {
+    foreach ($fixture in @(
+        @{ source = 'packages\db\fixtures\gate3_fictional_report_receipts.sql';
+          target = '/tmp/gate3_fictional_report_receipts.sql'; execute = $false },
+        @{ source = 'apps\web\e2e\fixtures\gate5-qualified-report.sql';
+          target = '/tmp/gate5-qualified-report.sql'; execute = $true },
+        @{ source = 'apps\web\e2e\fixtures\gate5-same-study-report.sql';
+          target = '/tmp/gate5-same-study-report.sql'; execute = $false })) {
+      $source = Join-Path $repoRoot $fixture.source
+      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Fictional report fixture is absent: $($fixture.source)"
+      }
+      & docker cp $source "$($dbContainer):$($fixture.target)" *> (Join-Path $target 'report.log')
+      if ($LASTEXITCODE -ne 0) { throw 'Fictional report fixture copy failed' }
+      if ($fixture.execute) {
+        & docker exec $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 `
+          -f $fixture.target *> (Join-Path $target 'report.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Fictional qualified report seed failed' }
+      }
+    }
+    $visaFixture = Join-Path $repoRoot 'packages\db\scripts\gate2-visa-e2e-fixture.sql'
+    Get-Content -LiteralPath $visaFixture -Raw |
+      docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 `
+        *> (Join-Path $target 'marketplace.log')
+    if ($LASTEXITCODE -ne 0) { throw 'Fictional Visa database helper failed' }
+    $roleReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
+      -v ON_ERROR_STOP=1 -c `
+      'grant usage on schema extensions to gate2_fictional_issuer; grant execute on all functions in schema extensions to gate2_fictional_issuer; grant gate2_fictional_issuer to postgres; select rolcanlogin, pg_has_role(''service_role''::regrole, ''gate2_fictional_issuer''::regrole, ''MEMBER'') from pg_roles where rolname = ''gate2_fictional_issuer'''
+    if ($LASTEXITCODE -ne 0 -or ($roleReceipt | Select-Object -Last 1) -ne 'f|f') {
+      throw 'Fictional issuer gained LOGIN or ordinary service membership'
+    }
+    Write-Output 'Distinct local fictional issuer: NOLOGIN; ordinary service membership denied'
+  }
   $env:SUPABASE_URL = $values['API_URL']
   $env:SUPABASE_PUBLISHABLE_KEY = $publishable
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
-  $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
+  if ($Mode -ne 'full-typed') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
   $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+  if ($Mode -eq 'joined') {
+    $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE = '1'
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+  }
+  if ($Mode -eq 'full-typed') {
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
+    $env:ENVOI_GATE5_ONE_CREATE_119 = '1'
+    $env:ENVOI_GATE5_DISTINCT_ISSUER = '1'
+    $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+    $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
+    $env:ENVOI_GATE1_TEST_LAUNCH = '1'
+    $env:ENVOI_GATE2_SCREENING_SHEET_ENABLED = 'true'
+    $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
+    $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
+    $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+    $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
+  }
   $env:NEXT_TELEMETRY_DISABLED = '1'
+  $node = (Get-Command node -ErrorAction Stop).Source
+  $nextBin = Join-Path $repoRoot 'apps\web\node_modules\next\dist\bin\next'
+  if (-not (Test-Path -LiteralPath $nextBin -PathType Leaf)) {
+    throw 'Pinned checkout has no installed Next executable'
+  }
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
+  if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
+      $recorded.ownerStartUtc -ne $ownerStartUtc -or
+      $recorded.webLaunchState -ne 'not-started') {
+    throw 'Recovery marker changed before web launch'
+  }
+  # A parent death after this write but before the PID receipt is ambiguous.
+  # The reaper must preserve marker/Auth instead of assuming no child exists.
+  $recorded.webLaunchState = 'pending'
+  $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  $web = Start-Process -FilePath $node -ArgumentList @($nextBin, 'start',
+      '--hostname', '127.0.0.1', '--port', '3100') `
+    -WorkingDirectory (Join-Path $repoRoot 'apps\web') -WindowStyle Hidden `
+    -RedirectStandardOutput (Join-Path $target 'web.stdout.log') `
+    -RedirectStandardError (Join-Path $target 'web.stderr.log') -PassThru
+  $webStartUtc = (Get-Process -Id $web.Id -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
+  if ($recorded.projectId -ne $projectId -or $recorded.ownerPid -ne $PID -or
+      $recorded.ownerStartUtc -ne $ownerStartUtc) {
+    throw 'Recovery marker changed before web child receipt'
+  }
+  $recorded.webPid = $web.Id
+  $recorded.webStartUtc = $webStartUtc
+  $recorded.webLaunchState = 'running'
+  $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  $ready = $false
+  for ($attempt = 0; $attempt -lt 120; $attempt++) {
+    $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
+    if (-not $currentWeb -or $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
+      throw 'Owned Next web process exited before readiness'
+    }
+    try {
+      $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/' -Method Get `
+        -TimeoutSec 2 -UseBasicParsing
+      if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) { $ready = $true; break }
+    } catch { }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $ready) { throw 'Owned Next web process did not become ready' }
   Push-Location $repoRoot
   try {
-    # The repository Playwright config reuses a listening app outside CI.
-    # Force a fresh server so a port race cannot attach to another checkout.
-    $env:CI = '1'
-    pnpm exec playwright test --project=desktop-chromium --retries=0 `
-      --workers=1 apps/web/e2e/gate5-approved-scope.spec.ts
-    if ($LASTEXITCODE -ne 0) { throw 'Signed-in fictional scope browser case failed' }
+    pnpm exec playwright test --config=tools/gate5/scope-playwright.config.ts `
+      --project=desktop-chromium --retries=0 `
+      --workers=1 "apps/web/e2e/$specName"
+    if ($LASTEXITCODE -ne 0) { throw "Signed-in fictional $Mode browser case failed" }
+    $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
+    if (-not $currentWeb -or $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
+      throw 'Owned Next web process changed during browser case'
+    }
   } finally { Pop-Location }
 } finally {
   $cleanupIssues = @()
+  $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
+  if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {
+    $recorded.webPid = $web.Id
+    $recorded.webStartUtc = $webStartUtc
+    $recorded.webLaunchState = 'running'
+    $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
+  }
+  if ($recorded.webLaunchState -eq 'pending') {
+    $cleanupIssues += 'Web launch may have orphaned a child; retain project for owner inspection'
+  }
+  if ($recorded.webPid -gt 0) {
+    $currentWeb = Get-Process -Id ([int]$recorded.webPid) -ErrorAction SilentlyContinue
+    if ($currentWeb) {
+      if ($currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $recorded.webStartUtc) {
+        $cleanupIssues += 'Recorded web PID was reused; refusing web process stop'
+      } else {
+        & taskkill.exe /PID ([int]$recorded.webPid) /T /F *> $null
+        if ($LASTEXITCODE -ne 0) { $cleanupIssues += 'Owned web process stop failed' }
+      }
+    }
+  }
   try {
     & $supabaseCli stop --workdir $target --no-backup *> $null
     if ($LASTEXITCODE -ne 0) { $cleanupIssues += 'Disposable Supabase stop failed' }

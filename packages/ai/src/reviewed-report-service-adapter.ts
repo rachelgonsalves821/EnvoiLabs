@@ -1,4 +1,5 @@
 import { analystTextDigest } from "./analyst-draft.js";
+import { reviewedJson } from "./reviewed-json.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { PrivateAnalysisQualification } from "./private-analysis-qualification.js";
@@ -101,7 +102,7 @@ export async function assembleReviewedReportFromService(
               sourceSetVersion: snapshot.sourceSetVersion,
               consentRevision: snapshot.consentRevision,
               bindingDigest: review.bindingDigest, kind, position: index + 1,
-              itemDigest: await analystTextDigest(JSON.stringify(decision)),
+              itemDigest: await analystTextDigest(reviewedJson(decision)),
               text, textDigest, qualificationReceiptId }) !== true) return null;
         }
       }

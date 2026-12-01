@@ -487,6 +487,32 @@ it("stores only a complete current-qualified private proposal and withholds stal
     hypotheses: [{ hypothesis, reviewedText: hypothesis,
       score: { numerator: 4, denominator: 10 },
       authorizationReceiptId: id(731) }] });
+  // Seven reviewed source rows can still represent only six people. The
+  // independent reviewer receipt must bind the count to distinct owners.
+  const secondQuestionSamePerson = qualifiedSources.find((source) =>
+    source.respondentId === approvedSessions[0]!.respondentId
+      && source.questionId !== questionId)!;
+  reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
+    ...review.themes[0]!, supportingSources: [
+      ...review.themes[0]!.supportingSources.slice(0, 6),
+      { transcriptId: secondQuestionSamePerson.transcriptId,
+        sourceVersion: secondQuestionSamePerson.sourceVersion },
+    ] }] } };
+  const priorAuthorizations = authorizeDecision.mock.calls.length;
+  expect(await preflight()).toBeNull();
+  expect(await assemble()).toBeNull();
+  expect(authorizeDecision.mock.calls).toHaveLength(priorAuthorizations);
+  reviewedCurrent = { snapshot: frozen, review };
+  // The model may produce a structurally valid but unsupported claim. Its
+  // changed private draft cannot reuse the persisted human review receipt.
+  const unsupportedDraft = { ...stored.draft, output: { ...privateOutput,
+    themes: privateOutput.themes.map((theme) => ({ ...theme,
+      claim: "Invented moon-price claim without source support" })) } };
+  const unsupportedQualification = await qualify(frozen, unsupportedDraft);
+  expect(unsupportedQualification).not.toBeNull();
+  expect(await preflightReviewedAnalysisDecision(trusted, studyId,
+    unsupportedDraft, stored.screened, unsupportedQualification!)).toBeNull();
+  expect(authorizeDecision.mock.calls).toHaveLength(priorAuthorizations);
   authorizeDecision.mockResolvedValueOnce(null as never);
   expect(await preflight()).toBeNull();
   const currentAuthorization = authorizeDecision.getMockImplementation()!;
