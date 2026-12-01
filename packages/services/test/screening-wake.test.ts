@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { runQualifiedScreeningDecisionWake } from "../src/screening-wake.js";
+import { runPendingQualifiedScreeningWakes,
+  runQualifiedScreeningDecisionWake } from "../src/screening-wake.js";
 
 const id = "a9f30000-0000-4000-8000-000000000004";
 const claim = {
@@ -83,5 +84,51 @@ describe("qualified screening wake boundary", () => {
       { enabled: true, decide })).toBe("retry");
     expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake",
       { supplied_answer_id: id, supplied_lease_id: claim.leaseId });
+  });
+
+  it("reports the stored decision after the model response is lost", async () => {
+    const { rpc, model, decide } = setup();
+    decide.mockResolvedValue(null);
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true, decide })).toBe("decided");
+    expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake",
+      { supplied_answer_id: id, supplied_lease_id: claim.leaseId });
+    expect(decide).toHaveBeenCalledOnce();
+  });
+
+  it("polls ID-only current work only when enabled", async () => {
+    const { model, decide } = setup();
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "list_gate2_pending_screening_wakes")
+        return { data: [{ answerId: id }], error: null };
+      if (name === "claim_gate2_qualified_screening_wake")
+        return { data: claim, error: null };
+      if (name === "finish_gate2_qualified_screening_wake")
+        return { data: { status: "decided" }, error: null };
+      throw new Error("Unexpected RPC " + name);
+    });
+    expect(await runPendingQualifiedScreeningWakes({ rpc }, model,
+      { enabled: false, decide })).toEqual({ status: "disabled" });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await runPendingQualifiedScreeningWakes({ rpc }, model,
+      { enabled: true, limit: 1, decide })).toEqual({
+        status: "processed", results: [{ answerId: id, status: "decided" }] });
+    expect(rpc).toHaveBeenCalledWith("list_gate2_pending_screening_wakes",
+      { supplied_limit: 1 });
+    expect(decide).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [{ answerId: id, answerText: "private sentinel" }],
+    [{ answerId: id }, { answerId: id }],
+    [{ answerId: "not a UUID" }],
+  ])("rejects malformed poll responses before any model or claim", async (rows) => {
+    const { model, decide } = setup();
+    const rpc = vi.fn(async () => ({ data: rows, error: null }));
+    expect(await runPendingQualifiedScreeningWakes({ rpc }, model,
+      { enabled: true, limit: 2, decide })).toEqual({
+        status: "unavailable" });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(decide).not.toHaveBeenCalled();
   });
 });

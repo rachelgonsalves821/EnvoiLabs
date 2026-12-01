@@ -1883,6 +1883,10 @@ export type Database = {
         Args: { supplied_origin: string; supplied_payout_id: string }
         Returns: boolean
       }
+      claim_gate2_qualified_screening_wake: {
+        Args: { supplied_answer_id: string }
+        Returns: Json
+      }
       claim_gate2_refund_intent: {
         Args: {
           requested_reservation_id: string
@@ -2064,6 +2068,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      finish_gate2_qualified_screening_wake: {
+        Args: {
+          supplied_answer_id: string
+          supplied_lease_id: string
+        }
+        Returns: Json
+      }
       finish_gate2_test_payout_retry: {
         Args: {
           supplied_lease_id: string
@@ -2188,6 +2199,10 @@ export type Database = {
         Returns: Json
       }
       list_gate2_offer_push_dispatchable: { Args: never; Returns: Json }
+      list_gate2_pending_screening_wakes: {
+        Args: { supplied_limit: number }
+        Returns: Json
+      }
       list_gate3_probe_due: { Args: { supplied_limit: number }; Returns: Json }
       list_gate3_probe_ready: {
         Args: { supplied_limit: number }

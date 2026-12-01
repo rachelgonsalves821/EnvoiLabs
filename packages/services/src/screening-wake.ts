@@ -4,6 +4,8 @@ type Database = Parameters<typeof decideQualifiedScreeningAnswer>[0];
 type Model = Parameters<typeof decideQualifiedScreeningAnswer>[1];
 type Request = Parameters<typeof decideQualifiedScreeningAnswer>[2];
 type Decide = typeof decideQualifiedScreeningAnswer;
+type WakeResult = "disabled" | "stale" | "retry" | "decided" |
+  "exhausted" | "unavailable";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const digest = /^[a-f0-9]{64}$/;
@@ -37,8 +39,7 @@ function claimed(value: unknown, answerId: string):
 export async function runQualifiedScreeningDecisionWake(db: Database,
   model: Model, answerId: string,
   options: { enabled: boolean; decide?: Decide } = { enabled: false }):
-  Promise<"disabled" | "stale" | "retry" | "decided" |
-    "exhausted" | "unavailable"> {
+  Promise<WakeResult> {
   if (!options.enabled) return "disabled";
   if (!uuid.test(answerId)) return "stale";
   try {
@@ -65,4 +66,41 @@ export async function runQualifiedScreeningDecisionWake(db: Database,
       finish.data.status === "stale" || finish.data.status === "exhausted"
       ? finish.data.status : "unavailable";
   } catch { return "unavailable"; }
+}
+
+/** Polls only server-owned answer IDs. A malformed private queue response
+ * fails closed before any model call, and every item still claims its lease. */
+export async function runPendingQualifiedScreeningWakes(db: Database,
+  model: Model,
+  options: { enabled: boolean; limit?: number; decide?: Decide } =
+    { enabled: false }): Promise<
+    { status: "disabled" | "unavailable" } |
+    { status: "processed"; results: Array<{
+      answerId: string; status: WakeResult }> }> {
+  if (!options.enabled) return { status: "disabled" };
+  const limit = options.limit ?? 10;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 25)
+    return { status: "unavailable" };
+  try {
+    const { data, error } = await db.rpc(
+      "list_gate2_pending_screening_wakes", { supplied_limit: limit });
+    if (error || !Array.isArray(data) || data.length > limit ||
+        data.some((item: unknown) => !item || typeof item !== "object" ||
+          Array.isArray(item) ||
+          Object.keys(item as Record<string, unknown>).join(",") !==
+            "answerId" ||
+          !uuid.test(String((item as Record<string, unknown>).answerId))))
+      return { status: "unavailable" };
+    const ids = (data as Array<{ answerId: string }>).map(
+      (item) => item.answerId);
+    if (new Set(ids).size !== ids.length)
+      return { status: "unavailable" };
+    const results: Array<{ answerId: string; status: WakeResult }> = [];
+    for (const answerId of ids) {
+      results.push({ answerId,
+        status: await runQualifiedScreeningDecisionWake(db, model,
+          answerId, options) });
+    }
+    return { status: "processed", results };
+  } catch { return { status: "unavailable" }; }
 }

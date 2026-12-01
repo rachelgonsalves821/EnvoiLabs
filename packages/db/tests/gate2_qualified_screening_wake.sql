@@ -168,6 +168,44 @@ select is(public.claim_gate2_qualified_screening_wake(
     'stale', 'withdrawal and regrant cannot activate the earlier work item');
 reset role;
 rollback to savepoint later_grant;
+savepoint lost_third_response;
+do $$
+declare
+    next_lease uuid;
+begin
+    for attempt in 1..2 loop
+        next_lease := (public.claim_gate2_qualified_screening_wake(
+            'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId')::uuid;
+        perform public.finish_gate2_qualified_screening_wake(
+            'a9f90000-0000-4000-8000-000000000004', next_lease);
+    end loop;
+end;
+$$;
+set local role service_role;
+select set_config('test.lost_third_lease',
+    public.claim_gate2_qualified_screening_wake(
+        'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
+select is(public.commit_gate2_qualified_screening_decision(
+    'a9f90000-0000-4000-8000-000000000004',
+    'a9f90000-0000-4000-8000-000000000003', 1,
+    'supported', 0, 13, 'qualify', true,
+    (public.current_gate2_screening_model_source(
+        '90600000-0000-4000-8000-000000000001',
+        'a9f90000-0000-4000-8000-000000000004',
+        'a9f90000-0000-4000-8000-000000000003', 1,
+        'synthetic-model', 'screening-v1', repeat('a', 64))
+        ->> 'redactedSourceVersion')::uuid,
+    repeat('c', 64), 'synthetic-model', 'screening-v1',
+    repeat('a', 64)) ->> 'action', 'qualify',
+    'third attempt decision commits despite a lost model response');
+select is(public.finish_gate2_qualified_screening_wake(
+    'a9f90000-0000-4000-8000-000000000004',
+    current_setting('test.lost_third_lease')::uuid) ->> 'status',
+    'decided', 'committed third attempt wins over attempt exhaustion');
+select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
+    0, 'committed third attempt is never dispatched again');
+reset role;
+rollback to savepoint lost_third_response;
 savepoint exhausted_attempts;
 set local role service_role;
 select set_config('test.exhausted_lease',
