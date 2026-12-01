@@ -3,6 +3,7 @@ param(
     [string]$ExpectedSourceCommit,
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
+  [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
@@ -11,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = [IO.Path]::GetFullPath($Repo)
 $head = (& git -C $repoRoot rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
-  throw 'Exact 138 scope source differs from the reviewed commit'
+  throw "Exact $RequiredMigrations scope source differs from the reviewed commit"
 }
 $migrations = Join-Path $repoRoot 'packages\db\migrations'
 $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
@@ -19,11 +20,14 @@ $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
   '20261124021500', '20261124021600', '20261124021700',
   '20261124021800', '20261124021900', '20261124022000',
   '20261124022100', '20261124022200')
+if ($RequiredMigrations -eq 139) { $namedVersions += '20261124022300' }
 $migrationFiles = @(Get-ChildItem -LiteralPath $migrations -Filter '*.sql' -File)
-if ($migrationFiles.Count -ne 138) { throw 'Exact 138 migration source count differs' }
+if ($migrationFiles.Count -ne $RequiredMigrations) {
+  throw "Exact $RequiredMigrations migration source count differs"
+}
 foreach ($version in $namedVersions) {
   if (@($migrationFiles | Where-Object Name -Like "${version}_*").Count -ne 1) {
-    throw "Exact 138 named migration absent or duplicated: $version"
+    throw "Exact $RequiredMigrations named migration absent or duplicated: $version"
   }
 }
 $specPath = Join-Path $repoRoot 'apps\web\e2e\gate5-approved-scope.spec.ts'
@@ -65,7 +69,7 @@ try {
     throw 'Scope browser discovery must select exactly one desktop case'
   }
 } finally { Pop-Location }
-Write-Output "Exact 138 source and one-case discovery passed: $head"
+Write-Output "Exact $RequiredMigrations source and one-case discovery passed: $head"
 if (-not $Run) {
   Write-Output 'Source-only preflight complete; no service or browser started'
   return
@@ -76,7 +80,7 @@ $receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'
 $buildIdPath = Join-Path $buildRoot 'BUILD_ID'
 if (-not (Test-Path -LiteralPath $receiptPath -PathType Leaf) -or
     -not (Test-Path -LiteralPath $buildIdPath -PathType Leaf)) {
-  throw 'Exact 138 original-font build receipt or BUILD_ID is absent'
+  throw "Exact $RequiredMigrations original-font build receipt or BUILD_ID is absent"
 }
 $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 $lockHash = (Get-FileHash -LiteralPath (Join-Path $repoRoot 'pnpm-lock.yaml') `
@@ -94,9 +98,9 @@ if ($receipt.sourceCommit -ne $head -or $receipt.lockHash -ne $lockHash -or
     -not (Test-Path -LiteralPath $chunkPath -PathType Leaf) -or
     $receipt.chunkHash -ne (Get-FileHash -LiteralPath $chunkPath -Algorithm SHA256).Hash -or
     (Get-Content -LiteralPath $chunkPath -Raw).Contains('browserUploadKind:"text_save_response"')) {
-  throw 'Exact 138 build receipt differs from source, lock, build ID or clock-disabled chunk'
+  throw "Exact $RequiredMigrations build receipt differs from source, lock, build ID or clock-disabled chunk"
 }
-Write-Output "Exact 138 build receipt passed: $head / $buildId"
+Write-Output "Exact $RequiredMigrations build receipt passed: $head / $buildId"
 
 $cliCache = Join-Path $env:USERPROFILE 'AppData\Local\pnpm-cache\dlx'
 $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' `
@@ -160,11 +164,12 @@ try {
   }) -join ','
   $migrationReceipt = & docker exec $dbContainer psql -U postgres -d postgres -Atc `
     "select count(*),$versionChecks from supabase_migrations.schema_migrations"
-  $expectedReceipt = '138|' + (($namedVersions | ForEach-Object { 't' }) -join '|')
+  $expectedReceipt = "$RequiredMigrations|" +
+    (($namedVersions | ForEach-Object { 't' }) -join '|')
   if ($LASTEXITCODE -ne 0 -or $migrationReceipt -ne $expectedReceipt) {
-    throw "Exact 138 applied migration receipt differs: $migrationReceipt"
+    throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
-  Write-Output "Exact 138 applied named migration receipt: $migrationReceipt"
+  Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
   $env:SUPABASE_URL = $values['API_URL']
   $env:SUPABASE_PUBLISHABLE_KEY = $publishable
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
