@@ -1,4 +1,5 @@
 import { analystTextDigest } from "./analyst-draft.js";
+import { reviewedJson } from "./reviewed-json.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { PrivateAnalysisQualification } from "./private-analysis-qualification.js";
@@ -55,8 +56,8 @@ export async function assembleReviewedAnalysisText(
     if (!preflight) return null;
     const first = await port.loadCurrent(studyId);
     if (!first || first.snapshot.studyId !== studyId
-      || JSON.stringify(await qualifyPrivateAnalysisOutput(first.snapshot, draft, screened))
-        !== JSON.stringify(qualification)) return null;
+      || reviewedJson(await qualifyPrivateAnalysisOutput(first.snapshot, draft, screened))
+        !== reviewedJson(qualification)) return null;
     const { snapshot, review } = first;
     if (review.proposalId !== preflight.proposalId
       || review.decisionReceiptId !== preflight.decisionReceiptId
@@ -69,17 +70,17 @@ export async function assembleReviewedAnalysisText(
         const request: ReviewerItemRequest = { studyId,
           proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId,
           kind, position: index + 1,
-          itemDigest: await analystTextDigest(JSON.stringify(decision)),
+          itemDigest: await analystTextDigest(reviewedJson(decision)),
           bindingDigest: qualification.bindingDigest };
         const receipt = await port.authorizeDecision(request);
         if (!receipt) return null;
         receipts.push(receipt);
       }
     }
-    if (await analystTextDigest(JSON.stringify({ review, authorizations: receipts }))
+    if (await analystTextDigest(reviewedJson({ review, authorizations: receipts }))
       !== preflight.reviewDigest) return null;
     const second = await port.loadCurrent(studyId);
-    if (!second || JSON.stringify(second) !== JSON.stringify(first)) return null;
+    if (!second || reviewedJson(second) !== reviewedJson(first)) return null;
     const themes = review.themes.map((decision, index) => ({
       position: decision.position, claim: decision.claim,
       claimQualificationReceiptId: decision.claimQualificationReceiptId,
