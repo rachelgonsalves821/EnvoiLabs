@@ -32,7 +32,8 @@ try {
 }
 try {
   & $runner -ExpectedSourceCommit $dummy -ExpectedSpecHash $hash `
-    -RequiredMigrations 141 -Mode scope -AlternatePorts -Repo $repo
+    -RequiredMigrations 141 -Mode scope -AlternatePorts `
+    -Repo (Split-Path $repo -Parent)
   throw 'Non-isolated checkout was accepted'
 } catch {
   if ($_.Exception.Message -notmatch 'new isolated Gate 5 worktree') { throw }
