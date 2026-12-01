@@ -1,6 +1,8 @@
 -- Disposable local fixture only. Run once after the normal database seed, with
 -- the app and Inngest worker both bound to the same generated project.
 -- The fictional model recognizes this exact invented answer.
+-- Current-source guards compare approvals to now() (transaction start), so
+-- approvals inserted in this transaction must use the same clock identity.
 begin;
 update public.studies set state = 'fielding'
 where id = '90600000-0000-4000-8000-000000000001';
@@ -24,7 +26,7 @@ insert into public.gate2_screening_rules (id, study_id, criterion_id, version,
     'a9fa0000-0000-4000-8000-000000000001', 1, 'must',
     'Worked as a hospital nurse in the past 12 months', 'past 12 months',
     'Have you worked as a hospital nurse in the past 12 months?',
-    '90400000-0000-4000-8000-000000000001', clock_timestamp());
+    '90400000-0000-4000-8000-000000000001', transaction_timestamp());
 insert into pii.gate2_screener_answers (id, invite_id, study_id, rule_id,
     rule_version, kind, answer_text, idempotency_key) values (
     'a9fa0000-0000-4000-8000-000000000004',
@@ -39,7 +41,7 @@ insert into internal.gate2_screening_model_policies (provider_model,
     prompt_version, prompt_digest, consent_text_version,
     consent_text_digest, approved_at) values (
     'synthetic-model', 'screening-v1', repeat('a', 64),
-    'synthetic-ai-screening-v1', repeat('b', 64), clock_timestamp());
+    'synthetic-ai-screening-v1', repeat('b', 64), transaction_timestamp());
 insert into public.consents (id, respondent_id, study_id, purpose,
     granted, text_version) values ('a9fa0000-0000-4000-8000-000000000005',
     '90500000-0000-4000-8000-000000000001',
