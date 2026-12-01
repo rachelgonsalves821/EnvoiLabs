@@ -288,6 +288,34 @@ it("requires full reviewed 12-person support behind ten exact representative quo
       qualificationReceiptId: "" } } };
   expect(await assemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review };
+  // A recorded drop of either public item vetoes the complete report before
+  // any text qualification, item-byte read or authority call. A dropped item
+  // cannot simply disappear from the count or be replaced with model prose.
+  for (const droppedReview of [
+    { ...review, themes: [{ ...review.themes[0]!, action: "drop",
+      claim: candidateClaim }] },
+    { ...review, hypotheses: [{ ...review.hypotheses[0]!, action: "drop",
+      reviewedText: hypothesis }] },
+    { ...review, themes: [] },
+    { ...review, hypotheses: [] },
+  ]) {
+    const qualifiedBeforeDrop = qualifyReviewedText.mock.calls.length;
+    const authorizedBeforeDrop = authorizeHumanDecision.mock.calls.length;
+    const bytesBeforeDrop = readHumanItemBytes.mock.calls.length;
+    vi.mocked(service.readHumanReview).mockResolvedValueOnce(droppedReview);
+    expect(await serviceAssemble()).toBeNull();
+    expect(qualifyReviewedText).toHaveBeenCalledTimes(qualifiedBeforeDrop);
+    expect(authorizeHumanDecision).toHaveBeenCalledTimes(authorizedBeforeDrop);
+    expect(readHumanItemBytes).toHaveBeenCalledTimes(bytesBeforeDrop);
+  }
+  for (const droppedReview of [
+    { ...review, themes: [{ ...review.themes[0]!, action: "drop" as const }] },
+    { ...review, hypotheses: [{ ...review.hypotheses[0]!, action: "drop" as const }] },
+  ]) {
+    reviewedCurrent = { snapshot: frozen, review: droppedReview };
+    expect(await assemble()).toBeNull();
+  }
+  reviewedCurrent = { snapshot: frozen, review };
   // The legacy fictional SQL quote-decision array is not a human review of
   // executive/theme/hypothesis text and must not enter this service adapter.
   const qualifiedBeforeLegacy = qualifyReviewedText.mock.calls.length;

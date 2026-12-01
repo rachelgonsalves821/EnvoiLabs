@@ -85,11 +85,15 @@ export async function assembleReviewedReportFromService(
         || raw.pricingConfigVersion !== snapshot.pricingConfigVersion
         || !digest.test(String(raw.bindingDigest))
         || !object(raw.executiveAnswer)
-        || raw.executiveAnswer.action === "drop"
+        || !["accept", "edit"].includes(String(raw.executiveAnswer.action))
         || !Array.isArray(raw.themes) || raw.themes.length < 1
         || raw.themes.length > 20
         || !Array.isArray(raw.hypotheses)
-        || raw.hypotheses.length !== snapshot.hypotheses.length) return null;
+        || raw.hypotheses.length !== snapshot.hypotheses.length
+        || raw.themes.some((item) => !object(item)
+          || !["accept", "edit"].includes(String(item.action)))
+        || raw.hypotheses.some((item) => !object(item)
+          || !["accept", "edit"].includes(String(item.action)))) return null;
       const review = structuredClone(raw) as unknown as TrustedReviewedAnalysisDecision;
       const qualifiedItems = [
         { kind: "executive" as const, position: 1,
