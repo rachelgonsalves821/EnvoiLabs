@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { analystTextDigest } from "../src/analyst-draft.js";
 import { exactReviewedItemBytes, reviewedJson } from "../src/reviewed-json.js";
+
+const crossLanguage = JSON.parse(readFileSync(new URL(
+  "../evals/reviewed-executive-cross-language.json", import.meta.url),
+"utf8")) as { version: number; item: { action: string;
+  qualificationReceiptId: string; text: string; textDigest: string };
+  canonicalBytes: string; itemSha256: string; byteLength: number };
 
 it("binds reviewer items by parsed fields regardless of JSON object key order", async () => {
   const item = { position: 1, claim: "Fictional café receipt 🍲",
@@ -32,4 +39,24 @@ it("refuses noncanonical or hidden reviewer item bytes before a restricted recei
   expect(exactReviewedItemBytes(canonical, { ...item,
     text: "Changed reviewed answer" })).toBe(false);
   expect(exactReviewedItemBytes("{invalid", item)).toBe(false);
+});
+
+it("freezes canonical accent, emoji and escaped-newline executive bytes for SQL", async () => {
+  const { item, canonicalBytes, itemSha256, byteLength } = crossLanguage;
+  expect(crossLanguage.version).toBe(1);
+  expect(reviewedJson(item)).toBe(canonicalBytes);
+  expect(Buffer.byteLength(canonicalBytes, "utf8")).toBe(byteLength);
+  expect(await analystTextDigest(item.text)).toBe(item.textDigest);
+  expect(await analystTextDigest(canonicalBytes)).toBe(itemSha256);
+  expect(exactReviewedItemBytes(canonicalBytes, item)).toBe(true);
+  const escapedAccent = canonicalBytes.replace("é", "\\u00e9");
+  const escapedEmoji = canonicalBytes.replace("🍲", "\\ud83c\\udf72");
+  for (const alternate of [escapedAccent, escapedEmoji]) {
+    expect(JSON.parse(alternate)).toEqual(item);
+    expect(exactReviewedItemBytes(alternate, item)).toBe(false);
+  }
+  const hiddenDuplicate = canonicalBytes.replace('"text":"Café 🍲',
+    '"text":"Private fictional sentinel","text":"Café 🍲');
+  expect(JSON.parse(hiddenDuplicate)).toEqual(item);
+  expect(exactReviewedItemBytes(hiddenDuplicate, item)).toBe(false);
 });

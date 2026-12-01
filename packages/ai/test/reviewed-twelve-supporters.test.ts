@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { analystTextDigest } from "../src/analyst-draft.js";
 import { reviewedJson } from "../src/reviewed-json.js";
 import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence } from
@@ -132,7 +133,9 @@ it("requires full reviewed 12-person support behind ten exact representative quo
       ...request, authorizationReceiptId: request.kind === "executive" ? id(908)
         : request.kind === "theme" ? id(905) : id(906),
       reviewerAuthUserId: review.reviewerAuthUserId,
-      action: request.kind === "theme" ? "edit" as const : "accept" as const,
+      action: request.kind === "executive"
+        ? reviewedCurrent.review.executiveAnswer.action === "edit" ? "edit" : "accept"
+        : request.kind === "theme" ? "edit" : "accept",
       quoteId: frozen.quoteId, sourceSetVersion: frozen.sourceSetVersion,
       consentRevision: frozen.consentRevision,
       reviewerReceiptId: frozen.reviewerReceiptId,
@@ -246,6 +249,25 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(qualifyReviewedText.mock.calls.some(([request]) =>
     request.kind === "executive" && request.position === 1
     && request.text === reduced.executiveAnswer)).toBe(true);
+  const crossLanguage = JSON.parse(readFileSync(new URL(
+    "../evals/reviewed-executive-cross-language.json", import.meta.url),
+  "utf8")) as { item: TrustedReviewedAnalysisDecision["executiveAnswer"];
+    canonicalBytes: string };
+  reviewedCurrent = { snapshot: frozen, review: { ...review,
+    executiveAnswer: crossLanguage.item } };
+  readHumanItemBytes.mockResolvedValueOnce(crossLanguage.canonicalBytes);
+  expect(await serviceAssemble()).toMatchObject({
+    executiveAnswer: { text: crossLanguage.item.text } });
+  for (const alternate of [
+    crossLanguage.canonicalBytes.replace("é", "\\u00e9"),
+    crossLanguage.canonicalBytes.replace("🍲", "\\ud83c\\udf72"),
+    crossLanguage.canonicalBytes.replace('"text":"Café 🍲',
+      '"text":"Private fictional sentinel","text":"Café 🍲'),
+  ]) {
+    readHumanItemBytes.mockResolvedValueOnce(alternate);
+    expect(await serviceAssemble()).toBeNull();
+  }
+  reviewedCurrent = { snapshot: frozen, review };
   // The legacy fictional SQL quote-decision array is not a human review of
   // executive/theme/hypothesis text and must not enter this service adapter.
   const qualifiedBeforeLegacy = qualifyReviewedText.mock.calls.length;
@@ -301,6 +323,15 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     (source, position) => position === index ? { ...source,
       sourceVersion: id(907), receipt: { ...source.receipt, sourceVersion: id(907) } }
       : source) });
+  const originalSnapshotReader = vi.mocked(service.readReviewedSnapshot)
+    .getMockImplementation()!;
+  let postReviewReads = 0;
+  reviewedCurrent = { snapshot: frozen, review };
+  vi.mocked(service.readReviewedSnapshot).mockImplementation(async () =>
+    structuredClone(++postReviewReads === 4 ? rotated(40) : frozen));
+  expect(await serviceAssemble()).toBeNull();
+  expect(postReviewReads).toBe(4);
+  vi.mocked(service.readReviewedSnapshot).mockImplementation(originalSnapshotReader);
   reviewedCurrent = { snapshot: rotated(0), review };
   expect(await assemble()).toBeNull();
   expect(await serviceAssemble()).toBeNull();
