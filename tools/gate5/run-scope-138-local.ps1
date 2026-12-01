@@ -4,13 +4,24 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
+  [ValidateSet('scope', 'full-typed')][string]$Mode = 'scope',
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Mode -eq 'full-typed' -and $RequiredMigrations -ne 139) {
+  throw 'Joined fictional marketplace requires exact 139 migrations'
+}
 $repoRoot = [IO.Path]::GetFullPath($Repo)
-$head = (& git -C $repoRoot rev-parse HEAD).Trim()
+if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
+  throw 'Pinned fictional checkout is absent'
+}
+$headOutput = & git -C $repoRoot rev-parse HEAD 2>$null
+if ($LASTEXITCODE -ne 0 -or -not $headOutput) {
+  throw 'Pinned fictional checkout has no readable Git HEAD'
+}
+$head = ($headOutput | Select-Object -First 1).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
   throw "Exact $RequiredMigrations scope source differs from the reviewed commit"
 }
@@ -30,18 +41,25 @@ foreach ($version in $namedVersions) {
     throw "Exact $RequiredMigrations named migration absent or duplicated: $version"
   }
 }
-$specPath = Join-Path $repoRoot 'apps\web\e2e\gate5-approved-scope.spec.ts'
+$specName = if ($Mode -eq 'full-typed') { 'gate2-marketplace.spec.ts' }
+  else { 'gate5-approved-scope.spec.ts' }
+$specPath = Join-Path $repoRoot (Join-Path 'apps\web\e2e' $specName)
 if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
     (Get-FileHash -LiteralPath $specPath -Algorithm SHA256).Hash -ne
       $ExpectedSpecHash.ToUpperInvariant()) {
-  throw 'Owned fictional scope spec differs from the reviewed overlay'
+  throw 'Selected fictional browser spec differs from the reviewed hash'
 }
 $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
   apps/web/components apps/web/server apps/web/e2e/support `
-  apps/web/e2e/gate5-approved-scope.spec.ts tools/gate5/scope-playwright.config.ts `
+  apps/web/e2e/gate5-approved-scope.spec.ts `
+  apps/web/e2e/gate2-marketplace.spec.ts apps/web/e2e/fixtures `
+  tools/gate5/scope-playwright.config.ts `
   packages/contracts/src packages/core/src packages/db/src `
   packages/db/migrations packages/db/seed.sql packages/db/templates `
-  packages/db/scripts/auth-test-config.toml packages/services/src packages/ai/src `
+  packages/db/scripts/auth-test-config.toml `
+  packages/db/scripts/gate2-visa-e2e-fixture.sql `
+  packages/db/fixtures/gate3_fictional_report_receipts.sql `
+  packages/services/src packages/ai/src `
   pnpm-lock.yaml)
 if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
   throw 'App runtime or lockfile differs from the pinned source'
@@ -54,22 +72,34 @@ if (-not (Test-Path -LiteralPath $playwrightConfig -PathType Leaf) -or
 if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
     $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
+    $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
     ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
+}
+if ($Mode -eq 'full-typed' -and
+    ($env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE -or
+     $env:ENVOI_GATE5_VOICE_COMPLETION -or
+     $env:ENVOI_GATE5_MOBILE_TRACE)) {
+  throw 'Joined full-typed fixture refuses unrelated local test modes'
 }
 if ($env:NEXT_PUBLIC_ENVOI_GATE3_PROBE_CLOCK_ENABLED -ne 'false') {
   throw 'Scope fixture requires a clock-disabled local build'
 }
+if ($Mode -eq 'full-typed') {
+  & (Join-Path $PSScriptRoot 'check-it21-139-source.ps1') `
+    -ExpectedSourceCommit $ExpectedSourceCommit `
+    -ExpectedSpecHash $ExpectedSpecHash -Repo $repoRoot
+}
 Push-Location $repoRoot
 try {
   $discovery = @(& pnpm exec playwright test --list --config=tools/gate5/scope-playwright.config.ts --project=desktop-chromium `
-    apps/web/e2e/gate5-approved-scope.spec.ts 2>&1)
+    "apps/web/e2e/$specName" 2>&1)
   if ($LASTEXITCODE -ne 0 -or
       @($discovery | Where-Object { $_ -match '^Total: 1 test in 1 file$' }).Count -ne 1) {
-    throw 'Scope browser discovery must select exactly one desktop case'
+    throw 'Selected browser discovery must select exactly one desktop case'
   }
 } finally { Pop-Location }
-Write-Output "Exact $RequiredMigrations source and one-case discovery passed: $head"
+Write-Output "Exact $RequiredMigrations $Mode source and one-case discovery passed: $head"
 if (-not $Run) {
   Write-Output 'Source-only preflight complete; no service or browser started'
   return
@@ -174,14 +204,61 @@ try {
     throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
   Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
+  if ($Mode -eq 'full-typed') {
+    foreach ($fixture in @(
+        @{ source = 'packages\db\fixtures\gate3_fictional_report_receipts.sql';
+          target = '/tmp/gate3_fictional_report_receipts.sql'; execute = $false },
+        @{ source = 'apps\web\e2e\fixtures\gate5-qualified-report.sql';
+          target = '/tmp/gate5-qualified-report.sql'; execute = $true },
+        @{ source = 'apps\web\e2e\fixtures\gate5-same-study-report.sql';
+          target = '/tmp/gate5-same-study-report.sql'; execute = $false })) {
+      $source = Join-Path $repoRoot $fixture.source
+      if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Fictional report fixture is absent: $($fixture.source)"
+      }
+      & docker cp $source "$($dbContainer):$($fixture.target)" *> (Join-Path $target 'report.log')
+      if ($LASTEXITCODE -ne 0) { throw 'Fictional report fixture copy failed' }
+      if ($fixture.execute) {
+        & docker exec $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 `
+          -f $fixture.target *> (Join-Path $target 'report.log')
+        if ($LASTEXITCODE -ne 0) { throw 'Fictional qualified report seed failed' }
+      }
+    }
+    $visaFixture = Join-Path $repoRoot 'packages\db\scripts\gate2-visa-e2e-fixture.sql'
+    Get-Content -LiteralPath $visaFixture -Raw |
+      docker exec -i $dbContainer psql -U postgres -d postgres -v ON_ERROR_STOP=1 `
+        *> (Join-Path $target 'marketplace.log')
+    if ($LASTEXITCODE -ne 0) { throw 'Fictional Visa database helper failed' }
+    $roleReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
+      -v ON_ERROR_STOP=1 -c `
+      'grant usage on schema extensions to gate2_fictional_issuer; grant execute on all functions in schema extensions to gate2_fictional_issuer; grant gate2_fictional_issuer to postgres; select rolcanlogin, pg_has_role(''service_role''::regrole, ''gate2_fictional_issuer''::regrole, ''MEMBER'') from pg_roles where rolname = ''gate2_fictional_issuer'''
+    if ($LASTEXITCODE -ne 0 -or ($roleReceipt | Select-Object -Last 1) -ne 'f|f') {
+      throw 'Fictional issuer gained LOGIN or ordinary service membership'
+    }
+    Write-Output 'Distinct local fictional issuer: NOLOGIN; ordinary service membership denied'
+  }
   $env:SUPABASE_URL = $values['API_URL']
   $env:SUPABASE_PUBLISHABLE_KEY = $publishable
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
-  $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
+  if ($Mode -eq 'scope') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
   $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+  if ($Mode -eq 'full-typed') {
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_GATE5_FULL_WALKTHROUGH = '1'
+    $env:ENVOI_GATE5_ONE_CREATE_119 = '1'
+    $env:ENVOI_GATE5_DISTINCT_ISSUER = '1'
+    $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+    $env:ENVOI_GATE5_REPORT_FIXTURE = '1'
+    $env:ENVOI_GATE1_TEST_LAUNCH = '1'
+    $env:ENVOI_GATE2_SCREENING_SHEET_ENABLED = 'true'
+    $env:ENVOI_GATE2_SCREENING_VOICE_ENABLED = 'true'
+    $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
+    $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
+    $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
+  }
   $env:NEXT_TELEMETRY_DISABLED = '1'
   $node = (Get-Command node -ErrorAction Stop).Source
   $nextBin = Join-Path $repoRoot 'apps\web\node_modules\next\dist\bin\next'
@@ -231,8 +308,8 @@ try {
   try {
     pnpm exec playwright test --config=tools/gate5/scope-playwright.config.ts `
       --project=desktop-chromium --retries=0 `
-      --workers=1 apps/web/e2e/gate5-approved-scope.spec.ts
-    if ($LASTEXITCODE -ne 0) { throw 'Signed-in fictional scope browser case failed' }
+      --workers=1 "apps/web/e2e/$specName"
+    if ($LASTEXITCODE -ne 0) { throw "Signed-in fictional $Mode browser case failed" }
     $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
     if (-not $currentWeb -or $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
       throw 'Owned Next web process changed during browser case'
