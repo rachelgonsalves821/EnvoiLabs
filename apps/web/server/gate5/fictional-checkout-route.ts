@@ -68,6 +68,12 @@ export async function handleFictionalCheckout(request: NextRequest,
       if (!quote || quote.id !== receipt.quoteId ||
         quote.totalCents !== receipt.totalCents)
         return session.commit(failure(409));
+      const { data: wave, error: waveError } = await trusted.rpc("create_gate2_paid_launch_wave", {
+        supplied_study_id: studyId, supplied_quote_id: quote.id,
+      });
+      if (waveError || !wave || typeof wave !== "object" || Array.isArray(wave) ||
+        !Number.isSafeInteger(wave.created) || (wave.created as number) < 0)
+        return session.commit(failure(503));
       return session.commit(responseFor(origin, studyId, quote));
     }
     const scope = await db.readApprovedScope(studyId);

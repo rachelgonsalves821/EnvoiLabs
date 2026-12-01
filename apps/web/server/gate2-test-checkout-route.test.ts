@@ -187,7 +187,8 @@ describe("disabled test-mode researcher checkout route", () => {
     getClaims.mockResolvedValue({ data: { claims: { sub: quoteId, aal: "aal2" } }, error: null });
     membership.mockResolvedValue({ data: { id: quoteId,
       organization_id: studyId }, error: null });
-    trusted.mockReturnValue({ from: () => ({ select: () => ({ eq: () => ({
+    const wave = vi.fn().mockResolvedValue({ data: { created: 0 }, error: null });
+    trusted.mockReturnValue({ rpc: wave, from: () => ({ select: () => ({ eq: () => ({
       eq: () => ({ maybeSingle: async () => ({
         data: { state: "fielding" }, error: null,
       }) }),
@@ -197,8 +198,12 @@ describe("disabled test-mode researcher checkout route", () => {
       simulationProvenance: "fictional" }, error: null });
     makeDb.mockReturnValue({ readExistingQuote: vi.fn().mockResolvedValue(previewQuote()) });
     expect((await postFictional()).status).toBe(200);
+    expect(wave).toHaveBeenCalledWith("create_gate2_paid_launch_wave", {
+      supplied_study_id: studyId, supplied_quote_id: quoteId });
     expect(prepare).not.toHaveBeenCalled();
     expect(reconcile).not.toHaveBeenCalled();
+    wave.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } });
+    expect((await postFictional()).status).toBe(503);
     sessionRpc.mockResolvedValueOnce({ data: { studyId, quoteId,
       totalCents: 10_000, paymentStatus: "paid",
       simulationProvenance: "unverified" }, error: null });
