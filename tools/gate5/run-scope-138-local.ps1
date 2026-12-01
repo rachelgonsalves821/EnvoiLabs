@@ -197,6 +197,21 @@ if (-not $Run) {
   Write-Output 'Source-only preflight complete; no service or browser started'
   return
 }
+if ($AlternatePorts -and $Mode -eq 'joined-report') {
+  $ownerGuard = Join-Path $repoRoot 'apps\web\e2e\support\gate2-joined-project.ts'
+  if (-not (Test-Path -LiteralPath $ownerGuard -PathType Leaf)) {
+    throw 'Gate 2 reviewed-completion alternate project binding is not integrated; refusing before build or service startup'
+  }
+  $reviewedHelper = Get-Content -LiteralPath $ownerHelper -Raw
+  $reviewedGuard = Get-Content -LiteralPath $ownerGuard -Raw
+  if (-not $reviewedHelper.Contains('assertJoinedReviewedProject(input.origin, process.env)') -or
+      -not $reviewedGuard.Contains('ENVOI_GATE5_ALT_SCOPE') -or
+      -not $reviewedGuard.Contains('55721') -or
+      -not $reviewedGuard.Contains('gate5-alt-') -or
+      -not $reviewedGuard.Contains('.gate5-alt-auth')) {
+    throw 'Gate 2 reviewed-completion alternate project binding is not integrated; refusing before build or service startup'
+  }
+}
 
 $buildRoot = Join-Path $repoRoot 'apps\web\.next'
 $receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'
