@@ -26,7 +26,7 @@ const core = [
 const profile = [
   ["age_range", "25-34"], ["gender", "undisclosed"],
   ["student_year", "not_student"], ["lives_on_campus", false],
-  ["online_shopping_frequency", "weekly"], ["region_zip", "02139"],
+  ["online_shopping_frequency", "weekly"], ["region_zip", "99999"],
   ["food_orders_per_week", 2], ["interests", ["Food and drink"]],
 ] as const;
 const fictionalPrivateSource = "Synthetic 😀 answer 1 about a meal decision. " +
@@ -109,7 +109,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await profilePage.getByLabel("Do you live on campus?").selectOption("false");
           await profilePage.getByLabel("How often do you shop online?")
             .selectOption("weekly");
-          await profilePage.getByLabel("What’s your ZIP code?").fill("02139");
+          await profilePage.getByLabel("What’s your ZIP code?").fill("99999");
           await profilePage.getByLabel("How many times do you order food in a typical week?")
             .fill("2");
           await profilePage.getByRole("checkbox", { name: "Food and drink" }).check();
@@ -180,8 +180,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
     expect(guide.error).toBeNull();
     const criterion = await db.from("criteria").insert({
       study_id: study.data.id, kind: "must", attribute_key: "region_zip",
-      operator: "eq", value_json: "02139",
-      text: "Lives in the fictional 02139 research area",
+      operator: "eq", value_json: "99999",
+      text: "Lives in the fictional 99999 research area",
     });
     expect(criterion.error).toBeNull();
     const unapprovedScope = createGate2CheckoutDatabase(typedDb, {
@@ -811,7 +811,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           if (extra.error || !extra.data) throw new Error(`Extra study: ${extra.error?.message}`);
           const preference = await db.from("criteria").insert({
             study_id: extra.data.id, kind: "nice", attribute_key: "region_zip",
-            operator: "eq", value_json: "02139",
+            operator: "eq", value_json: "99999",
             text: "Returning synthetic respondent preference",
           });
           expect(preference.error).toBeNull();

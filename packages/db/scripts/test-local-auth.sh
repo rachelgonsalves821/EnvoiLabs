@@ -141,17 +141,16 @@ export ENVOI_GATE2_SCREENING_SHEET_ENABLED=true
 export ENVOI_GATE2_SCREENING_VOICE_ENABLED=true
 export ENVOI_GATE2_EARNINGS_ENABLED=true
 export ENVOI_MARKETPLACE_FEASIBILITY_ENABLED=true
-# The marketplace fixture creates only a fictional Checkout session and paid
-# observation. Its signed-in receipt route must be available for the simulated
-# payment label assertion on this verified disposable loopback project.
-export ENVOI_GATE2_TEST_CHECKOUT_ENABLED=true
 
 if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
   printf '::add-mask::%s\n' "$SUPABASE_PUBLISHABLE_KEY" "$SUPABASE_SERVICE_ROLE_KEY"
 fi
 
 cd -- "$repo_dir"
-pnpm exec playwright test --project=desktop-chromium --retries 0 --workers 1 auth-local.spec.ts gate1-slice.spec.ts gate2-screening.spec.ts gate2-screening-voice.spec.ts gate2-screening-storage.spec.ts gate2-marketplace.spec.ts gate2-audio-selector.spec.ts gate2-echo.spec.ts
+pnpm exec playwright test --project=desktop-chromium --retries 0 --workers 1 auth-local.spec.ts gate1-slice.spec.ts gate2-screening.spec.ts gate2-screening-voice.spec.ts gate2-screening-storage.spec.ts gate2-audio-selector.spec.ts gate2-echo.spec.ts
+# Only this disposable fictional-money case needs the private receipt route.
+# Playwright stops the first owned web server before the second invocation.
+ENVOI_GATE2_TEST_CHECKOUT_ENABLED=true pnpm exec playwright test --project=desktop-chromium --retries 0 --workers 1 gate2-marketplace.spec.ts
 if [[ "${ENVOI_AUTH_TEST_LINK:-custom}" == 'custom' ]]; then
   node --test apps/web/server/respondent/gate1-worker.integration.mjs apps/web/server/respondent/gate1-worker-formats.integration.mjs
 fi
