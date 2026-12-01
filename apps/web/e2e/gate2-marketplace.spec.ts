@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, test } from "@playwright/test";
 import { RecordAnswerResponseSchema } from "@envoi-labs/contracts";
@@ -160,14 +161,14 @@ test.describe("Gate 2 marketplace fixture replay", () => {
 
     const study = await db.from("studies").insert({
       organization_id: org.data.id, title: "Synthetic meal decisions",
-      state: "brief_ready", target_completes: 10, length_minutes: 10,
-      deadline_at: new Date(Date.now() + 48 * 3_600_000).toISOString(),
+      state: "draft", target_completes: 10, length_minutes: 15,
     }).select("id").single();
     if (study.error || !study.data) throw new Error(`Study: ${study.error?.message}`);
     const brief = await db.from("brief_versions").insert({
       study_id: study.data.id, version: 1, brief_json: {
         purpose: "Synthetic fixture replay",
         hypotheses: ["A clear meal choice reduces hesitation."],
+        targetCompletes: 10, coreQuestions: core,
       },
       created_by: researcher.data.id,
     });
@@ -176,6 +177,12 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       study_id: study.data.id, position: index + 1, text,
     })));
     expect(guide.error).toBeNull();
+    const criterion = await db.from("criteria").insert({
+      study_id: study.data.id, kind: "must", attribute_key: "region_zip",
+      operator: "eq", value_json: "02139",
+      text: "Lives in the fictional 02139 research area",
+    });
+    expect(criterion.error).toBeNull();
 
     const researcherContext = await browser.newContext({ baseURL: origin });
     try {
@@ -192,6 +199,45 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       await page.getByLabel("Authenticator code").fill(totp(secret, Date.now()));
       await page.getByRole("button", { name: "Verify and continue" }).click();
       await expect(page.getByRole("heading", { name: "New study" })).toBeVisible();
+      const { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } = process.env;
+      if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY)
+        throw new Error("Disposable Supabase public client is unavailable.");
+      const researcherCookies = await researcherContext.cookies(origin);
+      const researcherSession = createServerClient(SUPABASE_URL,
+        SUPABASE_PUBLISHABLE_KEY, { cookies: {
+          getAll: () => researcherCookies.map(({ name, value }) => ({ name, value })),
+          setAll: () => { throw new Error("Fictional researcher session unexpectedly refreshed."); },
+        } });
+      const claims = await researcherSession.auth.getClaims();
+      expect(claims.error).toBeNull();
+      expect(claims.data?.claims.sub).toBe(account.data.user.id);
+      expect(claims.data?.claims.aal).toBe("aal2");
+      const approveFixtureScope = async (id: string) => {
+        const draft = await researcherSession.rpc("read_gate2_marketplace_scope_draft",
+          { supplied_study_id: id });
+        expect(draft.error).toBeNull();
+        expect(draft.data).toMatchObject({ studyId: id, state: "draft",
+          briefVersion: 1, coreQuestionCount: 5, targetCompletes: 10 });
+        const scope = draft.data as { guideDigest: string; criteriaDigest: string };
+        const deadlineAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
+        const approved = await researcherSession.rpc("approve_gate2_marketplace_scope", {
+          supplied_study_id: id, supplied_brief_version: 1,
+          supplied_guide_digest: scope.guideDigest,
+          supplied_criteria_digest: scope.criteriaDigest,
+          supplied_deadline_at: deadlineAt,
+        });
+        expect(approved.error).toBeNull();
+        expect(approved.data).toBe(true);
+        const current = await researcherSession.rpc("read_gate2_marketplace_scope_draft",
+          { supplied_study_id: id });
+        expect(current.error).toBeNull();
+        expect(current.data).toMatchObject({ studyId: id, state: "brief_ready",
+          lengthMinutes: 10, coreQuestionCount: 5, targetCompletes: 10 });
+        const confirmed = current.data as { deadlineAt: string };
+        expect(new Date(confirmed.deadlineAt).getTime())
+          .toBe(new Date(deadlineAt).getTime());
+      };
+      await approveFixtureScope(study.data.id);
       const feasibilityResponse = await page.request.get(
         `/api/researcher/studies/${study.data.id}/feasibility`);
       expect(feasibilityResponse.status()).toBe(200);
@@ -742,8 +788,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const extra = await db.from("studies").insert({
             organization_id: org.data.id,
             title: `Synthetic meal decisions ${number}`,
-            state: "brief_ready", target_completes: 10, length_minutes: 10,
-            deadline_at: new Date(Date.now() + 48 * 3_600_000).toISOString(),
+            state: "draft", target_completes: 10, length_minutes: 15,
           }).select("id").single();
           if (extra.error || !extra.data) throw new Error(`Extra study: ${extra.error?.message}`);
           const preference = await db.from("criteria").insert({
@@ -754,7 +799,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           expect(preference.error).toBeNull();
           const extraBrief = await db.from("brief_versions").insert({
             study_id: extra.data.id, version: 1,
-            brief_json: { purpose: "Synthetic paid Visa fixture" },
+            brief_json: { purpose: "Synthetic paid Visa fixture",
+              targetCompletes: 10, coreQuestions: core },
             created_by: researcher.data.id,
           });
           expect(extraBrief.error).toBeNull();
@@ -762,6 +808,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
             study_id: extra.data.id, position: index + 1, text,
           })));
           expect(extraGuide.error).toBeNull();
+          await approveFixtureScope(extra.data.id);
           const extraDb = createGate2CheckoutDatabase(typedDb, {
             id: researcher.data.id, organizationId: org.data.id,
             authUserId: account.data.user.id,
