@@ -63,7 +63,7 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
     throw new Error("Invalid independently produced report");
   const themes = result.report.summary.themes;
   let quotes = 0; let exactQuotes = 0; let countsWithinOne = 0;
-  let totalsMatched = 0;
+  let totalsMatched = 0; let allDistinctQuotes = true;
   for (const label of labels) {
     const theme = themes[label.position - 1];
     if (!exact(theme, ["claim", "count", "total", "confidence",
@@ -77,19 +77,28 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
       throw new Error("Invalid report theme");
     if (Math.abs(theme.count - label.handCount) <= 1) countsWithinOne++;
     if (theme.total === label.handTotal) totalsMatched++;
+    const seenQuotes = new Set();
+    let distinctQuotes = true;
     for (const quote of [...theme.supportingQuotes, ...theme.contradictingQuotes]) {
       quotes++;
       if (!record(quote) || !exact(quote, ["studyId", "transcriptId",
         "sourceVersion", "startChar", "endChar", "exactText", "confidence"])) continue;
+      const key = JSON.stringify([String(quote.transcriptId).toLowerCase(),
+        String(quote.sourceVersion).toLowerCase(), quote.startChar, quote.endChar,
+        quote.exactText]);
+      if (seenQuotes.has(key)) distinctQuotes = false;
+      seenQuotes.add(key);
       const proposed = { ...quote, rationale: "evaluation-only" };
       if (verifyEvidence(studyId, [proposed], sources.map((source) => ({
         ...source, published: true, withdrawn: false })))[0]?.action === "accept")
         exactQuotes++;
     }
+    if (!distinctQuotes) allDistinctQuotes = false;
   }
   return { status: "ready", themes: labels.length, quotes, exactQuotes,
     countsWithinOne, totalsMatched, passed: themes.length === labels.length
-      && quotes > 0 && quotes === exactQuotes && countsWithinOne === labels.length
+      && quotes > 0 && quotes === exactQuotes && allDistinctQuotes
+      && countsWithinOne === labels.length
       && totalsMatched === labels.length };
 }
 

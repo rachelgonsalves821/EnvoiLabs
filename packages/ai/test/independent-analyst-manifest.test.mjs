@@ -31,6 +31,18 @@ it("scores a tiny exact Unicode source and rejects shifted, stale and false coun
     supportingQuotes: [{ ...quote, sourceVersion: id(99) }] })).passed).toBe(false);
   expect(scoreIndependentAnalystStudy(studyId, [source], [label], changed({
     count: 3 })).passed).toBe(false);
+  const sameQuoteBothSides = changed({ contradictingQuotes: [quote] });
+  expect(scoreIndependentAnalystStudy(studyId, [source], [label],
+    sameQuoteBothSides)).toMatchObject({ quotes: 2, exactQuotes: 2, passed: false });
+  const distinctSource = { ...source, transcriptId: id(20), sourceVersion: id(21),
+    redactedText: "Fictional 🍲 receipt confused." };
+  const contrary = { ...quote, transcriptId: distinctSource.transcriptId,
+    sourceVersion: distinctSource.sourceVersion, exactText: "receipt confused",
+    endChar: quote.startChar + Array.from("receipt confused").length };
+  expect(scoreIndependentAnalystStudy(studyId, [source, distinctSource],
+    [{ ...label, handTotal: 2 }],
+    changed({ total: 2, contradictingQuotes: [contrary] }))).toMatchObject({
+    quotes: 2, exactQuotes: 2, passed: true });
 });
 
 it("keeps withheld and error studies as failed scored outcomes", () => {
