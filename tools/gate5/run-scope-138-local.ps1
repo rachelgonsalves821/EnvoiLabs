@@ -4,22 +4,27 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139, 141)][int]$RequiredMigrations = 138,
-  [ValidateSet('scope', 'joined', 'joined-report', 'full-typed', 'screening-timer')]
+  [ValidateSet('scope', 'joined', 'joined-report', 'joined-refund',
+    'full-typed', 'screening-timer')]
     [string]$Mode = 'scope',
   [switch]$PrepareScreeningProjectBinding,
+  [switch]$JoinedReferral,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
-if (($Mode -in @('joined-report', 'screening-timer') -and
+if (($Mode -in @('joined-report', 'joined-refund', 'screening-timer') -and
       $RequiredMigrations -ne 141) -or
-    ($Mode -notin @('scope', 'joined-report', 'screening-timer') -and
+    ($Mode -notin @('scope', 'joined-report', 'joined-refund', 'screening-timer') -and
       $RequiredMigrations -ne 139)) {
   throw 'Joined fictional marketplace requires its exact migration count'
 }
 if ($PrepareScreeningProjectBinding -and $Mode -ne 'joined-report') {
   throw 'Screening project binding is only prepared for the joined report fixture'
+}
+if ($JoinedReferral -and $Mode -ne 'joined-report') {
+  throw 'Fictional five-referral extension requires joined-report mode'
 }
 $repoRoot = [IO.Path]::GetFullPath($Repo)
 if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
@@ -33,12 +38,14 @@ $head = ($headOutput | Select-Object -First 1).Trim()
 if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit) {
   throw "Exact $RequiredMigrations scope source differs from the reviewed commit"
 }
-if ($Mode -eq 'joined-report') {
+if ($Mode -in @('joined-report', 'joined-refund')) {
+  if ($Mode -eq 'joined-report') {
   $ownerHelper = Join-Path $repoRoot 'apps\web\e2e\support\gate2-joined-reviewed-fixture.ts'
   if (-not (Test-Path -LiteralPath $ownerHelper -PathType Leaf) -or
       -not (Select-String -LiteralPath $ownerHelper `
         -Pattern 'runGate2JoinedReviewedFixture' -Quiet)) {
     throw 'Reviewed Gate 2 joined quality helper is absent; refusing before service startup'
+  }
   }
   $draftForm = Join-Path $repoRoot 'apps\web\app\(researcher)\app\study-draft-form.tsx'
   $draftSource = Get-Content -LiteralPath $draftForm -Raw
@@ -77,6 +84,7 @@ foreach ($version in $namedVersions) {
 }
 $specName = if ($Mode -eq 'full-typed') { 'gate2-marketplace.spec.ts' }
   elseif ($Mode -eq 'screening-timer') { 'gate2-screening-timer.spec.ts' }
+  elseif ($Mode -eq 'joined-refund') { 'gate5-refund-12-11.spec.ts' }
   else { 'gate5-approved-scope.spec.ts' }
 $specPath = Join-Path $repoRoot (Join-Path 'apps\web\e2e' $specName)
 if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
@@ -88,6 +96,7 @@ $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
   apps/web/components apps/web/server apps/web/e2e/support `
   apps/web/e2e/gate5-approved-scope.spec.ts `
   apps/web/e2e/gate2-marketplace.spec.ts apps/web/e2e/fixtures `
+  apps/web/e2e/gate5-refund-12-11.spec.ts `
   apps/web/e2e/gate2-screening-timer.spec.ts `
   tools/gate5/scope-playwright.config.ts `
   tools/gate2/run-registered-screening-local.ps1 `
@@ -121,6 +130,13 @@ if ($env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -or
     $env:ENVOI_GATE2_SCREENING_REGISTERED -or
     $env:INNGEST_DEV -or $env:INNGEST_BASE_URL) {
   throw 'Scope fixture refuses inherited screening worker or project binding'
+}
+if ($env:ENVOI_GATE5_JOINED_REFERRAL_FIXTURE -or
+    $env:ENVOI_GATE5_DISTINCT_ISSUER -or
+    $env:ENVOI_GATE5_REFUND_REHEARSAL -or
+    $env:ENVOI_GATE5_REFUND_UI_AUTHORED -or
+    $env:ENVOI_GATE5_JOINED_REFUND_FIXTURE) {
+  throw 'Scope fixture refuses inherited referral or issuer mode'
 }
 if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
     ($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_PREPARE_GATE4) -or
@@ -284,6 +300,14 @@ try {
       if ($LASTEXITCODE -ne 0) { throw 'Joined report fixture copy failed' }
     }
   }
+  if ($JoinedReferral) {
+    $roleReceipt = & docker exec $dbContainer psql -U postgres -d postgres -At `
+      -v ON_ERROR_STOP=1 -c `
+      'grant usage on schema extensions to gate2_fictional_issuer; grant execute on all functions in schema extensions to gate2_fictional_issuer; grant gate2_fictional_issuer to postgres; select rolcanlogin, pg_has_role(''service_role''::regrole, ''gate2_fictional_issuer''::regrole, ''MEMBER'') from pg_roles where rolname = ''gate2_fictional_issuer'''
+    if ($LASTEXITCODE -ne 0 -or ($roleReceipt | Select-Object -Last 1) -ne 'f|f') {
+      throw 'Joined referral fictional issuer role is unavailable'
+    }
+  }
   if ($Mode -eq 'screening-timer') {
     $env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER = '1'
     $env:INNGEST_DEV = '1'
@@ -340,6 +364,19 @@ try {
   if ($Mode -eq 'joined-report') {
     $env:ENVOI_GATE5_JOINED_REPORT_FIXTURE = '1'
     $env:ENVOI_GATE5_MOUNTED_DB_CONTAINER = $dbContainer
+    $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
+  }
+  if ($JoinedReferral) {
+    $env:ENVOI_GATE5_JOINED_REFERRAL_FIXTURE = '1'
+    $env:ENVOI_GATE5_DISTINCT_ISSUER = '1'
+    $env:ENVOI_GATE2_REFERRAL_ENABLED = 'true'
+  }
+  if ($Mode -eq 'joined-refund') {
+    $env:ENVOI_GATE5_REFUND_REHEARSAL = '1'
+    $env:ENVOI_GATE5_REFUND_UI_AUTHORED = '1'
+    $env:ENVOI_GATE5_JOINED_REFUND_FIXTURE = '1'
+    $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
+    $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true'
     $env:ENVOI_GATE2_EARNINGS_ENABLED = 'true'
   }
   if ($Mode -eq 'full-typed') {
@@ -430,6 +467,12 @@ try {
   Remove-Item Env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -ErrorAction SilentlyContinue
   Remove-Item Env:INNGEST_DEV -ErrorAction SilentlyContinue
   Remove-Item Env:INNGEST_BASE_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_JOINED_REFERRAL_FIXTURE -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_DISTINCT_ISSUER -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE2_REFERRAL_ENABLED -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_REFUND_REHEARSAL -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_REFUND_UI_AUTHORED -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_JOINED_REFUND_FIXTURE -ErrorAction SilentlyContinue
   $cleanupIssues = @()
   $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {

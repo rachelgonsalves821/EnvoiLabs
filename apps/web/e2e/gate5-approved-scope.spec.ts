@@ -11,6 +11,7 @@ import { deliveredEmail, localService, loopbackOrigin, totp, useDefaultTemplate 
   "./support/disposable-auth";
 import { assertJoinedReviewedReport, type JoinedReviewedReceipt } from
   "./support/gate5-joined-report-assertions";
+import { assertJoinedReferralVesting } from "./support/gate5-joined-referral";
 
 const questions = [
   "What prompted your last food order?",
@@ -378,6 +379,10 @@ test.describe("provisional signed-in marketplace scope approval", () => {
             .locator("..")).toContainText("$0.00");
           await expect(earningsPage.locator(".respondent-earnings-list li"))
             .not.toContainText("Receipt");
+          if (process.env.ENVOI_GATE5_JOINED_REFERRAL_FIXTURE === "1") {
+            await assertJoinedReferralVesting({ browser, page: earningsPage,
+              origin, service, referrerId: receipt.firstRespondentId });
+          }
         } finally { await earningsContext.close(); }
         const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
         if (!mountedDb ||

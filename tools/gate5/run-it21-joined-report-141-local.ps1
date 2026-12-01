@@ -5,6 +5,7 @@ param(
     [string]$ExpectedSpecHash,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$PrepareScreeningProjectBinding,
+  [switch]$JoinedReferral,
   [switch]$Run
 )
 
@@ -15,4 +16,5 @@ $ErrorActionPreference = 'Stop'
   -ExpectedSourceCommit $ExpectedSourceCommit `
   -ExpectedSpecHash $ExpectedSpecHash `
   -RequiredMigrations 141 -Mode joined-report -Repo $Repo `
-  -PrepareScreeningProjectBinding:$PrepareScreeningProjectBinding -Run:$Run
+  -PrepareScreeningProjectBinding:$PrepareScreeningProjectBinding `
+  -JoinedReferral:$JoinedReferral -Run:$Run
