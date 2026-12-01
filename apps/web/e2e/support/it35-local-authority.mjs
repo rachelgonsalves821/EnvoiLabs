@@ -11,6 +11,10 @@ export function isIt35ProjectId(value) {
   return typeof value === "string" && /^gate5-scope-[a-f0-9]{8}$/u.test(value);
 }
 
+export function isIt35ReadableSession(session) {
+  return session?.state === "in_progress";
+}
+
 function sameSecret(actual, expected) {
   if (typeof actual !== "string" || typeof expected !== "string") return false;
   const a = Buffer.from(actual);
@@ -162,6 +166,8 @@ export function createIt35LocalAuthority(env = process.env) {
           .eq("id", input.respondentId).eq("auth_user_id", input.authUserId));
         const session = await one(client.from("sessions")
           .select("id,invite_id,study_id,state").eq("id", input.sessionId));
+        // start_gate1_session can advance a started session, so refuse first.
+        if (!isIt35ReadableSession(session)) return false;
         const invite = session && await one(client.from("invites")
           .select("id,study_id,state,expires_at")
           .eq("id", session.invite_id));

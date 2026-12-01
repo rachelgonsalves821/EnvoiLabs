@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { createIt35LocalAuthority, currentIt35Ownership, isIt35ProjectId,
+  isIt35ReadableSession,
   parseIt35Cookie } from "../../apps/web/e2e/support/it35-local-authority.mjs";
 
 const authUserId = "11111111-1111-4111-8111-111111111111";
@@ -89,6 +90,8 @@ test("swapped identity, study/question and consumed answer ID refuse", () => {
 });
 
 test("expired offer, stale session and latest consent withdrawal refuse", () => {
+  assert.equal(isIt35ReadableSession({ state: "started" }), false);
+  assert.equal(isIt35ReadableSession({ state: "in_progress" }), true);
   const expired = snapshot();
   expired.invite.expires_at = "2026-11-29T00:00:00Z";
   assert.equal(currentIt35Ownership(expired, input), false);
