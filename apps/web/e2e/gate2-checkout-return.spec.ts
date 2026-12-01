@@ -29,6 +29,8 @@ test.describe("signed-in TEST Checkout return", () => {
 
     const studyId = randomUUID();
     const quoteId = randomUUID();
+    const decision = "Would a clear meal choice help this fictional purchase?";
+    const hypothesis = "A clear meal choice reduces hesitation.";
     let currentStatus: "checkout_created" | "paid" | "withheld" = "checkout_created";
     let receiptReads = 0;
     let checkoutPosts = 0;
@@ -73,6 +75,7 @@ test.describe("signed-in TEST Checkout return", () => {
           guideDigest: "a".repeat(64), criteriaDigest: "b".repeat(64),
           targetCompletes: 10, coreQuestionCount: 5,
           coreQuestions: ["First?", "Second?", "Third?", "Fourth?", "Fifth?"],
+          decision, hypotheses: [hypothesis],
           criteria: [{ kind: "must", text: "Currently a student",
             attributeKey: "student", operator: "eq", value: true }],
           lengthMinutes: 15, deadlineAt: null }
@@ -121,10 +124,14 @@ test.describe("signed-in TEST Checkout return", () => {
       await expect(page.getByLabel("Question 6", { exact: true })).toHaveCount(0);
       for (let index = 1; index <= 5; index++)
         await page.getByLabel(`Question ${index}`, { exact: true }).fill(`Question ${index}?`);
+      await page.getByLabel("Research decision question").fill(decision);
+      await page.getByLabel("Hypothesis 1", { exact: true }).fill(hypothesis);
       await page.getByRole("button", { name: "Create draft" }).click();
       await expect(page.getByRole("heading", { name: "Study draft created" })).toBeVisible();
       await page.getByRole("button", { name: "Review study scope" }).click();
       await expect(page.getByText("Confirm the current study scope")).toBeVisible();
+      await expect(page.getByText(`Decision question: ${decision}`)).toBeVisible();
+      await expect(page.getByRole("listitem").filter({ hasText: hypothesis })).toBeVisible();
       await page.getByLabel("Fieldwork deadline")
         .fill(new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString().slice(0, 16));
       await page.getByRole("button", { name: "Approve this scope" }).click();
