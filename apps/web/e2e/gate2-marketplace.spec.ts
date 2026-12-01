@@ -908,6 +908,10 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         });
         expect(seeded.error).toBeNull();
         expect(seeded.data).toBe(true);
+        const distinctIssuer = process.env.ENVOI_GATE5_DISTINCT_ISSUER === "1";
+        if (fullWalkthrough && !distinctIssuer)
+          throw new Error("Full fictional walkthrough requires the separate local issuer role.");
+        if (distinctIssuer) {
         const orderId = `ORDER-BROWSER-${randomUUID()}`;
         let payoutKey = "";
         let created = false;
@@ -956,7 +960,6 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           throw new Error(`Unexpected synthetic provider URL: ${url}`);
         };
         const batchRequestId = randomUUID();
-        const distinctIssuer = process.env.ENVOI_GATE5_DISTINCT_ISSUER === "1";
         const fictionalIssuerClient = distinctIssuer ? localFictionalIssuerClient() : undefined;
         const batchInput = { client: typedDb, apiKey: "TEST_browser_fixture",
           respondentId: first.respondent_id, requestId: batchRequestId,
@@ -1085,6 +1088,23 @@ test.describe("Gate 2 marketplace fixture replay", () => {
         await expect(receiptLines).toHaveCount(3);
         const receipts = await receiptLines.allTextContents();
         expect(new Set(receipts)).toHaveProperty("size", 1);
+        } else {
+          // The shared Auth job has only the ordinary service role. It must
+          // prove earned money without manufacturing a Visa order or delivery.
+          const payouts = await db.from("payouts").select("id")
+            .eq("respondent_id", first.respondent_id);
+          expect(payouts.error).toBeNull();
+          expect(payouts.data).toEqual([]);
+          await respondent.goto("/r/earnings");
+          await expect(respondent.getByRole("heading", { name: "Earned" })
+            .locator("..").getByText("$15.00")).toBeVisible();
+          await expect(respondent.getByRole("heading", { name: "Delivered" })
+            .locator("..").getByText("$0.00")).toBeVisible();
+          await expect(respondent.getByText(
+            "Includes fictional product test earnings. No real payment made."))
+            .toBeVisible();
+          await expect(respondent.getByText("No Visa sent")).toHaveCount(0);
+        }
         if (fullWalkthrough) {
           const remaining = [offers.data?.[1], ...(offers.data?.slice(5) ?? [])];
           expect(remaining).toHaveLength(6);
