@@ -81,3 +81,12 @@ support is incomplete or contrary evidence exists. It also requires the
 stated “all N” to equal the structured population, so “all 9” cannot pass
 against a 10-person total. This remains a narrow phrase check, not a semantic
 review of unrestricted prose.
+
+The case-4 source has exactly three labeled supporters out of ten. After
+repairing its deliberately shifted Unicode quote offset in a derived local
+test (without changing the frozen producer), “Some respondents found return
+instructions useful” is readable, while “Most respondents found return
+instructions useful” must withhold view and CSV. The guard treats explicit
+“most” or “a majority of respondents” as more than half of the structured
+respondent population. It does not decide whether the underlying topic or
+causal interpretation is semantically supported.

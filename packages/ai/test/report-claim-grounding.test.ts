@@ -48,3 +48,28 @@ it("uses the separate fictional corpus to withhold a plausible but unsupported u
   expect((await readReportDisplay({ readCurrent: async () => limited },
     limited.studyId)).kind).toBe("withheld");
 });
+
+it("withholds a fictional three-of-ten theme described as most respondents", async () => {
+  const { sourceRows } = syntheticHeldoutSources();
+  const report = structuredClone(syntheticHeldoutResults(sourceRows)[3]!.report!);
+  const theme = report.summary.themes[0]!;
+  const quote = theme.supportingQuotes[0]!;
+  quote.startChar -= 1; // Repair the frozen producer's deliberate case-4 span error.
+  const source = sourceRows[3]!.sources.find((row) =>
+    row.transcriptId === quote.transcriptId && row.sourceVersion === quote.sourceVersion)!;
+  expect(Array.from(source.redactedText).slice(quote.startChar, quote.endChar).join(""))
+    .toBe(quote.exactText);
+  expect(theme.count).toBe(3);
+  expect(theme.total).toBe(10);
+  expect(claimCountLanguageConsistent("Most respondents found it useful",
+    5, 10, 0)).toBe(false);
+  expect(claimCountLanguageConsistent("A majority of respondents found it useful",
+    6, 10, 0)).toBe(true);
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("ready");
+  theme.claim = "Most respondents found return instructions useful.";
+  expect((await readReportDisplay({ readCurrent: async () => report },
+    report.studyId)).kind).toBe("withheld");
+  expect(await exportCurrentReport({ readCurrent: async () => report },
+    report.studyId)).toBeNull();
+});
