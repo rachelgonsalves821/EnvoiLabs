@@ -42,3 +42,10 @@ The neutral scorer correctly keeps `rubricPassed: null` and
 independent labels, current consent/redaction, hypothesis scores or a reviewed
 priced next-study proposal. The actual independently supplied corpus remains
 **0/10**; publication stays disabled.
+
+Post-hoc source guard (not a change to the frozen score): Gate 3's report
+claim boundary now withholds the case-10 public JSON and export because its
+explicit “Every respondent” wording conflicts with 7/10 support and contrary
+evidence. The same versioned quotes with “Some respondents” pass this narrow
+check. This does not prove semantic support for other claim wording; an
+independent human reviewer and Gate 2's locked publisher remain required.
