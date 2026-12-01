@@ -203,11 +203,31 @@ describe("disabled test-mode researcher checkout route", () => {
     expect(prepare).not.toHaveBeenCalled();
     expect(reconcile).not.toHaveBeenCalled();
     wave.mockResolvedValueOnce({ data: null, error: { message: "unavailable" } });
-    expect((await postFictional()).status).toBe(503);
+    const unavailable = await postFictional();
+    expect(unavailable.status).toBe(503);
+    expect(unavailable.headers.get("cache-control")).toBe("private, no-store");
+    expect(await unavailable.json()).toEqual({ ok: false });
+    sessionRpc.mockResolvedValueOnce({ data: { studyId,
+      quoteId: "33333333-3333-4333-8333-333333333333",
+      totalCents: 10_000, paymentStatus: "paid",
+      simulationProvenance: "fictional" }, error: null });
+    expect((await postFictional()).status).toBe(409);
+    expect(wave).toHaveBeenCalledTimes(2);
     sessionRpc.mockResolvedValueOnce({ data: { studyId, quoteId,
       totalCents: 10_000, paymentStatus: "paid",
       simulationProvenance: "unverified" }, error: null });
     expect((await postFictional()).status).toBe(409);
+    expect(wave).toHaveBeenCalledTimes(2);
+    const retry = await postFictional();
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).paymentLabel).toBe("Payment simulated · No card charged");
+    expect(wave).toHaveBeenCalledTimes(3);
+    expect(wave).toHaveBeenNthCalledWith(3, "create_gate2_paid_launch_wave", {
+      supplied_study_id: studyId, supplied_quote_id: quoteId });
+    expect(prepare).not.toHaveBeenCalled();
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(fictionalProvider).not.toHaveBeenCalled();
+    expect(makeProvider).not.toHaveBeenCalled();
   });
   it("denies a flagged route outside the isolated provider project", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");
