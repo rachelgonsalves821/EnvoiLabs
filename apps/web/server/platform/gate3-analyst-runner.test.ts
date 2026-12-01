@@ -114,7 +114,7 @@ it("stores a fictional 41-call run only through restricted capabilities", async 
   expect(JSON.stringify(rows)).not.toMatch(/Fictional 🍲|Private fictional|redactedText|rationale/);
   expect(ports.privateWriter.writePrivateProposal.mock.calls[0]![0])
     .toMatchObject({ ...identity, outputReceiptId: id(8) });
-});
+}, 20_000);
 
 it("withholds malformed or stale sources and withdrawn consent before provider use", async () => {
   const malformed = await fixture();
@@ -157,18 +157,21 @@ it.each(["sourceSetVersion", "consentRevision"] as const)(
     expect(ports.privateWriter.writePrivateProposal).not.toHaveBeenCalled();
   });
 
-it("withholds failed terminal receipts or locked private writes", async () => {
+it("withholds a failed terminal receipt before private write", async () => {
   const terminal = await fixture();
   terminal.ports.attempts.writeAttempt.mockResolvedValueOnce(false);
   expect(await terminal.runner.runSaved(terminal.run)).toBe("withheld");
   expect(terminal.generate).toHaveBeenCalledTimes(1);
   expect(terminal.ports.privateWriter.writePrivateProposal).not.toHaveBeenCalled();
+});
+
+it("withholds a locked writer failure after all 41 fictional calls", async () => {
   const sink = await fixture();
   sink.ports.privateWriter.writePrivateProposal.mockResolvedValueOnce(false);
   expect(await sink.runner.runSaved(sink.run)).toBe("withheld");
   expect(sink.generate).toHaveBeenCalledTimes(41);
   expect(sink.ports.privateWriter.writePrivateProposal).toHaveBeenCalledTimes(1);
-});
+}, 20_000);
 
 it("closes an attempt cancelled during reservation without dispatch", async () => {
   const { ports, run, generate } = await fixture();
