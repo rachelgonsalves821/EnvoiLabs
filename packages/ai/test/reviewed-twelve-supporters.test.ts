@@ -219,6 +219,13 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(await serviceAssemble()).toBeNull();
   vi.mocked(service.readHumanReview).mockResolvedValueOnce(null);
   expect(await serviceAssemble()).toBeNull();
+  // A service-supplied receipt for another reviewer cannot stand in for the
+  // persisted AAL2 human item's own identity, even with the same item digest.
+  authorizeHumanDecision.mockImplementationOnce(async (request) => ({
+    ...await trusted.authorizeDecision(itemRequest(request)),
+    reviewerAuthUserId: id(999),
+  }));
+  expect(await serviceAssemble()).toBeNull();
   reviewedCurrent = { snapshot: frozen, review: { ...review, themes: [{
     ...review.themes[0]!, claim: "Unsupported invented claim",
     claimDigest: await analystTextDigest("Unsupported invented claim") }] } };
