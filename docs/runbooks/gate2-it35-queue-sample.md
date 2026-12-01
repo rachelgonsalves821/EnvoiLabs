@@ -11,7 +11,8 @@ The output contains only the four fields expected by Gate 3's scorer:
 The sampler requires `ENVOI_IT35_LOCAL=1`,
 `ENVOI_TEST_LOCAL_SUPABASE=1`, the exact loopback app and database URLs,
 the generated `gate5-scope-<8 hex>` project, its running matching database
-container, the current full source SHA and the current `.next/BUILD_ID`.
+container, pinned Supabase CLI 2.84.2 `status --workdir` API URL and exact
+service key, and Gate 5's clean source/lockfile/BUILD_ID build receipt.
 It rejects provider keys, hosted settings, and enabled probe/analyst modes.
 It also stops if any of the 200 answers has a probe opportunity or if its
 study has a private analyst request. This narrow run therefore measures Gate 1
@@ -33,8 +34,12 @@ IDs go to local `psql` on stdin and never enter the numeric output. Sampling
 stops on a database error, forbidden work, or a gap over five seconds; a
 partial file is not an acceptance receipt. The separate final receipt records
 only source/build and manifest hashes, sample times, and published/private/
-other terminal counts. A completed root clears backlog even if processing
-ended private; do not call that a qualified publication success.
+other terminal counts, project ID, and hashes of the queue, upload log and
+build receipt. The final aggregate also includes the maximum completed-root
+queue age. This catches a job that passes 60 seconds and finishes between two
+periodic samples. The script fails if that maximum exceeds 60 seconds. A
+completed root clears backlog even if processing ended private; do not call
+that a qualified publication success.
 
 Example, after starting the disposable project and building the exact source:
 
@@ -47,9 +52,11 @@ $sha = (git rev-parse HEAD).Trim()
 $buildId = (Get-Content apps/web/.next/BUILD_ID -Raw).Trim()
 $manifest = '.gate5-auth/it35-respondents.json'
 $manifestHash = (Get-FileHash $manifest -Algorithm SHA256).Hash
+$cli = '<verified local node_modules/supabase/bin/supabase.exe>'
 ./tools/gate2/sample-it35-queue.ps1 `
   -ManifestPath $manifest -ExpectedManifestSha256 $manifestHash `
   -OutputPath .gate5-auth/it35-queue.jsonl `
+  -UploadLogPath .gate5-auth/it35-k6.log -SupabaseExe $cli `
   -ReceiptPath .gate5-auth/it35-queue-final.json `
   -SourceSha $sha -BuildId $buildId -DurationSeconds 420
 ```
@@ -57,11 +64,15 @@ $manifestHash = (Get-FileHash $manifest -Algorithm SHA256).Hash
 Start the sampler before k6 and use the same manifest file for
 `ENVOI_IT35_RESPONDENTS`. The default 420 seconds covers a five-minute upload
 run plus the required 60-second tail with margin; extend it if setup or upload
-duration requires. The sampler and k6 must use the same host wall clock or a
-measured offset. Gate 3's scorer rejects an insufficient horizon or sample
-gap. The exact source/build, manifest hash, distinct authenticated cookie
-ownership, numeric output and final aggregate are one restricted local run
-receipt, not separate reusable approvals.
+duration requires. The upload log must exist by the end of sampling and have
+200 unique slots with the same source/build and a covered 60-second tail. The
+sampler and k6 must use the same host wall clock or a measured offset. Gate
+3's scorer rejects an insufficient horizon or sample gap. Gate 5's guarded
+launcher must start the app from the same exact build receipt; this reader
+checks its files and database status, not an arbitrary process already bound
+to port 3100. The exact source/build, manifest hash, distinct authenticated
+cookie ownership, numeric output and final aggregate are one restricted local
+run receipt, not separate reusable approvals.
 
 This script has not yet been run against a 200-person disposable stack. Gate
 3's k6 and scorer, source/build clock receipt, and clean teardown remain

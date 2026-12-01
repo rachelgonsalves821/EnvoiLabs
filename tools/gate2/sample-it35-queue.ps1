@@ -2,6 +2,8 @@ param(
   [Parameter(Mandatory)][string]$ManifestPath,
   [Parameter(Mandatory)][string]$OutputPath,
   [Parameter(Mandatory)][string]$ReceiptPath,
+  [Parameter(Mandatory)][string]$UploadLogPath,
+  [Parameter(Mandatory)][string]$SupabaseExe,
   [Parameter(Mandatory)][ValidatePattern('^[A-Fa-f0-9]{64}$')]
     [string]$ExpectedManifestSha256,
   [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')][string]$SourceSha,
@@ -13,8 +15,10 @@ $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $project = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
 $configPath = Join-Path $project 'supabase\config.toml'
+$buildReceiptPath = Join-Path $repo 'apps\web\.next\gate5-marketplace-build-receipt.json'
 $output = [IO.Path]::GetFullPath($OutputPath)
 $receipt = [IO.Path]::GetFullPath($ReceiptPath)
+$uploadLog = [IO.Path]::GetFullPath($UploadLogPath)
 $manifest = [IO.Path]::GetFullPath($ManifestPath)
 if ($env:ENVOI_IT35_LOCAL -ne '1' -or
     $env:ENVOI_TEST_LOCAL_SUPABASE -ne '1' -or
@@ -30,6 +34,8 @@ if (-not (Test-Path -LiteralPath $configPath) -or
       [StringComparison]::OrdinalIgnoreCase) -or
     -not $receipt.StartsWith($project + [IO.Path]::DirectorySeparatorChar,
       [StringComparison]::OrdinalIgnoreCase) -or
+    -not $uploadLog.StartsWith($project + [IO.Path]::DirectorySeparatorChar,
+      [StringComparison]::OrdinalIgnoreCase) -or
     -not $manifest.StartsWith($project + [IO.Path]::DirectorySeparatorChar,
       [StringComparison]::OrdinalIgnoreCase) -or
     (Test-Path -LiteralPath $output) -or
@@ -44,6 +50,35 @@ if (-not [string]::Equals($manifestHash, $ExpectedManifestSha256,
 $config = Get-Content -LiteralPath $configPath -Raw
 $projectId = [regex]::Match($config, '(?m)^project_id = "(gate5-scope-[a-f0-9]{8})"\r?$').Groups[1].Value
 if (-not $projectId) { throw 'The generated project ID is missing.' }
+$cli = [IO.Path]::GetFullPath($SupabaseExe)
+if (-not $cli.EndsWith('\node_modules\supabase\bin\supabase.exe',
+    [StringComparison]::OrdinalIgnoreCase) -or
+    -not (Test-Path -LiteralPath $cli -PathType Leaf) -or
+    ((& $cli --version) -join '').Trim() -ne '2.84.2') {
+  throw 'The pinned local Supabase executable is unavailable.'
+}
+$status = & $cli status --workdir $project --output env 2>$null
+if ($LASTEXITCODE -ne 0) { throw 'The generated project status is unavailable.' }
+$statusFields = @{}
+foreach ($line in @($status)) {
+  if ($line -match '^([A-Z_]+)=(.*)$') {
+    $statusFields[$Matches[1]] = $Matches[2].Trim('"')
+  }
+}
+$statusKey = if ($statusFields.ContainsKey('SERVICE_ROLE_KEY')) {
+  $statusFields['SERVICE_ROLE_KEY']
+} else { $statusFields['SECRET_KEY'] }
+if ($statusFields['API_URL'] -ne $env:SUPABASE_URL -or
+    -not $statusKey -or -not $env:SUPABASE_SERVICE_ROLE_KEY) {
+  throw 'The fixed API does not belong to this generated project.'
+}
+$keyBytes = [Text.Encoding]::UTF8.GetBytes($statusKey)
+$expectedKeyBytes = [Text.Encoding]::UTF8.GetBytes($env:SUPABASE_SERVICE_ROLE_KEY)
+if ($keyBytes.Length -ne $expectedKeyBytes.Length -or
+    -not [Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
+      $keyBytes, $expectedKeyBytes)) {
+  throw 'The fixed API service key differs from the generated project.'
+}
 $container = 'supabase_db_' + $projectId
 $running = (& docker inspect -f '{{.State.Running}}' $container 2>$null) -join ''
 if ($LASTEXITCODE -ne 0 -or $running -ne 'true') {
@@ -51,8 +86,14 @@ if ($LASTEXITCODE -ne 0 -or $running -ne 'true') {
 }
 $actualSha = (& git -C $repo rev-parse HEAD).Trim()
 $actualBuild = (Get-Content -LiteralPath (Join-Path $repo 'apps\web\.next\BUILD_ID') -Raw).Trim()
-if ($SourceSha -ne $actualSha -or $BuildId -ne $actualBuild) {
-  throw 'The source or app build receipt does not match.'
+$lockHash = (Get-FileHash -LiteralPath (Join-Path $repo 'pnpm-lock.yaml') -Algorithm SHA256).Hash
+$buildReceipt = Get-Content -LiteralPath $buildReceiptPath -Raw | ConvertFrom-Json
+if ($SourceSha -ne $actualSha -or $BuildId -ne $actualBuild -or
+    $buildReceipt.sourceCommit -ne $actualSha -or
+    $buildReceipt.buildId -ne $actualBuild -or
+    $buildReceipt.lockHash -ne $lockHash -or
+    @(& git -C $repo status --porcelain).Count -ne 0) {
+  throw 'The clean source, lockfile or app build receipt does not match.'
 }
 $rows = @(Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json)
 if ($rows.Count -ne 200) { throw 'The private manifest must have 200 answers.' }
@@ -108,9 +149,13 @@ select json_build_object(
   'pendingCount', count(roots.answer_id) filter (where roots.completed_at is null),
   'oldestPendingAgeMs', coalesce(max(greatest(0,
     extract(epoch from statement_timestamp() -
-      coalesce(roots.queued_at, roots.confirmed_floor)) * 1000))
+      least(roots.queued_at, roots.confirmed_floor)) * 1000))
     filter (where roots.completed_at is null), 0)::bigint,
   'terminalCount', count(roots.answer_id) filter (where roots.completed_at is not null),
+  'maxTerminalQueueAgeMs', coalesce(max(greatest(0,
+    extract(epoch from roots.completed_at -
+      least(roots.queued_at, roots.confirmed_floor)) * 1000))
+    filter (where roots.completed_at is not null), 0)::bigint,
   'terminalPublishedCount', count(roots.answer_id) filter
     (where roots.completed_at is not null and roots.result_status = 'published'),
   'terminalPrivateCount', count(roots.answer_id) filter
@@ -151,15 +196,47 @@ if (-not [string]::Equals(
     $manifestHash, [StringComparison]::OrdinalIgnoreCase)) {
   throw 'The private manifest changed during sampling.'
 }
+if ([int64]$counts.maxTerminalQueueAgeMs -gt 60000) {
+  throw 'A completed root job exceeded the 60-second queue limit.'
+}
+if (-not (Test-Path -LiteralPath $uploadLog -PathType Leaf)) {
+  throw 'The matching fictional upload log is unavailable.'
+}
+$uploads = @(Get-Content -LiteralPath $uploadLog | Where-Object {
+  $_.Contains('ENVOI_IT35 ') } | ForEach-Object {
+  $marker = $_.IndexOf('ENVOI_IT35 ')
+  $_.Substring($marker + 'ENVOI_IT35 '.Length) | ConvertFrom-Json
+})
+if ($uploads.Count -ne 200 -or
+    @($uploads | Select-Object -ExpandProperty slot -Unique).Count -ne 200 -or
+    @($uploads | Where-Object {
+      $_.sourceSha -ne $SourceSha -or $_.buildId -ne $BuildId -or
+      -not ($_.finishedEpochMs -is [long] -or
+        $_.finishedEpochMs -is [int] -or
+        $_.finishedEpochMs -is [double]) }).Count -ne 0 -or
+    $started.ToUnixTimeMilliseconds() -gt
+      ($uploads | Measure-Object -Property finishedEpochMs -Minimum).Minimum -or
+    $lastSample -lt
+      ($uploads | Measure-Object -Property finishedEpochMs -Maximum).Maximum + 60000) {
+  throw 'Upload and queue receipts do not share a complete source/build/time horizon.'
+}
+$queueHash = (Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash
+$uploadHash = (Get-FileHash -LiteralPath $uploadLog -Algorithm SHA256).Hash
 $final = [ordered]@{
   manifestSha256 = $manifestHash.ToLowerInvariant()
+  queueSha256 = $queueHash.ToLowerInvariant()
+  uploadLogSha256 = $uploadHash.ToLowerInvariant()
+  buildReceiptSha256 = (Get-FileHash -LiteralPath $buildReceiptPath -Algorithm SHA256).Hash.ToLowerInvariant()
+  projectId = $projectId
   sourceSha = $SourceSha
+  lockSha256 = $lockHash.ToLowerInvariant()
   buildId = $BuildId
   firstSampleEpochMs = $started.ToUnixTimeMilliseconds()
   finalSampleEpochMs = $lastSample
   terminalPublishedCount = [int]$counts.terminalPublishedCount
   terminalPrivateCount = [int]$counts.terminalPrivateCount
   terminalOtherCount = [int]$counts.terminalOtherCount
+  maxTerminalQueueAgeMs = [int64]$counts.maxTerminalQueueAgeMs
 }
 $final | ConvertTo-Json -Compress |
   Set-Content -LiteralPath $receipt -Encoding utf8
