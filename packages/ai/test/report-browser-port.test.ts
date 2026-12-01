@@ -42,6 +42,39 @@ it("withholds a previously visible report when a fresh request returns 404 or fa
   expect(await controller.refresh()).toEqual({ kind: "withheld", canExport: false });
 });
 
+it("drops mounted evidence and fresh CSV after a human item drop is withheld by the current reader",
+  async () => {
+    const visible = { ...report, summary: { ...report.summary,
+      themes: [{ claim: "A fictional reviewed claim", count: 1, total: 10,
+        confidence: "low", supportingQuotes: [{ studyId,
+          transcriptId: "a9700000-0000-4000-8000-000000000003",
+          sourceVersion: "a9700000-0000-4000-8000-000000000004",
+          startChar: 0, endChar: 7, exactText: "ordered", confidence: 0.9 }],
+        contradictingQuotes: [] }] } };
+    let current = true;
+    const responses: Response[] = [];
+    const fetcher = vi.fn(async () => {
+      const response = current
+        ? new Response(JSON.stringify(visible), { status: 200,
+          headers: { "cache-control": "private, no-store" } })
+        : new Response(null, { status: 404,
+          headers: { "cache-control": "private, no-store" } });
+      responses.push(response);
+      return response;
+    });
+    const controller = new ReportUiController(reportBrowserPort(fetcher), studyId);
+    expect((await controller.refresh()).kind).toBe("ready");
+    current = false; // Gate 2's locked reader must make this change a 404.
+    expect(await controller.requestExport()).toBeNull();
+    expect(controller.getState()).toEqual({ kind: "withheld", canExport: false });
+    expect(JSON.stringify(controller.getState())).not.toContain("ordered");
+    expect(await controller.requestExport()).toBeNull();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(responses.map((response) => [response.status,
+      response.headers.get("cache-control")])).toEqual([
+      [200, "private, no-store"], [404, "private, no-store"]]);
+  });
+
 it("clears a visible report before foreign-study PII or a private media field can reach CSV", async () => {
   const sentinel = "Ada Example ada@example.test +1 555 010 0100 12 Example St Acme Example Corp";
   const response = (body: unknown) => new Response(JSON.stringify(body), { status: 200,
