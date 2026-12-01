@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertJoinedReviewedProject } from "./gate2-joined-project";
+import { assertJoinedReviewedProject } from "../e2e/support/gate2-joined-project";
 
 const projectId = "gate5-alt-1234abcd";
 const container = `supabase_db_${projectId}`;
