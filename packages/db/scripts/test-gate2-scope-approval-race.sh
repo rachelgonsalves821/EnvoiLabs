@@ -35,7 +35,7 @@ select format('a9c%s0000-0000-4000-8000-000000000001', n)::uuid,
 from generate_series(1, 2) as n;
 insert into public.brief_versions (study_id, version, brief_json, created_by)
 select id, 1,
-    '{"targetCompletes":10,"coreQuestions":["First?","Second?","Third?","Fourth?"]}'::jsonb,
+    '{"decision":"Which option should this fictional study choose?","hypotheses":["The first option is easier to use."],"targetCompletes":10,"coreQuestions":["First?","Second?","Third?","Fourth?"]}'::jsonb,
     '90400000-0000-4000-8000-000000000001'
 from public.studies where id::text like 'a9c%0000-0000-4000-8000-000000000001';
 insert into public.guide_questions (study_id, position, text)
