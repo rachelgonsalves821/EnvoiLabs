@@ -106,3 +106,11 @@ The consumer now withholds explicit leading “Among ...” claims rather than
 presenting a whole-study count as a segment cut. This limited text guard does
 not validate every possible segment wording; a trusted segment receipt and
 locked publisher predicate are required before PRD segment cuts can ship.
+
+The same case-1 exact quote and 4/10 population also exposed “More than half
+of respondents found delivery updates useful.” Its explicit threshold is
+arithmetically false at four of ten, yet the reader and CSV previously accepted
+it. The narrow claim guard now withholds that wording unless the structured
+respondent count is strictly above half; six of ten is mechanically eligible.
+This does not decide whether a qualitatively worded finding is supported by
+the source or independently reviewed.

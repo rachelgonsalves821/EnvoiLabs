@@ -18,7 +18,8 @@ export function claimCountLanguageConsistent(claim: string, count: number,
   if (isUniversalRespondentClaim(claim)
     && (count !== total || contraryCount !== 0)) return false;
   const majority = /^\s*(?:most\s+(?:(?:of\s+)?(?:the\s+)?)?(?:respondents|participants|interviewees)|(?:a|the)\s+majority\s+of\s+(?:respondents|participants|interviewees))\b/iu.test(claim);
-  if (majority && count <= total / 2) return false;
+  const overHalf = /^\s*more\s+than\s+half\s+(?:of\s+)?(?:the\s+)?(?:respondents|participants|interviewees)\b/iu.test(claim);
+  if ((majority || overHalf) && count <= total / 2) return false;
   const half = /^\s*half\s+(?:of\s+)?(?:the\s+)?(?:respondents|participants|interviewees)\b/iu.test(claim);
   if (half && count !== total / 2) return false;
   const declaredCounts = claim.matchAll(
