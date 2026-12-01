@@ -1188,7 +1188,7 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           await expect(referral).not.toContainText("Visa sent");
 
           const mountedDb = process.env.ENVOI_GATE5_MOUNTED_DB_CONTAINER;
-          if (!mountedDb?.startsWith("supabase_db_gate5-auth-"))
+          if (!/^supabase_db_gate5-(?:auth|scope)-[a-f0-9]{8}$/u.test(mountedDb ?? ""))
             throw new Error("Disposable same-study database is unavailable.");
           execFileSync("docker", ["exec", mountedDb, "psql", "-U", "postgres",
             "-d", "postgres", "-v", "ON_ERROR_STOP=1",
