@@ -33,8 +33,12 @@ if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
   throw 'Owned fictional scope spec differs from the reviewed overlay'
 }
 $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
-  apps/web/components apps/web/server packages/contracts/src packages/core/src `
-  packages/db/src packages/services/src packages/ai/src pnpm-lock.yaml)
+  apps/web/components apps/web/server apps/web/e2e/support `
+  apps/web/e2e/gate5-approved-scope.spec.ts playwright.config.ts `
+  packages/contracts/src packages/core/src packages/db/src `
+  packages/db/migrations packages/db/seed.sql packages/db/templates `
+  packages/db/scripts/auth-test-config.toml packages/services/src packages/ai/src `
+  pnpm-lock.yaml)
 if ($LASTEXITCODE -ne 0 -or $dirtyRuntime.Count -ne 0) {
   throw 'App runtime or lockfile differs from the pinned source'
 }
@@ -167,6 +171,9 @@ try {
   $env:NEXT_TELEMETRY_DISABLED = '1'
   Push-Location $repoRoot
   try {
+    # The repository Playwright config reuses a listening app outside CI.
+    # Force a fresh server so a port race cannot attach to another checkout.
+    $env:CI = '1'
     pnpm exec playwright test --project=desktop-chromium --retries=0 `
       --workers=1 apps/web/e2e/gate5-approved-scope.spec.ts
     if ($LASTEXITCODE -ne 0) { throw 'Signed-in fictional scope browser case failed' }
