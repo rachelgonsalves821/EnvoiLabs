@@ -6,7 +6,7 @@
     "build": "next build",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "cd ../.. && eslint apps/web",
-    "test": "vitest run server",
+    "test": "vitest run server --maxWorkers=4",
     "gate1:process": "pnpm --filter @envoi-labs/ai build && node server/respondent/gate1-worker.mjs"
   },
   "dependencies": {
