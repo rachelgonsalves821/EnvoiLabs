@@ -9,6 +9,7 @@ param(
     [string]$Mode = 'scope',
   [switch]$PrepareScreeningProjectBinding,
   [switch]$JoinedReferral,
+  [switch]$AlternatePorts,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
@@ -26,9 +27,32 @@ if ($PrepareScreeningProjectBinding -and $Mode -ne 'joined-report') {
 if ($JoinedReferral -and $Mode -ne 'joined-report') {
   throw 'Fictional five-referral extension requires joined-report mode'
 }
+if ($AlternatePorts -and ($Mode -ne 'scope' -or $RequiredMigrations -ne 141 -or
+    $PrepareScreeningProjectBinding -or $JoinedReferral)) {
+  throw 'Alternate ports are reserved for the first 141-migration scope case'
+}
 $repoRoot = [IO.Path]::GetFullPath($Repo)
 if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
   throw 'Pinned fictional checkout is absent'
+}
+if ($AlternatePorts -and (Split-Path $repoRoot -Leaf) -notmatch
+    '^EnvoiLabs-gate5-alt-[0-9a-f]{8}$') {
+  throw 'Alternate scope requires a new isolated Gate 5 worktree'
+}
+$appOrigin = if ($AlternatePorts) { 'http://127.0.0.1:55700' }
+  else { 'http://127.0.0.1:3100' }
+$apiOrigin = if ($AlternatePorts) { 'http://127.0.0.1:55721' }
+  else { 'http://127.0.0.1:54321' }
+$mailOrigin = if ($AlternatePorts) { 'http://127.0.0.1:55724' }
+  else { 'http://127.0.0.1:54324' }
+$authLeaf = if ($AlternatePorts) { '.gate5-alt-auth' } else { '.gate5-auth' }
+$markerLeaf = if ($AlternatePorts) { '.gate5-alt-recovery.json' }
+  else { '.gate5-scope-recovery.json' }
+if ($AlternatePorts -and ($env:SUPABASE_URL -or $env:SUPABASE_SERVICE_ROLE_KEY -or
+    $env:SUPABASE_PUBLISHABLE_KEY -or $env:ENVOI_APP_ORIGIN -or
+    $env:ENVOI_TEST_LOCAL_INBUCKET_URL -or $env:ENVOI_TEST_LOCAL_SUPABASE -or
+    $env:ENVOI_GATE5_ALT_SCOPE)) {
+  throw 'Alternate scope refuses inherited Auth, origin or selector values'
 }
 $headOutput = & git -C $repoRoot rev-parse HEAD 2>$null
 if ($LASTEXITCODE -ne 0 -or -not $headOutput) {
@@ -120,7 +144,8 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
     $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
     $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
-    ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne 'http://127.0.0.1:54321')) {
+    ($env:SUPABASE_URL -and $env:SUPABASE_URL -ne $apiOrigin) -or
+    $env:ENVOI_GATE5_ALT_SCOPE) {
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
 }
 if ($env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -or
@@ -156,13 +181,17 @@ if ($Mode -eq 'full-typed') {
 }
 Push-Location $repoRoot
 try {
+  if ($AlternatePorts) { $env:ENVOI_GATE5_ALT_SCOPE = '1' }
   $discovery = @(& pnpm exec playwright test --list --config=tools/gate5/scope-playwright.config.ts --project=desktop-chromium `
     "apps/web/e2e/$specName" 2>&1)
   if ($LASTEXITCODE -ne 0 -or
       @($discovery | Where-Object { $_ -match '^Total: 1 test in 1 file$' }).Count -ne 1) {
     throw 'Selected browser discovery must select exactly one desktop case'
   }
-} finally { Pop-Location }
+} finally {
+  Remove-Item Env:ENVOI_GATE5_ALT_SCOPE -ErrorAction SilentlyContinue
+  Pop-Location
+}
 Write-Output "Exact $RequiredMigrations $Mode source and one-case discovery passed: $head"
 if (-not $Run) {
   Write-Output 'Source-only preflight complete; no service or browser started'
@@ -204,28 +233,31 @@ $supabaseCli = Get-ChildItem -LiteralPath $cliCache -Filter 'supabase.CMD' `
 if (-not $supabaseCli -or (& $supabaseCli --version) -ne '2.84.2') {
   throw 'Pinned local Supabase CLI 2.84.2 is unavailable'
 }
-$target = [IO.Path]::GetFullPath((Join-Path $repoRoot '.gate5-auth'))
-$recoveryPath = Join-Path $repoRoot '.gate5-scope-recovery.json'
+$target = [IO.Path]::GetFullPath((Join-Path $repoRoot $authLeaf))
+$recoveryPath = Join-Path $repoRoot $markerLeaf
 if (-not $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -or
-    (Split-Path $target -Leaf) -ne '.gate5-auth' -or
+    (Split-Path $target -Leaf) -ne $authLeaf -or
     (Test-Path -LiteralPath $target) -or
     (Test-Path -LiteralPath $recoveryPath)) {
   throw 'Refusing unexpected disposable Auth target'
 }
-$ports = @(3100, 54320, 54321, 54322, 54323, 54324, 54325)
+$ports = if ($AlternatePorts) { @(55700, 55720, 55721, 55722, 55723, 55724, 55725) }
+  else { @(3100, 54320, 54321, 54322, 54323, 54324, 54325) }
 if ($Mode -eq 'screening-timer') { $ports += 8288 }
 foreach ($port in $ports) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
   try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
   finally { $listener.Stop() }
 }
-$projectId = 'gate5-scope-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+$projectId = $(if ($AlternatePorts) { 'gate5-alt-' } else { 'gate5-scope-' }) +
+  [guid]::NewGuid().ToString('N').Substring(0, 8)
 $dbContainer = 'supabase_db_' + $projectId
 $owner = Get-Process -Id $PID
 $ownerStartUtc = $owner.StartTime.ToUniversalTime().ToString('o')
 $web = $null
 $webStartUtc = ''
 @{ projectId = $projectId; target = $target; sourceCommit = $head;
+  portProfile = $(if ($AlternatePorts) { 'alternate-557' } else { 'default' });
   ownerPid = $PID; ownerStartUtc = $ownerStartUtc; webPid = 0;
   webStartUtc = ''; webLaunchState = 'not-started' } |
   ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
@@ -234,6 +266,10 @@ try {
   $configSource = Join-Path $repoRoot 'packages\db\scripts\auth-test-config.toml'
   $config = "project_id = `"$projectId`"`n`n" +
     (Get-Content -LiteralPath $configSource -Raw)
+  if ($AlternatePorts) {
+    . (Join-Path $PSScriptRoot 'scope-alt-config.ps1')
+    $config = ConvertTo-Gate5AltConfig -Source $config
+  }
   Set-Content -LiteralPath (Join-Path $target 'supabase\config.toml') -Value $config
   Copy-Item -LiteralPath (Join-Path $repoRoot 'packages\db\migrations') `
     -Destination (Join-Path $target 'supabase') -Recurse
@@ -247,8 +283,8 @@ try {
   foreach ($line in $status) {
     if ($line -match '^([A-Z_]+)=(.*)$') { $values[$Matches[1]] = $Matches[2].Trim('"') }
   }
-  if ($values['API_URL'] -ne 'http://127.0.0.1:54321') {
-    throw 'Disposable Auth API is not the fixed loopback project'
+  if ($values['API_URL'] -ne $apiOrigin) {
+    throw 'Disposable Auth API does not match the selected loopback project'
   }
   $publishable = if ($values['PUBLISHABLE_KEY']) { $values['PUBLISHABLE_KEY'] }
     else { $values['ANON_KEY'] }
@@ -278,7 +314,7 @@ try {
     if (-not (Test-Path -LiteralPath $screeningExe -PathType Leaf) -or
         (& $screeningExe --version) -ne '2.84.2' -or
         $screeningConfig -notmatch "(?m)^project_id = `"$([regex]::Escape($projectId))`"\r?$" -or
-        $values['API_URL'] -ne 'http://127.0.0.1:54321') {
+        $values['API_URL'] -ne $apiOrigin) {
       throw 'Disposable screening project or pinned executable receipt differs'
     }
     $env:ENVOI_GATE2_SCREENING_PROJECT_DIR = $target
@@ -349,13 +385,15 @@ try {
   $env:SUPABASE_URL = $values['API_URL']
   $env:SUPABASE_PUBLISHABLE_KEY = $publishable
   $env:SUPABASE_SERVICE_ROLE_KEY = $service
-  $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
+  $env:ENVOI_APP_ORIGIN = $appOrigin
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
-  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
+  $env:ENVOI_TEST_LOCAL_INBUCKET_URL = $mailOrigin
+  if ($AlternatePorts) { $env:ENVOI_GATE5_ALT_SCOPE = '1' }
   if ($Mode -in @('scope', 'joined', 'joined-report')) {
     $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
   }
   if ($Mode -ne 'screening-timer') { $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true' }
+  if ($Mode -eq 'scope') { $env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED = 'true' }
   if ($Mode -eq 'joined' -or $Mode -eq 'joined-report') {
     $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE = '1'
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
@@ -410,7 +448,7 @@ try {
   $recorded.webLaunchState = 'pending'
   $recorded | ConvertTo-Json | Set-Content -LiteralPath $recoveryPath -Encoding utf8
   $web = Start-Process -FilePath $node -ArgumentList @($nextBin, 'start',
-      '--hostname', '127.0.0.1', '--port', '3100') `
+      '--hostname', '127.0.0.1', '--port', $(if ($AlternatePorts) { '55700' } else { '3100' })) `
     -WorkingDirectory (Join-Path $repoRoot 'apps\web') -WindowStyle Hidden `
     -RedirectStandardOutput (Join-Path $target 'web.stdout.log') `
     -RedirectStandardError (Join-Path $target 'web.stderr.log') -PassThru
@@ -431,7 +469,7 @@ try {
       throw 'Owned Next web process exited before readiness'
     }
     try {
-      $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/' -Method Get `
+      $response = Invoke-WebRequest -Uri "$appOrigin/" -Method Get `
         -TimeoutSec 2 -UseBasicParsing
       if ($response.StatusCode -ge 200 -and $response.StatusCode -lt 500) { $ready = $true; break }
     } catch { }
@@ -468,6 +506,8 @@ try {
   Remove-Item Env:INNGEST_DEV -ErrorAction SilentlyContinue
   Remove-Item Env:INNGEST_BASE_URL -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE5_JOINED_REFERRAL_FIXTURE -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE5_ALT_SCOPE -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_MARKETPLACE_FEASIBILITY_ENABLED -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE5_DISTINCT_ISSUER -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE2_REFERRAL_ENABLED -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE5_REFUND_REHEARSAL -ErrorAction SilentlyContinue
@@ -523,7 +563,7 @@ try {
   try {
     if ($cleanupIssues.Count -eq 0 -and (Test-Path -LiteralPath $target) -and
         $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -and
-        (Split-Path $target -Leaf) -eq '.gate5-auth') {
+        (Split-Path $target -Leaf) -eq $authLeaf) {
       Remove-Item -LiteralPath $target -Recurse -Force
     }
   } catch { $cleanupIssues += 'Disposable Auth directory removal failed' }

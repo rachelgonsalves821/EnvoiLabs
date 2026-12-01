@@ -34,7 +34,12 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     test.setTimeout(process.env.ENVOI_GATE5_JOINED_REPORT_FIXTURE === "1"
       ? 1_200_000 : 300_000);
     const origin = loopbackOrigin(baseURL);
-    if (process.env.SUPABASE_URL !== "http://127.0.0.1:54321"
+    const alternate = process.env.ENVOI_GATE5_ALT_SCOPE === "1";
+    if ((alternate && (process.env.SUPABASE_URL !== "http://127.0.0.1:55721" ||
+        origin !== "http://127.0.0.1:55700" ||
+        process.env.ENVOI_GATE5_JOINED_SCOPE_FIXTURE)) ||
+      (!alternate && process.env.SUPABASE_URL !== "http://127.0.0.1:54321") ||
+      (process.env.ENVOI_GATE5_ALT_SCOPE && !alternate)
       || process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true"
       || process.env.STRIPE_SECRET_KEY || process.env.TREMENDOUS_TEST_API_KEY
       || process.env.VERCEL_ENV) {
