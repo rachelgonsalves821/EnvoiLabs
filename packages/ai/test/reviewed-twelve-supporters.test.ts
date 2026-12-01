@@ -160,6 +160,15 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   });
   expect(await assemble()).toBeNull();
   expect(authorizationReads).toBe(10);
+  authorizationReads = 0;
+  trusted.authorizeDecision.mockImplementation(async (request) => {
+    authorizationReads++;
+    const receipt = await originalAuthorize(request);
+    return authorizationReads === 10 ? { ...receipt,
+      itemDigest: "f".repeat(64) } : receipt;
+  });
+  expect(await assemble()).toBeNull();
+  expect(authorizationReads).toBe(10);
   trusted.authorizeDecision.mockImplementation(originalAuthorize);
   type AuthorizationRequest = Parameters<
     RestrictedReviewedReportService["authorizeHumanDecision"]>[0];
