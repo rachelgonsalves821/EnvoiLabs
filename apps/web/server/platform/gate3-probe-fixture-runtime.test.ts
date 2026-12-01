@@ -158,7 +158,7 @@ describe("local-only probe fixture assembly", () => {
     localFixture();
     const generate = vi.fn();
     const provider = { generate } as unknown as LLMProvider;
-    const call = vi.fn(async (name: string, _args: Record<string, unknown>):
+    const call = vi.fn(async (name: string):
       Promise<{ data: unknown; error: unknown }> => ({ data:
       name === "record_gate3_probe_timeout_for_answer"
         ? { status: "stale" } : null, error: null }));
