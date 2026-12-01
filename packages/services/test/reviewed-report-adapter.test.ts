@@ -52,6 +52,16 @@ describe("reviewed report database adapter", () => {
       .rejects.toThrow("transaction failed");
   });
 
+  it("rejects the same exact quote on opposing evidence sides before the RPC", async () => {
+    const db = { rpc: vi.fn().mockResolvedValue({ data: true, error: null }) };
+    const opposed = { ...content, themes: [{ ...content.themes[0]!,
+      contradictingQuotes: [...content.themes[0]!.supportingQuotes] }] };
+    expect(PublishedThemeSetV2Schema.safeParse(opposed).success).toBe(true);
+    expect(await publishReviewedReport(db, "report-id", opposed,
+      ["finding-id"], policy, reviews)).toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
   it("records a withheld proposal without creating a public report", async () => {
     const db = { rpc: vi.fn().mockResolvedValue({ data: true, error: null }) };
     const withheld = { studyId: quote.studyId, reportId: null, proposalId: reviews[0]!.proposalId,

@@ -18,6 +18,16 @@ export type ReviewedEvidenceDecision = {
   editedQuoteText?: string;
 };
 
+function evidenceSidesDisjoint(content: PublishedThemeSetV2): boolean {
+  const key = (quote: PublishedThemeSetV2["themes"][number]["supportingQuotes"][number]) =>
+    JSON.stringify([quote.studyId, quote.transcriptId, quote.sourceVersion,
+      quote.startChar, quote.endChar, quote.exactText]);
+  return content.themes.every((theme) => {
+    const supporting = new Set(theme.supportingQuotes.map(key));
+    return theme.contradictingQuotes.every((quote) => !supporting.has(key(quote)));
+  });
+}
+
 type ReviewedPublicationDatabase = {
   rpc(name: "publish_gate3_reviewed_report", args: {
     supplied_report_id: string;
@@ -44,6 +54,7 @@ export async function publishReviewedReport(
 ): Promise<boolean> {
   const parsed = PublishedThemeSetV2Schema.safeParse(content);
   if (!parsed.success || parsed.data.hypotheses.length !== 0 ||
+    !evidenceSidesDisjoint(parsed.data) ||
     !safeSmallStudyClaims(parsed.data) ||
     findingIds.length !== parsed.data.themes.length ||
     new Set(findingIds).size !== findingIds.length || reviews.length === 0) return false;
