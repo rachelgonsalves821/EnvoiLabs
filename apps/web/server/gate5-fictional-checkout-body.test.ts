@@ -7,7 +7,7 @@ const calls = vi.hoisted(() => ({
   provider: vi.fn(), prepare: vi.fn(), reconcile: vi.fn(), paidDb: vi.fn(),
 }));
 vi.mock("./gate5/fictional-checkout-guard", () =>
-  ({ fictionalCheckoutAllowed: calls.allowed }));
+  ({ fictionalCheckoutMode: calls.allowed }));
 vi.mock("./auth/supabase", async (original) => ({
   ...await original<typeof import("./auth/supabase")>(),
   requestSession: calls.session, trustedClient: calls.trusted,
@@ -36,7 +36,7 @@ function request(length?: string) {
 
 beforeEach(() => {
   vi.stubEnv("ENVOI_APP_ORIGIN", origin);
-  calls.allowed.mockReturnValue(true);
+  calls.allowed.mockReturnValue("preview");
 });
 afterEach(() => { vi.resetAllMocks(); vi.unstubAllEnvs(); });
 
