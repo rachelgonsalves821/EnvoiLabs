@@ -18,8 +18,10 @@ function serviceCredential(value: string | undefined) {
   const parts = value.split(".");
   if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part)))
     return false;
+  const claimsPart = parts[1];
+  if (!claimsPart) return false;
   try {
-    const claims = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as
+    const claims = JSON.parse(Buffer.from(claimsPart, "base64url").toString("utf8")) as
       Record<string, unknown>;
     return claims.role === "service_role" &&
       typeof claims.exp === "number" && claims.exp * 1000 > Date.now();
