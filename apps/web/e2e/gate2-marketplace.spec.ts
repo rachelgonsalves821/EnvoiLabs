@@ -818,6 +818,8 @@ test.describe("Gate 2 marketplace fixture replay", () => {
           const extraBrief = await db.from("brief_versions").insert({
             study_id: extra.data.id, version: 1,
             brief_json: { purpose: "Synthetic paid Visa fixture",
+              decision: "Which meal choice is easier?",
+              hypotheses: ["A clear meal choice reduces hesitation."],
               targetCompletes: 10, coreQuestions: core },
             created_by: researcher.data.id,
           });
