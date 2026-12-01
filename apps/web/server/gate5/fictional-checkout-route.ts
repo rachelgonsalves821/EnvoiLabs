@@ -32,7 +32,7 @@ function exactPreviewQuote(raw: unknown, studyId: string) {
 export async function handleFictionalCheckout(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
   if (!fictionalCheckoutAllowed()) return failure(404);
-  const parsed = await input(request);
+  const parsed = await input(request, 64 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   if (Object.keys(parsed.body).length !== 0) return failure(400);
   const session = requestSession(request);
