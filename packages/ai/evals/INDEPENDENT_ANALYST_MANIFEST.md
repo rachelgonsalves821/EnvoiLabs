@@ -28,7 +28,8 @@ respondent, version and exact Unicode source span. Result rows contain a random 
 the actual qualified public V2 report JSON (or null for withheld/error).
 
 Scored threshold: ten studies, a matching pre-frozen manifest digest, complete
-approved respondent-by-question source grids, at least one theme and quote, **100% exact
+approved respondent-by-question source grids, at least one theme and an exact
+supporting quote for **each** labeled theme, **100% exact
 Unicode spans against the immutable versioned source**, every theme count
 within **±1** of its independent label, and every total exactly equal to the
 approved population. Withheld/error rows remain in the denominator and make
@@ -47,3 +48,36 @@ qualified redacted source evidence; Gate 2 supplies approved-population,
 source/consent/reviewer and locked publisher receipts; Gate 5 supplies mounted
 reader/export privacy evidence. The tiny invented unit cases are scorer tests
 only and do not create or claim a ten-study acceptance result.
+
+## Offline independent fictional rehearsal
+
+1. A corpus author separate from the report implementer prepares ten new
+   invented studies, each with ten or more distinct approved fictional
+   respondents, four to ten frozen question IDs, and one current redacted
+   version for every respondent/question pair. Keep the resulting four private
+   JSON files in a restricted scratch location outside Git. Do not reuse the
+   checked-in development or synthetic ten-study sources.
+2. An independent reviewer labels each theme's complete supporting and
+   contradicting respondent sets, hand count and whole-study denominator
+   before seeing any report result. Record the source/label receipt IDs and
+   the manifest SHA-256 of `JSON.stringify(parsedManifest)` in a separate
+   dated, access-controlled freeze receipt **before** output generation.
+3. Give a separate offline report producer only the frozen redacted sources
+   and brief, never the labels. It may use an injected deterministic provider
+   or manually produce a report result for a scorer rehearsal; identify that
+   producer honestly in its private receipt. Freeze the result bytes and
+   outcome (`ready`, `withheld`, or `error`) for every one of the ten studies.
+4. Run `node packages/ai/evals/run-independent-analyst-manifest.mjs
+   manifest.json sources.json labels.json results.json <pre-frozen-sha256>`
+   from a restricted local directory. Preserve the private files, prior
+   freeze receipt, output receipt and aggregate scorer result separately.
+   The CLI emits counts only; any withheld/error study remains in the ten-study
+   denominator. A study with an unquoted theme fails even when another theme
+   has an exact quote.
+
+This rehearsal tests source/version/span and count mechanics without real
+participants or an external provider. It cannot turn `gateQualified` true or
+prove model quality: an independently approved pinned-provider run, actual
+provider receipts, current Gate 1 redaction/consent and Gate 2 locked review
+and publication receipts remain separate acceptance evidence. Until those
+artifacts are supplied, the independently scored corpus is **0/10**.

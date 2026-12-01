@@ -61,6 +61,20 @@ it("scores a tiny exact Unicode source and rejects shifted, stale and false coun
       contradictingQuotes: [] }))).toMatchObject({ exactQuotes: 0, passed: false });
 });
 
+it("does not let a quoted theme cover an unquoted second theme", () => {
+  const second = { ...ready, report: { ...ready.report,
+    summary: { ...ready.report.summary, themes: [
+      ready.report.summary.themes[0],
+      { ...ready.report.summary.themes[0],
+        claim: "Second fictional claim without evidence",
+        supportingQuotes: [], contradictingQuotes: [] },
+    ] } } };
+  const scored = scoreIndependentAnalystStudy(studyId, [source],
+    [label, { ...label, position: 2 }], second);
+  expect(scored).toMatchObject({ themes: 2, quotes: 1, exactQuotes: 1,
+    countsWithinOne: 2, totalsMatched: 2, passed: false });
+});
+
 it("keeps withheld and error studies as failed scored outcomes", () => {
   for (const status of ["withheld", "error"]) {
     const scored = scoreIndependentAnalystStudy(studyId, [source], [label], {

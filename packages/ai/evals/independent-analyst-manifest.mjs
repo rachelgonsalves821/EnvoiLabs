@@ -76,6 +76,7 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
   const themes = result.report.summary.themes;
   let quotes = 0; let exactQuotes = 0; let countsWithinOne = 0;
   let totalsMatched = 0; let allDistinctQuotes = true;
+  let everyThemeHasSupportingQuote = true;
   for (const label of labels) {
     const theme = themes[label.position - 1];
     if (!exact(theme, ["claim", "count", "total", "confidence",
@@ -87,6 +88,8 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
       || !Array.isArray(theme.supportingQuotes)
       || !Array.isArray(theme.contradictingQuotes))
       throw new Error("Invalid report theme");
+    if (theme.supportingQuotes.length === 0)
+      everyThemeHasSupportingQuote = false;
     if (Math.abs(theme.count - label.handCount) <= 1) countsWithinOne++;
     if (theme.total === label.handTotal) totalsMatched++;
     const seenQuotes = new Set();
@@ -117,6 +120,7 @@ export function scoreIndependentAnalystStudy(studyId, sources, labels, result) {
   return { status: "ready", themes: labels.length, quotes, exactQuotes,
     countsWithinOne, totalsMatched, passed: themes.length === labels.length
       && quotes > 0 && quotes === exactQuotes && allDistinctQuotes
+      && everyThemeHasSupportingQuote
       && countsWithinOne === labels.length
       && totalsMatched === labels.length };
 }
