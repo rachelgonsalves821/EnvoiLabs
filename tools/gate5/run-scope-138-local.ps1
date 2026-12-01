@@ -3,15 +3,17 @@ param(
     [string]$ExpectedSourceCommit,
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
-  [ValidateSet(138, 139)][int]$RequiredMigrations = 138,
+  [ValidateSet(138, 139, 141)][int]$RequiredMigrations = 138,
   [ValidateSet('scope', 'joined', 'joined-report', 'full-typed')][string]$Mode = 'scope',
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
-if ($Mode -ne 'scope' -and $RequiredMigrations -ne 139) {
-  throw 'Joined fictional marketplace requires exact 139 migrations'
+if (($Mode -eq 'joined-report' -and $RequiredMigrations -ne 141) -or
+    ($Mode -ne 'scope' -and $Mode -ne 'joined-report' -and
+      $RequiredMigrations -ne 139)) {
+  throw 'Joined fictional marketplace requires its exact migration count'
 }
 $repoRoot = [IO.Path]::GetFullPath($Repo)
 if (-not (Test-Path -LiteralPath $repoRoot -PathType Container)) {
@@ -45,7 +47,10 @@ $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
   '20261124021500', '20261124021600', '20261124021700',
   '20261124021800', '20261124021900', '20261124022000',
   '20261124022100', '20261124022200')
-if ($RequiredMigrations -eq 139) { $namedVersions += '20261124022300' }
+if ($RequiredMigrations -ge 139) { $namedVersions += '20261124022300' }
+if ($RequiredMigrations -eq 141) {
+  $namedVersions += @('20261124022400', '20261124022500')
+}
 $migrationFiles = @(Get-ChildItem -LiteralPath $migrations -Filter '*.sql' -File)
 if ($migrationFiles.Count -ne $RequiredMigrations) {
   throw "Exact $RequiredMigrations migration source count differs"

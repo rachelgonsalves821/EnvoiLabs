@@ -13,4 +13,4 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'run-scope-138-local.ps1') `
   -ExpectedSourceCommit $ExpectedSourceCommit `
   -ExpectedSpecHash $ExpectedSpecHash `
-  -RequiredMigrations 139 -Mode joined-report -Repo $Repo -Run:$Run
+  -RequiredMigrations 141 -Mode joined-report -Repo $Repo -Run:$Run
