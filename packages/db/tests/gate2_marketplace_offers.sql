@@ -10,7 +10,8 @@ values ('a9840000-0000-4000-8000-000000000001',
     'Synthetic paid matching', 'awaiting_payment', 10, 10,
     clock_timestamp() + interval '3 days');
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('a9840000-0000-4000-8000-000000000001', 1, '{}',
+values ('a9840000-0000-4000-8000-000000000001', 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (study_id, position, text)
 select 'a9840000-0000-4000-8000-000000000001', n,

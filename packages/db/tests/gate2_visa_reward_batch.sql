@@ -15,7 +15,9 @@ select format('a9880000-0000-4000-8000-%s', lpad(n::text, 12, '0'))::uuid,
     clock_timestamp() + interval '3 days'
 from generate_series(1, 4) as n;
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-select id, 1, '{}', '90400000-0000-4000-8000-000000000001'
+select id, 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
+    '90400000-0000-4000-8000-000000000001'
 from public.studies where id::text like 'a9880000-0000-4000-8000-%';
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9890000-0000-4000-8000-%s',

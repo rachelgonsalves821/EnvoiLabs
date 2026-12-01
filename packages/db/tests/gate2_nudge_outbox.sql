@@ -10,7 +10,8 @@ values ('a9870000-0000-4000-8000-000000000001',
     'Synthetic push timing', 'awaiting_payment', 10, 10,
     clock_timestamp() + interval '1 day');
 insert into public.brief_versions (study_id, version, brief_json, created_by)
-values ('a9870000-0000-4000-8000-000000000001', 1, '{}',
+values ('a9870000-0000-4000-8000-000000000001', 1,
+    '{"decision":"Which meal choice is easier?","hypotheses":["A clear choice reduces hesitation."]}',
     '90400000-0000-4000-8000-000000000001');
 insert into public.guide_questions (id, study_id, position, text)
 select format('a9870000-0000-4000-8000-%s', lpad((n + 10)::text, 12, '0'))::uuid,
