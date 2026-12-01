@@ -12,6 +12,18 @@ const uploadFields = ["slot", "sourceSha", "buildId", "reservationStatus",
 const queueFields = ["observedEpochMs", "pendingCount", "oldestPendingAgeMs",
   "terminalCount"];
 
+/** Accept the restricted sampler's JSONL or a preassembled JSON array. */
+export function parseQueueReceipt(content) {
+  const body = content.trim();
+  if (!body) throw new Error("Missing IT-3.5 queue samples");
+  if (body.startsWith("[")) {
+    const rows = JSON.parse(body);
+    if (!Array.isArray(rows)) throw new Error("Invalid IT-3.5 queue samples");
+    return rows;
+  }
+  return body.split(/\r?\n/).map((line) => JSON.parse(line));
+}
+
 /** Numeric rehearsal scorer; external fixture provenance is still required. */
 export function scoreIt35Load(uploadRows, queueRows) {
   if (!Array.isArray(uploadRows) || !Array.isArray(queueRows))
@@ -89,7 +101,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         readFile(queueFile, "utf8")]);
       const rows = log.split(/\r?\n/).filter((line) => line.includes(marker))
         .map((line) => JSON.parse(line.slice(line.indexOf(marker) + marker.length)));
-      const result = scoreIt35Load(rows, JSON.parse(queue));
+      const result = scoreIt35Load(rows, parseQueueReceipt(queue));
       console.log(JSON.stringify(result, null, 2));
       if (!result.numericThresholdPass) process.exitCode = 1;
     } catch {

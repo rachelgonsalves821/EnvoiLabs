@@ -42,7 +42,9 @@ receipt cannot be trusted and `IT-3.5` remains open.
 The queue sampler and k6 runner must use the same host wall clock for their
 epoch-millisecond timestamps, or record and apply a measured clock offset.
 
-Run `node tools/gate3/score-it35-load.mjs <restricted-k6-log> <restricted-queue-json>`.
+Run `node tools/gate3/score-it35-load.mjs <restricted-k6-log> <restricted-queue-jsonl>`.
+The scorer also accepts a JSON array for earlier fictional receipts; Gate 2's
+restricted sampler writes JSONL. Keep the sampler output inside `.gate5-auth`.
 The scorer requires 200 unique attempt slots, 200 successful reservations,
 PUTs and confirmations, and 200 measured PUT durations. It computes nearest
 rank p95 from the PUT durations and requires **strictly below 2,000 ms**.

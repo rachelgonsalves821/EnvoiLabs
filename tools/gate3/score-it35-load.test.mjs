@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { scoreIt35Load } from "./score-it35-load.mjs";
+import { parseQueueReceipt, scoreIt35Load } from "./score-it35-load.mjs";
 
 const sourceSha = "a".repeat(40);
 const buildId = "fictional-local-build";
@@ -51,4 +51,17 @@ test("requires continuous queue receipts through one minute after the final uplo
   const duplicate = uploads();
   duplicate[1] = { ...duplicate[1], slot: 1 };
   assert.throws(() => scoreIt35Load(duplicate, queue()), /Invalid IT-3.5/);
+});
+
+test("reads the restricted sampler's JSONL without dropping failed or late samples", () => {
+  const rows = queue();
+  const lineReceipt = `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+  assert.deepEqual(parseQueueReceipt(lineReceipt), rows);
+  assert.deepEqual(parseQueueReceipt(JSON.stringify(rows)), rows);
+  assert.equal(scoreIt35Load(uploads(), parseQueueReceipt(lineReceipt))
+    .numericThresholdPass, true);
+  assert.equal(scoreIt35Load(uploads(), parseQueueReceipt(
+    rows.slice(0, -1).map((row) => JSON.stringify(row)).join("\n")))
+    .numericThresholdPass, false);
+  assert.throws(() => parseQueueReceipt(`${lineReceipt}{broken}`));
 });
