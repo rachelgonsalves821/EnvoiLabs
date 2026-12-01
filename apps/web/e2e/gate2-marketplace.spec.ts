@@ -183,6 +183,11 @@ test.describe("Gate 2 marketplace fixture replay", () => {
       text: "Lives in the fictional 02139 research area",
     });
     expect(criterion.error).toBeNull();
+    const unapprovedScope = createGate2CheckoutDatabase(typedDb, {
+      id: researcher.data.id, organizationId: org.data.id,
+      authUserId: account.data.user.id,
+    });
+    expect(await unapprovedScope.readApprovedScope(study.data.id)).toBeNull();
 
     const researcherContext = await browser.newContext({ baseURL: origin });
     try {
