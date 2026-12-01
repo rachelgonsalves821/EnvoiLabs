@@ -1,5 +1,95 @@
 # December 5 fictional marketplace walkthrough
 
+**Current 141-source joined case, source-only as of December 1:** The selected
+`gate5-approved-scope.spec.ts` case has not run on an exact original-font build.
+Its signed-in researcher creates and approves the five-question, ten-respondent
+study, checks feasibility, and sees a $100 Checkout screen whose request is
+intercepted. The same study ID then flows through the fictional quote, paid
+observation, ten matched offers, eleven signed-in typed respondent submissions,
+one restricted-RPC removal/replacement and ten approvals. The joined case now
+also requires the researcher's tracking screen to show 10 of 10 completes,
+one removal and the no-card-charged label after review. A signed-in respondent
+sees private $5 earned/$0 delivered Earnings; the researcher reads the
+same-study qualified report and CSV, then a consent withdrawal denies a stale
+export. These are planned assertions, not a 141 browser result.
+
+| Journey step | How the selected 141 joined case exercises it |
+| --- | --- |
+| Researcher scope and five-question quote | Researcher UI and AAL2 approval; frozen quote through service; Checkout UI request intercepted, with no provider call |
+| Verified profile matching | Ten invented Auth/profile records and attributes seeded by local service; offer creation through the marketplace RPC; respondent offer and typed answers through signed-in browser |
+| Review and completion | Eleven signed-in typed submissions; restricted quality RPC decides one removal and ten approvals; researcher tracking UI must show 10 of 10 and one removal |
+| Private Earnings and payout | Respondent Earnings UI/API must show fictional $5 earned, $0 delivered and no receipt; no Visa order is issued in this case |
+| Five verified referrals | Separate opt-in joined-referral branch uses invented sign-ins/attribution, local fictional issuer and Earnings label; not part of the default joined selection |
+| Proportional unfilled refund | Separate 12-purchased/11-approved case uses directly seeded quality-hold rows and injected fictional refund provider; it is ledger and researcher display coverage, with no Stripe settlement or eleven respondent UI journeys |
+| Qualified report and export | Local invented redacted source/report SQL, then signed-in report JSON/panel/CSV and fresh/stale denial after consent withdrawal; no external model run |
+
+The complete joined source still needs an exact matching build, fresh isolated
+Auth/database/browser run and scoped teardown. Registered screening timer,
+actual voice upload, real TEST Checkout/Visa order, hosted preview and physical
+device performance remain separate gates.
+
+**Current signed-in scope checkpoint, 2026-11-30:** Exact integrated 139-migration
+app `82737dcee4e59a566d2d666c151bcb5895915e8b` built with the original
+Manrope font as BUILD_ID `UJec7-c1NkRpj2J6p9tRP`. The first fresh local run
+applied all 139 migrations but stopped before the browser on a Gate 5 marker
+timestamp parsing defect. Clean owner fix `41ddf13` was copied only as a
+runner overlay onto that unchanged app/build. The second fresh desktop Chromium
+case authenticated an invented AAL2 researcher, created a five-question draft,
+approved its current guide, criteria and fieldwork deadline, and verified the
+stored ten-minute/ten-complete study. It then **failed** on the required fresh
+private scope GET: 404 instead of 200. The trace is retained in the detached
+`EnvoiLabs-gate5-scope-139-827-pinned` test results. Gate 2's separate
+fictional postapproval RPC read confirmed the raw `+00:00` timestamp. Its
+route normalization is in clean 139 source `90ccdb8`, with no signed-in browser
+receipt; feasibility and fictional Checkout did not
+run. Both stacks removed their scoped Auth, marker and containers and released
+the fixed ports. This is a red signed-in product test, not IT-2.1 acceptance.
+The approved one-time Gate 5 font download was consumed by this build.
+Separately, the coordinator's fresh 139-migration fictional pricing database
+passed 58 suites/1,800 assertions and both observed quote/config lock orders;
+that database proof does not replace the red signed-in read or a Checkout
+receipt.
+
+**Next signed-in scope run, after Gate 2's clean fix:** Keep the exact
+postapproval GET 200/private no-store assertion, deadline equality and AAL2
+study identity. Pin a new integrated full SHA, the spec hash, 139 or newer
+source/applied migration inventory, lock hash, original-font BUILD_ID and typed
+chunk hash before starting one fresh fictional Auth stack. If Gate 2 changes app
+source, the old BUILD_ID cannot prove that source; obtain a new approved normal
+build or verified local font cache before running. Then require feasibility for
+at least ten matching profiles and the visible $100 five-question Checkout
+screen with its **fictional route interception**. Do not visit the synthetic
+Stripe link or describe it as a created Checkout Session or payment.
+
+**IT-2.1 same-study bridge still required:** Once the current scope case passes,
+it stops at the intercepted Checkout screen. The separate full marketplace fixture starts
+from an injected frozen quote and fictional paid observation, then proves ten
+reviewed typed completes with a replacement, private Earnings, same-study
+qualified report/CSV and mocked Visa recovery. A complete fictional chain must
+carry the *same approved study ID and current five-question guide* from signed-in
+scope review through an actual frozen $100 quote/receipt, explicitly simulated
+paid launch, reviewed answers/replacement, Earnings and visibly mocked payout.
+Gate 2 owns quote/Checkout/ledger semantics and any source change; Gate 5 owns
+the guarded browser join and will preserve distinct source/build/DB receipts.
+The historical full fixture directly inserts a `brief_ready` study and a brief
+containing only hypotheses before it freezes its fictional quote. Migration
+221 now requires an immutable AAL2 scope-approval receipt, current guide and
+criteria digests, and a matching deadline for a marketplace quote. The joined
+fixture must create its five-question draft through the signed-in form and
+approve it before reusing that *same* study ID in the existing quote, paid
+observation, offers, quality review and report steps. A direct `brief_ready`
+insert cannot stand in for the new approval boundary. Keep Gate 2's existing
+fixture and migration ownership while designing this Gate 5 browser join.
+Gate 2's clean source-only `e024d02`/`dc1348a` adaptation now starts its
+fictional full-case studies as drafts, requires `readApprovedScope` to be null
+before approval, and uses the signed-in researcher's AAL2 browser cookies to
+call the scoped approval RPC before freezing a quote. It has no combined
+browser receipt yet and still creates its study directly in the fixture rather
+than through Gate 5's authored-study form, so the UI-to-same-study join remains
+open.
+Actual Stripe TEST payment, Visa TEST order, refund settlement, provider
+receipts, hosted preview and physical-device acceptance remain separate.
+
 **Latest exact 133 local typed receipt, 2026-11-29:** Pinned combined app
 `3298f93b7d25b93abc53dc459798c2de8c77fe16`, original-font BUILD_ID
 `GL7-oVeiEoCNnP5QzRfrN`, 133 applied migrations, and committed Gate 5
