@@ -45,7 +45,7 @@ function audioFailure(error: { code: string } | null) {
 }
 
 export async function startAudioUpload(request: NextRequest) {
-  const parsed = await input(request);
+  const parsed = await input(request, 2 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   const audio = StartAudioUploadRequestSchema.safeParse(parsed.body);
   if (!audio.success || audio.data.bytes > maxAudioBytes) return failure(400);

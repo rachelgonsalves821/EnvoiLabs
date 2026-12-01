@@ -16,7 +16,7 @@ async function researcherMembership(userId: string): Promise<"member" | "absent"
 }
 
 export async function researcherStart(request: NextRequest) {
-  const parsed = await input(request);
+  const parsed = await input(request, 2 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   const email = normalizeEmail(parsed.body.email);
   if (!email) return failure(400);
