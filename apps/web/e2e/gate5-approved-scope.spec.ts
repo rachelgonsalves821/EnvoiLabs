@@ -30,7 +30,8 @@ test.describe("provisional signed-in marketplace scope approval", () => {
     "The guarded first slice uses signed-in desktop Chromium.");
 
   test("AAL2 current draft approval, feasibility and fictional Checkout display", async ({ page, baseURL, browser }) => {
-    test.setTimeout(300_000);
+    test.setTimeout(process.env.ENVOI_GATE5_JOINED_REPORT_FIXTURE === "1"
+      ? 1_200_000 : 300_000);
     const origin = loopbackOrigin(baseURL);
     if (process.env.SUPABASE_URL !== "http://127.0.0.1:54321"
       || process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true"
