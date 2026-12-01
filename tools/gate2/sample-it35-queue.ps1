@@ -196,6 +196,10 @@ if (-not [string]::Equals(
     $manifestHash, [StringComparison]::OrdinalIgnoreCase)) {
   throw 'The private manifest changed during sampling.'
 }
+if ([int]$counts.pendingCount -ne 0 -or
+    [int]$counts.terminalCount -ne 200) {
+  throw 'The 200 fictional root jobs have not all reached a terminal state.'
+}
 if ([int64]$counts.maxTerminalQueueAgeMs -gt 60000) {
   throw 'A completed root job exceeded the 60-second queue limit.'
 }

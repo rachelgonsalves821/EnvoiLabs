@@ -37,8 +37,10 @@ only source/build and manifest hashes, sample times, and published/private/
 other terminal counts, project ID, and hashes of the queue, upload log and
 build receipt. The final aggregate also includes the maximum completed-root
 queue age. This catches a job that passes 60 seconds and finishes between two
-periodic samples. The script fails if that maximum exceeds 60 seconds. A
-completed root clears backlog even if processing ended private; do not call
+periodic samples. The script fails if that maximum exceeds 60 seconds. The
+final receipt also requires all 200 roots terminal and zero pending; an
+unfinished answer cannot be reported as a completed load run. A completed
+root clears backlog even if processing ended private; do not call
 that a qualified publication success.
 
 Example, after starting the disposable project and building the exact source:
