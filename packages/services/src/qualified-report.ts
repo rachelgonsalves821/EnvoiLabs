@@ -45,11 +45,6 @@ export async function publishQualifiedThemeSet(
   const executiveAnswer = await qualify(analyst.data.executiveAnswer);
   if (!executiveAnswer) return null;
   const hypotheses: PublishedThemeSetV2["hypotheses"] = [];
-  for (const entry of analyst.data.hypotheses) {
-    const hypothesis = await qualify(entry.hypothesis);
-    if (!hypothesis) return null;
-    hypotheses.push({ hypothesis, result: entry.result });
-  }
 
   const themes: PublishedThemeSetV2["themes"] = [];
   for (const theme of analyst.data.themes) {
