@@ -1,4 +1,4 @@
-import { BriefPatchSchema, ScopingTurnSchema, type Brief, type BriefPatch } from "@envoi-labs/contracts";
+import { BriefPatchSchema, ScopingTurnSchema, type BriefPatch } from "@envoi-labs/contracts";
 
 export type ScopingStage = "decision" | "hypotheses" | "who" | "exclusions"
   | "targetCompletes" | "stimulus" | "deadlineAt" | "complete";
