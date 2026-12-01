@@ -56,23 +56,23 @@ if ($SourceSha -ne $actualSha -or $BuildId -ne $actualBuild) {
 }
 $rows = @(Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json)
 if ($rows.Count -ne 200) { throw 'The private manifest must have 200 answers.' }
+$uuid = '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 $respondents = @(); $sessions = @(); $cookies = @()
 $ids = @($rows | ForEach-Object {
-  $parsed = [guid]::Empty
-  if (-not [guid]::TryParse($_.answerId, [ref]$parsed)) {
-    throw 'The private manifest has an invalid answer ID.'
-  }
-  $respondent = [guid]::Empty; $session = [guid]::Empty
-  if (-not [guid]::TryParse($_.respondentId, [ref]$respondent) -or
-      -not [guid]::TryParse($_.sessionId, [ref]$session) -or
+  $identities = @($_.answerId, $_.guideQuestionId,
+    $_.respondentId, $_.sessionId)
+  if ((($_.PSObject.Properties.Name | Sort-Object) -join ',') -ne
+      'answerId,cookie,guideQuestionId,respondentId,sessionId' -or
+      @($identities | Where-Object {
+        $_ -isnot [string] -or $_ -notmatch $uuid }).Count -ne 0 -or
       -not ($_.cookie -is [string]) -or
       [string]::IsNullOrWhiteSpace($_.cookie)) {
-    throw 'The private manifest has an invalid identity or cookie.'
+    throw 'The private manifest has an invalid row shape or identity.'
   }
-  $respondents += $respondent.ToString()
-  $sessions += $session.ToString()
-  $cookies += $_.cookie
-  $parsed.ToString()
+  $respondents += $_.respondentId.ToLowerInvariant()
+  $sessions += $_.sessionId.ToLowerInvariant()
+  $cookies += $_.cookie.Trim()
+  $_.answerId.ToLowerInvariant()
 })
 if (@($ids | Select-Object -Unique).Count -ne 200 -or
     @($respondents | Select-Object -Unique).Count -ne 200 -or

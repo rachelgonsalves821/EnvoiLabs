@@ -24,8 +24,9 @@ including the interval before a job row exists. Oldest pending age uses the
 root job's queue time, or the saved answer's creation time if its job is
 missing. Terminal count is the number of distinct confirmed root answer jobs
 completed; retries cannot inflate it. The manifest must contain exactly 200
-distinct UUID answer, session and respondent IDs and distinct cookies, matching
-Gate 3's upload manifest shape. Pass the SHA-256 of the **same private file**
+distinct RFC UUID answer, guide-question, session and respondent fields,
+distinct answer/session/respondent IDs and cookies, and exactly Gate 3's five
+upload manifest keys. Pass the SHA-256 of the **same private file**
 used by Gate 3's k6 runner. The sampler verifies it before and after the run;
 Gate 5 must separately verify each cookie belongs to its listed respondent.
 IDs go to local `psql` on stdin and never enter the numeric output. Sampling
