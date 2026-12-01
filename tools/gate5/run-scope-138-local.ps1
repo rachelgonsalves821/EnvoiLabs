@@ -4,15 +4,17 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [ValidateSet(138, 139, 141)][int]$RequiredMigrations = 138,
-  [ValidateSet('scope', 'joined', 'joined-report', 'full-typed')][string]$Mode = 'scope',
+  [ValidateSet('scope', 'joined', 'joined-report', 'full-typed', 'screening-timer')]
+    [string]$Mode = 'scope',
   [switch]$PrepareScreeningProjectBinding,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
   [switch]$Run
 )
 
 $ErrorActionPreference = 'Stop'
-if (($Mode -eq 'joined-report' -and $RequiredMigrations -ne 141) -or
-    ($Mode -ne 'scope' -and $Mode -ne 'joined-report' -and
+if (($Mode -in @('joined-report', 'screening-timer') -and
+      $RequiredMigrations -ne 141) -or
+    ($Mode -notin @('scope', 'joined-report', 'screening-timer') -and
       $RequiredMigrations -ne 139)) {
   throw 'Joined fictional marketplace requires its exact migration count'
 }
@@ -45,6 +47,15 @@ if ($Mode -eq 'joined-report') {
     throw 'Preapproval decision and hypothesis authoring is absent'
   }
 }
+if ($Mode -eq 'screening-timer') {
+  foreach ($relative in @('tools\gate2\run-registered-screening-local.ps1',
+      'apps\web\e2e\gate2-screening-timer.spec.ts',
+      'apps\web\e2e\fixtures\gate2-registered-screening-timer.sql')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $repoRoot $relative) -PathType Leaf)) {
+      throw "Reviewed registered-screening fixture is absent: $relative"
+    }
+  }
+}
 $migrations = Join-Path $repoRoot 'packages\db\migrations'
 $namedVersions = @('20261124007100', '20261124015100', '20261124018900',
   '20261124019100', '20261124019500', '20261124020300',
@@ -65,6 +76,7 @@ foreach ($version in $namedVersions) {
   }
 }
 $specName = if ($Mode -eq 'full-typed') { 'gate2-marketplace.spec.ts' }
+  elseif ($Mode -eq 'screening-timer') { 'gate2-screening-timer.spec.ts' }
   else { 'gate5-approved-scope.spec.ts' }
 $specPath = Join-Path $repoRoot (Join-Path 'apps\web\e2e' $specName)
 if (-not (Test-Path -LiteralPath $specPath -PathType Leaf) -or
@@ -76,7 +88,9 @@ $dirtyRuntime = @(& git -C $repoRoot status --porcelain -- apps/web/app `
   apps/web/components apps/web/server apps/web/e2e/support `
   apps/web/e2e/gate5-approved-scope.spec.ts `
   apps/web/e2e/gate2-marketplace.spec.ts apps/web/e2e/fixtures `
+  apps/web/e2e/gate2-screening-timer.spec.ts `
   tools/gate5/scope-playwright.config.ts `
+  tools/gate2/run-registered-screening-local.ps1 `
   packages/contracts/src packages/core/src packages/db/src `
   packages/db/migrations packages/db/seed.sql packages/db/templates `
   packages/db/scripts/auth-test-config.toml `
@@ -103,7 +117,9 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
 if ($env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -or
     $env:ENVOI_GATE2_SCREENING_PROJECT_DIR -or
     $env:ENVOI_GATE2_SCREENING_PROJECT_ID -or
-    $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE) {
+    $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE -or
+    $env:ENVOI_GATE2_SCREENING_REGISTERED -or
+    $env:INNGEST_DEV -or $env:INNGEST_BASE_URL) {
   throw 'Scope fixture refuses inherited screening worker or project binding'
 }
 if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
@@ -180,7 +196,9 @@ if (-not $target.StartsWith($repoRoot + [IO.Path]::DirectorySeparatorChar) -or
     (Test-Path -LiteralPath $recoveryPath)) {
   throw 'Refusing unexpected disposable Auth target'
 }
-foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
+$ports = @(3100, 54320, 54321, 54322, 54323, 54324, 54325)
+if ($Mode -eq 'screening-timer') { $ports += 8288 }
+foreach ($port in $ports) {
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
   try { $listener.Start() } catch { throw "Disposable port unavailable: $port" }
   finally { $listener.Stop() }
@@ -236,7 +254,7 @@ try {
     throw "Exact $RequiredMigrations applied migration receipt differs: $migrationReceipt"
   }
   Write-Output "Exact $RequiredMigrations applied named migration receipt: $migrationReceipt"
-  if ($PrepareScreeningProjectBinding) {
+  if ($PrepareScreeningProjectBinding -or $Mode -eq 'screening-timer') {
     $screeningExe = [IO.Path]::GetFullPath((Join-Path `
       (Split-Path $supabaseCli -Parent) '..\supabase\bin\supabase.exe'))
     $screeningConfig = Get-Content -LiteralPath `
@@ -265,6 +283,11 @@ try {
       & docker cp $source "$($dbContainer):$($fixture.target)" *> (Join-Path $target 'report.log')
       if ($LASTEXITCODE -ne 0) { throw 'Joined report fixture copy failed' }
     }
+  }
+  if ($Mode -eq 'screening-timer') {
+    $env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER = '1'
+    $env:INNGEST_DEV = '1'
+    $env:INNGEST_BASE_URL = 'http://127.0.0.1:8288'
   }
   if ($Mode -eq 'full-typed') {
     foreach ($fixture in @(
@@ -305,8 +328,10 @@ try {
   $env:ENVOI_APP_ORIGIN = 'http://127.0.0.1:3100'
   $env:ENVOI_TEST_LOCAL_SUPABASE = '1'
   $env:ENVOI_TEST_LOCAL_INBUCKET_URL = 'http://127.0.0.1:54324'
-  if ($Mode -ne 'full-typed') { $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1' }
-  $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true'
+  if ($Mode -in @('scope', 'joined', 'joined-report')) {
+    $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE = '1'
+  }
+  if ($Mode -ne 'screening-timer') { $env:ENVOI_GATE2_TEST_CHECKOUT_ENABLED = 'true' }
   if ($Mode -eq 'joined' -or $Mode -eq 'joined-report') {
     $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE = '1'
     $env:ENVOI_GATE5_FICTIONAL_WALKTHROUGH = 'true'
@@ -376,6 +401,17 @@ try {
     Start-Sleep -Seconds 1
   }
   if (-not $ready) { throw 'Owned Next web process did not become ready' }
+  if ($Mode -eq 'screening-timer') {
+    & (Join-Path $repoRoot 'tools\gate2\run-registered-screening-local.ps1') `
+      -ExpectedSourceCommit $head -SupabaseExe $screeningExe -Run
+    if (-not $?) { throw 'Registered screening timer failed' }
+    $currentWeb = Get-Process -Id $web.Id -ErrorAction SilentlyContinue
+    if (-not $currentWeb -or
+        $currentWeb.StartTime.ToUniversalTime().ToString('o') -ne $webStartUtc) {
+      throw 'Owned Next web process changed during registered timer case'
+    }
+    return
+  }
   Push-Location $repoRoot
   try {
     pnpm exec playwright test --config=tools/gate5/scope-playwright.config.ts `
@@ -391,6 +427,9 @@ try {
   Remove-Item Env:ENVOI_GATE2_SCREENING_PROJECT_DIR -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE2_SCREENING_PROJECT_ID -ErrorAction SilentlyContinue
   Remove-Item Env:ENVOI_GATE2_SCREENING_SUPABASE_EXE -ErrorAction SilentlyContinue
+  Remove-Item Env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -ErrorAction SilentlyContinue
+  Remove-Item Env:INNGEST_DEV -ErrorAction SilentlyContinue
+  Remove-Item Env:INNGEST_BASE_URL -ErrorAction SilentlyContinue
   $cleanupIssues = @()
   $recorded = Get-Content -LiteralPath $recoveryPath -Raw | ConvertFrom-Json -DateKind String
   if ($web -and [int]$recorded.webPid -eq 0 -and $webStartUtc) {
@@ -432,7 +471,7 @@ try {
     if (@(& docker ps -a --filter "name=$projectId" --format '{{.Names}}').Count -ne 0 -or
         $LASTEXITCODE -ne 0) { throw 'Named disposable containers remain' }
   } catch { $cleanupIssues += $_.Exception.Message }
-  foreach ($port in @(3100, 54320, 54321, 54322, 54323, 54324, 54325)) {
+  foreach ($port in $ports) {
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
     try { $listener.Start() }
     catch { $cleanupIssues += "Disposable loopback port remains occupied: $port" }
