@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseQueueReceipt, scoreIt35Load } from "./score-it35-load.mjs";
+import { createHash } from "node:crypto";
+import { parseQueueReceipt, scoreIt35Load,
+  verifyIt35Sidecar } from "./score-it35-load.mjs";
 
 const sourceSha = "a".repeat(40);
 const buildId = "fictional-local-build";
@@ -14,6 +16,33 @@ const queue = () => Array.from({ length: 16 }, (_, index) => ({
   oldestPendingAgeMs: index === 15 ? 0 : Math.min(index * 3000, 45_000),
   terminalCount: index === 15 ? 200 : 0,
 }));
+const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const uuid = (index) => `00000000-0000-4000-8000-${index.toString(16).padStart(12, "0")}`;
+function finalReceipt() {
+  const uploadRows = uploads(); const queueRows = queue();
+  const manifest = Array.from({ length: 200 }, (_, index) => ({
+    answerId: uuid(index + 1), cookie: `fictional-cookie-${index}`,
+    guideQuestionId: uuid(1000), respondentId: uuid(index + 201),
+    sessionId: uuid(index + 401),
+  }));
+  const lockSha256 = "b".repeat(64);
+  const rawFiles = {
+    manifest: Buffer.from(JSON.stringify(manifest)),
+    queue: Buffer.from(queueRows.map((row) => JSON.stringify(row)).join("\n") + "\n"),
+    uploadLog: Buffer.from(uploadRows.map((row) => `${marker}${JSON.stringify(row)}`).join("\n") + "\n"),
+    buildReceipt: Buffer.from(JSON.stringify({ sourceCommit: sourceSha,
+      buildId, lockHash: lockSha256 })),
+  };
+  const sidecar = { manifestSha256: hash(rawFiles.manifest),
+    queueSha256: hash(rawFiles.queue), uploadLogSha256: hash(rawFiles.uploadLog),
+    buildReceiptSha256: hash(rawFiles.buildReceipt),
+    projectId: "gate5-scope-1234abcd", sourceSha, lockSha256, buildId,
+    firstSampleEpochMs: 0, finalSampleEpochMs: queueRows.at(-1).observedEpochMs,
+    terminalPublishedCount: 200, terminalPrivateCount: 0,
+    terminalOtherCount: 0, maxTerminalQueueAgeMs: 59_999 };
+  return { rawFiles, sidecar, score: scoreIt35Load(uploadRows, queueRows), queueRows };
+}
+const marker = "ENVOI_IT35 ";
 
 test("scores exactly 200 confirmed fictional uploads and a drained sampled queue", () => {
   assert.deepEqual(scoreIt35Load(uploads(), queue()), {
@@ -64,4 +93,34 @@ test("reads the restricted sampler's JSONL without dropping failed or late sampl
     rows.slice(0, -1).map((row) => JSON.stringify(row)).join("\n")))
     .numericThresholdPass, false);
   assert.throws(() => parseQueueReceipt(`${lineReceipt}{broken}`));
+});
+
+test("binds the exact 200-row manifest, upload, queue and built source bytes", () => {
+  const { rawFiles, sidecar, score, queueRows } = finalReceipt();
+  assert.deepEqual(verifyIt35Sidecar(sidecar, rawFiles, score, queueRows), {
+    sidecarConsistent: true, terminalPublishedCount: 200,
+    terminalPrivateCount: 0, terminalOtherCount: 0,
+    maxTerminalQueueAgeMs: 59_999, publishedProcessingComplete: true,
+    completedQueueWithinMinute: true,
+  });
+  assert.equal(verifyIt35Sidecar(sidecar,
+    { ...rawFiles, manifest: Buffer.concat([rawFiles.manifest, Buffer.from(" ")]) },
+    score, queueRows), null);
+  assert.equal(verifyIt35Sidecar({ ...sidecar, sourceSha: "c".repeat(40) },
+    rawFiles, score, queueRows), null);
+  assert.equal(verifyIt35Sidecar({ ...sidecar, terminalPublishedCount: 199 },
+    rawFiles, score, queueRows), null);
+});
+
+test("separates private terminal work and between-sample queue delay from published completion", () => {
+  const { rawFiles, sidecar, score, queueRows } = finalReceipt();
+  const privateReceipt = verifyIt35Sidecar({ ...sidecar,
+    terminalPublishedCount: 199, terminalPrivateCount: 1 },
+  rawFiles, score, queueRows);
+  assert.equal(privateReceipt?.publishedProcessingComplete, false);
+  assert.equal(privateReceipt?.terminalPrivateCount, 1);
+  const slowCompleted = verifyIt35Sidecar({ ...sidecar,
+    maxTerminalQueueAgeMs: 60_001 }, rawFiles, score, queueRows);
+  assert.equal(score.numericThresholdPass, true);
+  assert.equal(slowCompleted?.completedQueueWithinMinute, false);
 });

@@ -53,7 +53,7 @@ receipt cannot be trusted and `IT-3.5` remains open.
 The queue sampler and k6 runner must use the same host wall clock for their
 epoch-millisecond timestamps, or record and apply a measured clock offset.
 
-Run `node tools/gate3/score-it35-load.mjs <restricted-k6-log> <restricted-queue-jsonl>`.
+Run `node tools/gate3/score-it35-load.mjs <restricted-k6-log> <restricted-queue-jsonl> <private-200-row-manifest> <queue-final-sidecar> <exact-build-receipt>`.
 The scorer also accepts a JSON array for earlier fictional receipts; Gate 2's
 restricted sampler writes JSONL. Keep the sampler output inside `.gate5-auth`.
 The scorer requires 200 unique attempt slots, 200 successful reservations,
@@ -63,7 +63,14 @@ Failures or missing slots remain in the 200-person denominator and fail even
 if the measured p95 is low. Queue samples must be ordered with no gap over
 five seconds, start before the first finished attempt, end at least 60 seconds
 after the last, never show an oldest pending age over 60,000 ms, and end with
-zero pending and 200 terminal root answer jobs. The scorer prints aggregate
-numbers only and always reports `gateQualified:false`: the stack owner must
-verify source/build provenance, job-query scope, environment, cleanup and the
-retained restricted receipts before treating the numeric result as acceptance.
+zero pending and 200 terminal root answer jobs. The scorer checks the final
+sidecar hashes against the exact manifest, queue, upload log and build receipt
+bytes, binds source/build/lock identity, and reports published, private and
+other terminal roots separately. It rejects a completed root queue age over
+60 seconds even when periodic samples missed it. A historical two-file score
+can still show numeric rehearsal results, but cannot produce a ready run
+receipt. The scorer prints aggregates only and always reports
+`gateQualified:false`: the stack owner must verify authenticated cookie
+ownership, job-query scope, environment, cleanup and retained receipts.
+Private terminal work is not presented as published completion. No 200-person
+runtime has occurred.

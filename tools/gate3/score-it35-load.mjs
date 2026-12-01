@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { validateIt35Respondents } from "./it35-validate-fixture.mjs";
 
 const marker = "ENVOI_IT35 ";
 const exact = (value, fields) => value && typeof value === "object"
@@ -11,6 +13,11 @@ const uploadFields = ["slot", "sourceSha", "buildId", "reservationStatus",
   "putStatus", "confirmStatus", "putDurationMs", "finishedEpochMs", "outcome"];
 const queueFields = ["observedEpochMs", "pendingCount", "oldestPendingAgeMs",
   "terminalCount"];
+const sidecarFields = ["manifestSha256", "queueSha256", "uploadLogSha256",
+  "buildReceiptSha256", "projectId", "sourceSha", "lockSha256", "buildId",
+  "firstSampleEpochMs", "finalSampleEpochMs", "terminalPublishedCount",
+  "terminalPrivateCount", "terminalOtherCount", "maxTerminalQueueAgeMs"];
+const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /** Accept the restricted sampler's JSONL or a preassembled JSON array. */
 export function parseQueueReceipt(content) {
@@ -90,10 +97,56 @@ export function scoreIt35Load(uploadRows, queueRows) {
     gateQualified: false, evidence: "fictional-load-receipts-unverified" };
 }
 
+/** Verify Gate 2's restricted final sidecar against the exact files being scored.
+ * This is a provenance check, not an authenticated or physical load receipt. */
+export function verifyIt35Sidecar(sidecar, rawFiles, score, queueRows) {
+  try {
+    if (!exact(sidecar, sidecarFields)
+      || !/^gate5-scope-[a-f0-9]{8}$/.test(sidecar.projectId)
+      || ![sidecar.manifestSha256, sidecar.queueSha256,
+        sidecar.uploadLogSha256, sidecar.buildReceiptSha256,
+        sidecar.lockSha256].every((value) => /^[a-f0-9]{64}$/.test(value))
+      || sidecar.sourceSha !== score.sourceSha
+      || sidecar.buildId !== score.buildId
+      || ![sidecar.firstSampleEpochMs, sidecar.finalSampleEpochMs,
+        sidecar.maxTerminalQueueAgeMs].every(finite)
+      || ![sidecar.terminalPublishedCount, sidecar.terminalPrivateCount,
+        sidecar.terminalOtherCount].every((value) => Number.isSafeInteger(value)
+          && value >= 0 && value <= 200)
+      || !queueRows.length || !rawFiles) return null;
+    const manifest = JSON.parse(rawFiles.manifest.toString("utf8"));
+    validateIt35Respondents(manifest);
+    const build = JSON.parse(rawFiles.buildReceipt.toString("utf8"));
+    if (sidecar.manifestSha256 !== sha256(rawFiles.manifest)
+      || sidecar.queueSha256 !== sha256(rawFiles.queue)
+      || sidecar.uploadLogSha256 !== sha256(rawFiles.uploadLog)
+      || sidecar.buildReceiptSha256 !== sha256(rawFiles.buildReceipt)
+      || build.sourceCommit !== sidecar.sourceSha
+      || build.buildId !== sidecar.buildId
+      || build.lockHash?.toLowerCase() !== sidecar.lockSha256
+      || sidecar.firstSampleEpochMs > queueRows[0].observedEpochMs
+      || sidecar.finalSampleEpochMs !== queueRows.at(-1).observedEpochMs
+      || sidecar.maxTerminalQueueAgeMs < 0
+      || sidecar.terminalPublishedCount + sidecar.terminalPrivateCount
+        + sidecar.terminalOtherCount !== queueRows.at(-1).terminalCount)
+      return null;
+    return { sidecarConsistent: true,
+      terminalPublishedCount: sidecar.terminalPublishedCount,
+      terminalPrivateCount: sidecar.terminalPrivateCount,
+      terminalOtherCount: sidecar.terminalOtherCount,
+      maxTerminalQueueAgeMs: sidecar.maxTerminalQueueAgeMs,
+      publishedProcessingComplete: sidecar.terminalPublishedCount === 200
+        && sidecar.terminalPrivateCount === 0
+        && sidecar.terminalOtherCount === 0,
+      completedQueueWithinMinute: sidecar.maxTerminalQueueAgeMs <= 60_000 };
+  } catch { return null; }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [uploadsFile, queueFile] = process.argv.slice(2);
+  const [uploadsFile, queueFile, manifestFile, sidecarFile,
+    buildReceiptFile] = process.argv.slice(2);
   if (!uploadsFile || !queueFile) {
-    console.error("Usage: node score-it35-load.mjs uploads.log queue.json");
+    console.error("Usage: node score-it35-load.mjs uploads.log queue.jsonl [manifest.json final.json build-receipt.json]");
     process.exitCode = 2;
   } else {
     try {
@@ -101,9 +154,32 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         readFile(queueFile, "utf8")]);
       const rows = log.split(/\r?\n/).filter((line) => line.includes(marker))
         .map((line) => JSON.parse(line.slice(line.indexOf(marker) + marker.length)));
-      const result = scoreIt35Load(rows, parseQueueReceipt(queue));
-      console.log(JSON.stringify(result, null, 2));
-      if (!result.numericThresholdPass) process.exitCode = 1;
+      const queueRows = parseQueueReceipt(queue);
+      const result = scoreIt35Load(rows, queueRows);
+      let sidecar = null;
+      if (manifestFile && sidecarFile && buildReceiptFile) {
+        const [manifest, queueBytes, uploadLog, buildReceipt,
+          sidecarBytes] = await Promise.all([readFile(manifestFile),
+          readFile(queueFile), readFile(uploadsFile),
+          readFile(buildReceiptFile), readFile(sidecarFile, "utf8")]);
+        sidecar = verifyIt35Sidecar(JSON.parse(sidecarBytes),
+          { manifest, queue: queueBytes, uploadLog, buildReceipt },
+          result, queueRows);
+      }
+      console.log(JSON.stringify({ ...result,
+        sidecarConsistent: sidecar?.sidecarConsistent === true,
+        terminalPublishedCount: sidecar?.terminalPublishedCount ?? null,
+        terminalPrivateCount: sidecar?.terminalPrivateCount ?? null,
+        terminalOtherCount: sidecar?.terminalOtherCount ?? null,
+        completedQueueWithinMinute: sidecar?.completedQueueWithinMinute ?? false,
+        publishedProcessingComplete: sidecar?.publishedProcessingComplete ?? false,
+        runReceiptReady: result.numericThresholdPass
+          && sidecar?.sidecarConsistent === true
+          && sidecar.completedQueueWithinMinute
+          && sidecar.publishedProcessingComplete }, null, 2));
+      if (!result.numericThresholdPass || !sidecar?.sidecarConsistent
+        || !sidecar.completedQueueWithinMinute
+        || !sidecar.publishedProcessingComplete) process.exitCode = 1;
     } catch {
       // Never print fixture paths, credentials, URLs, answers or raw queue rows.
       console.error("IT-3.5 receipts unavailable or invalid");
