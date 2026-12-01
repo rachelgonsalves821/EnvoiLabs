@@ -2069,10 +2069,7 @@ export type Database = {
         Returns: boolean
       }
       finish_gate2_qualified_screening_wake: {
-        Args: {
-          supplied_answer_id: string
-          supplied_lease_id: string
-        }
+        Args: { supplied_answer_id: string; supplied_lease_id: string }
         Returns: Json
       }
       finish_gate2_test_payout_retry: {

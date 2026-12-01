@@ -17,7 +17,8 @@ fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/envoi-screening-wake-race-XXXXXXXX")"
 first_pid=''; second_pid=''
 cleanup() {
-  touch "$work/release-source" "$work/release-claim" "$work/release-consent"
+  touch "$work/release-source" "$work/release-claim" "$work/release-consent" \
+    "$work/release-claim-before-withdrawal"
   if [[ -n $first_pid ]]; then wait "$first_pid" 2>/dev/null || true; fi
   if [[ -n $second_pid ]]; then wait "$second_pid" 2>/dev/null || true; fi
   rm -r -- "$work"
@@ -209,4 +210,78 @@ if [[ $(tail -n 1 "$work/claim-after-consent.out") != stale ]]; then
   printf 'Claim after withdrawal did not fail closed.\n' >&2; exit 1
 fi
 first_pid=''; second_pid=''
-printf 'Observed source-first, claim-first and withdrawal-first lock waits; stale source/grant denied.\n'
+
+# A worker may hold a current lease before consent is withdrawn. The consent
+# writer waits for that claim, then the worker's late finish must use the new
+# grant state and must never turn an uncommitted model result into a decision.
+new_answer='a9fb0000-0000-4000-8000-000000000008'
+cat >"$work/fresh-answer.sql" <<SQL
+begin;
+insert into public.consents(id,respondent_id,study_id,purpose,granted,text_version)
+values ('a9fb0000-0000-4000-8000-000000000006',
+  '90500000-0000-4000-8000-000000000001','$study',
+  'ai_screening',true,'synthetic-screening-race-v1');
+insert into internal.gate2_screening_consent_receipts(consent_id,text_digest)
+values ('a9fb0000-0000-4000-8000-000000000006',repeat('b',64));
+insert into pii.gate2_screener_answers(id,invite_id,study_id,rule_id,
+  rule_version,kind,answer_text,idempotency_key)
+values ('$new_answer','a9fb0000-0000-4000-8000-000000000002',
+  '$study','$rule',1,'text','I am a nurse. a@b.co',
+  'synthetic:screening-wake-claim-before-withdrawal');
+insert into internal.gate2_screening_redacted_sources(answer_id,
+  raw_answer_digest,redacted_text,redaction_policy_digest,
+  qualification_digest,qualified)
+values ('$new_answer',
+  encode(pg_catalog.sha256(convert_to('I am a nurse. a@b.co','UTF8')),'hex'),
+  'I am a nurse. [email address removed]',repeat('c',64),repeat('d',64),true);
+commit;
+SQL
+psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -f "$work/fresh-answer.sql" \
+  >"$work/fresh-answer.out" 2>"$work/fresh-answer.err" || {
+    cat "$work/fresh-answer.err" >&2; exit 1;
+  }
+cat >"$work/claim-before-withdrawal.sql" <<SQL
+begin;
+set local role service_role;
+select public.claim_gate2_qualified_screening_wake('$new_answer') ->> 'leaseId';
+\! touch '$work/claim-before-withdrawal-held'
+\! sh -c 'while [ ! -f "$work/release-claim-before-withdrawal" ]; do sleep 0.05; done'
+commit;
+SQL
+PGAPPNAME=envoi_wake_claim_before_withdrawal psql "$db_url" -X -qAt \
+  -v ON_ERROR_STOP=1 -f "$work/claim-before-withdrawal.sql" \
+  >"$work/claim-before-withdrawal.out" \
+  2>"$work/claim-before-withdrawal.err" & first_pid=$!
+wait_for_file claim-before-withdrawal-held
+cat >"$work/withdraw-after-claim.sql" <<SQL
+insert into public.consents(respondent_id,study_id,purpose,granted,text_version)
+values ('90500000-0000-4000-8000-000000000001','$study',
+  'ai_screening',false,'synthetic-screening-race-v1');
+SQL
+PGAPPNAME=envoi_wake_withdraw_after_claim psql "$db_url" -X -qAt \
+  -v ON_ERROR_STOP=1 -f "$work/withdraw-after-claim.sql" \
+  >"$work/withdraw-after-claim.out" \
+  2>"$work/withdraw-after-claim.err" & second_pid=$!
+wait_for_lock envoi_wake_withdraw_after_claim "$second_pid"
+touch "$work/release-claim-before-withdrawal"
+wait "$first_pid" || { cat "$work/claim-before-withdrawal.err" >&2; exit 1; }
+wait "$second_pid" || { cat "$work/withdraw-after-claim.err" >&2; exit 1; }
+first_pid=''; second_pid=''
+late_lease="$(tail -n 1 "$work/claim-before-withdrawal.out")"
+if [[ ! $late_lease =~ ^[0-9a-f-]{36}$ ]]; then
+  printf 'Claim-before-withdrawal lease was not recorded.\n' >&2; exit 1
+fi
+late_finish="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "set role service_role; select public.finish_gate2_qualified_screening_wake(
+    '$new_answer','$late_lease') ->> 'status'")"
+late_state="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select status from internal.gate2_qualified_screening_wakes
+  where answer_id = '$new_answer' order by source_sequence desc limit 1")"
+late_events="$(psql "$db_url" -X -qAt -v ON_ERROR_STOP=1 -c \
+  "select count(*) from public.gate2_screening_events
+  where answer_id = '$new_answer'")"
+if [[ $late_finish != stale || $late_state != stale || $late_events != 0 ]]; then
+  printf 'Late finish after consent withdrawal did not fail closed.\n' >&2
+  exit 1
+fi
+printf 'Observed source-first, claim-first, withdrawal-first and claim-before-withdrawal lock waits; stale source/grant denied.\n'
