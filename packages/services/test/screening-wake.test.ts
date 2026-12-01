@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from "vitest";
+import { runQualifiedScreeningDecisionWake } from "../src/screening-wake.js";
+
+const id = "a9f30000-0000-4000-8000-000000000004";
+const claim = {
+  answerId: id, leaseId: "a9f30000-0000-4000-8000-000000000005",
+  promptDigest: "a".repeat(64), promptVersion: "screening-v1",
+  providerModel: "synthetic-model",
+  ruleId: "a9f30000-0000-4000-8000-000000000003", ruleVersion: 1,
+  sourceVersion: "a9f30000-0000-4000-8000-000000000099",
+  status: "claimed", studyId: "90600000-0000-4000-8000-000000000001",
+};
+
+function setup(value: unknown = claim) {
+  const rpc = vi.fn(async (name: string) => {
+    if (name === "claim_gate2_qualified_screening_wake")
+      return { data: value, error: null };
+    if (name === "finish_gate2_qualified_screening_wake")
+      return { data: { status: "decided" }, error: null };
+    throw new Error("Unexpected RPC " + name);
+  });
+  const model = { interpret: vi.fn(), evidenceSupports: vi.fn() };
+  const decide = vi.fn().mockResolvedValue({ answerId: id });
+  return { rpc, model, decide };
+}
+
+describe("qualified screening wake boundary", () => {
+  it("does nothing with the default-off switch or a malformed answer identity", async () => {
+    const { rpc, model, decide } = setup();
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: false, decide })).toBe("disabled");
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, "raw answer",
+      { enabled: true, decide })).toBe("stale");
+    expect(rpc).not.toHaveBeenCalled();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("pins the claimed source version and closes the same lease", async () => {
+    const { rpc, model, decide } = setup();
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true, decide })).toBe("decided");
+    expect(decide).toHaveBeenCalledOnce();
+    expect(decide.mock.calls[0]?.[2]).toEqual({
+      studyId: claim.studyId, answerId: id, ruleId: claim.ruleId,
+      ruleVersion: 1, providerModel: claim.providerModel,
+      promptVersion: claim.promptVersion, promptDigest: claim.promptDigest,
+      expectedSourceVersion: claim.sourceVersion,
+    });
+    expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake", {
+      supplied_answer_id: id, supplied_lease_id: claim.leaseId,
+      supplied_decided: true,
+    });
+  });
+
+  it.each([
+    { ...claim, answerText: "private sentinel" },
+    { ...claim, answerId: "a9f30000-0000-4000-8000-000000000006" },
+    { ...claim, sourceVersion: "unversioned" },
+  ])("never sends a malformed or private claim to the model", async (value) => {
+    const { rpc, model, decide } = setup(value);
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true, decide })).toBe("unavailable");
+    expect(decide).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a denied or busy claim away from model input", async () => {
+    for (const status of ["stale", "retry"] as const) {
+      const { rpc, model, decide } = setup({ status });
+      expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+        { enabled: true, decide })).toBe(status);
+      expect(decide).not.toHaveBeenCalled();
+    }
+  });
+
+  it("cannot report decided when qualification or commit fails", async () => {
+    const { rpc, model, decide } = setup();
+    decide.mockResolvedValue(null);
+    rpc.mockImplementation(async (name: string) =>
+      name === "claim_gate2_qualified_screening_wake"
+        ? { data: claim, error: null }
+        : { data: { status: "retry" }, error: null });
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true, decide })).toBe("retry");
+    expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake",
+      expect.objectContaining({ supplied_decided: false }));
+  });
+});

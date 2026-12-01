@@ -43,6 +43,16 @@ describe("qualified screening model source", () => {
     expect(await readGate2QualifiedScreeningSource({ rpc }, request)).toBeNull();
   });
 
+  it("does not let a claimed source version adopt a later redaction", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: source, error: null });
+    const oldVersion = "a9f20000-0000-4000-8000-000000000098";
+    expect(await readGate2QualifiedScreeningSource({ rpc },
+      { ...request, expectedSourceVersion: oldVersion })).toBeNull();
+    expect(await readGate2QualifiedScreeningSource({ rpc },
+      { ...request, expectedSourceVersion: source.redactedSourceVersion }))
+      .toEqual(source);
+  });
+
   it("fails closed for an outage or invalid request", async () => {
     const rpc = vi.fn().mockRejectedValue(new Error("unavailable"));
     expect(await readGate2QualifiedScreeningSource({ rpc }, request)).toBeNull();

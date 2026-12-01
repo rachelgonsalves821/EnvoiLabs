@@ -42,7 +42,8 @@ export async function decideQualifiedScreeningAnswer(db: Database, model: Model,
       requested_prompt_digest: request.promptDigest,
     });
     if (prior.error) return null;
-    if (prior.data !== null) return parseOutcome(prior.data, request);
+    if (prior.data !== null) return parseOutcome(prior.data, request,
+      request.expectedSourceVersion);
     const anyPrior = await db.rpc("get_gate2_screening_decision", {
       requested_answer_id: request.answerId });
     if (anyPrior.error || anyPrior.data !== null) return null;
