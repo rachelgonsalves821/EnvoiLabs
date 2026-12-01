@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { analystTextDigest } from "../src/analyst-draft.js";
+import { reviewedJson } from "../src/reviewed-json.js";
 import { runAnalystMapReduceDraft, screenAnalystMapReduceV2Evidence } from
   "../src/analyst-map-reduce.js";
 import { qualifyPrivateAnalysisOutput } from "../src/private-analysis-qualification.js";
@@ -182,10 +183,19 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   const qualifyReviewedText = vi.fn(async (request: Parameters<
     RestrictedReviewedReportService["qualifyReviewedText"]>[0]) =>
     !request.text.includes("Unsupported invented claim"));
+  const readHumanItemBytes = vi.fn(async (request: Parameters<
+    RestrictedReviewedReportService["readHumanItemBytes"]>[0]) => {
+    const item = request.kind === "executive"
+      ? reviewedCurrent.review.executiveAnswer
+      : request.kind === "theme"
+        ? reviewedCurrent.review.themes[request.position - 1]
+        : reviewedCurrent.review.hypotheses[request.position - 1];
+    return item ? reviewedJson(item) : null;
+  });
   const service: RestrictedReviewedReportService = {
     readReviewedSnapshot: vi.fn(async () => structuredClone(reviewedCurrent.snapshot)),
     readHumanReview: vi.fn(async () => structuredClone(reviewedCurrent.review)),
-    qualifyReviewedText, authorizeHumanDecision,
+    readHumanItemBytes, qualifyReviewedText, authorizeHumanDecision,
   };
   const identity = { studyId, quoteId: frozen.quoteId,
     researcherAuthUserId: id(920), providerModel: input.providerModel,
@@ -216,6 +226,19 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     .toEqual(screened!.themes[0]!.contradictingQuotes);
   expect(afterRetirement?.themes[0]?.supportingSources).toHaveLength(12);
   expect(JSON.stringify(afterRetirement)).not.toContain("Private invented rationale");
+  expect(readHumanItemBytes).toHaveBeenCalledWith(expect.objectContaining({
+    kind: "executive", position: 1, proposalId: review.proposalId,
+    decisionReceiptId: review.decisionReceiptId,
+    itemDigest: await analystTextDigest(reviewedJson(review.executiveAnswer)),
+  }));
+  const executiveBytes = reviewedJson(review.executiveAnswer);
+  readHumanItemBytes.mockResolvedValueOnce(
+    executiveBytes.replace('"text":"Private invented summary."',
+      '"text":"Private fictional sentinel","text":"Private invented summary."'));
+  expect(await serviceAssemble()).toBeNull();
+  readHumanItemBytes.mockResolvedValueOnce(reviewedJson({
+    ...review.executiveAnswer, text: "Stale fictional executive text" }));
+  expect(await serviceAssemble()).toBeNull();
   expect(vi.mocked(service.readHumanReview)).toHaveBeenCalledWith({
     studyId, quoteId: frozen.quoteId, researcherAuthUserId: identity.researcherAuthUserId,
     proposalId: review.proposalId, decisionReceiptId: review.decisionReceiptId });

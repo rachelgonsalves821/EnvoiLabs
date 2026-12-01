@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { analystTextDigest } from "../src/analyst-draft.js";
-import { reviewedJson } from "../src/reviewed-json.js";
+import { exactReviewedItemBytes, reviewedJson } from "../src/reviewed-json.js";
 
 it("binds reviewer items by parsed fields regardless of JSON object key order", async () => {
   const item = { position: 1, claim: "Fictional café receipt 🍲",
@@ -14,4 +14,22 @@ it("binds reviewer items by parsed fields regardless of JSON object key order", 
   expect(await analystTextDigest(reviewedJson({ ...reordered, claim: `${item.claim}!` })))
     .not.toBe(await analystTextDigest(reviewedJson(item)));
   expect(() => reviewedJson({ ...item, claim: undefined })).toThrow();
+});
+
+it("refuses noncanonical or hidden reviewer item bytes before a restricted receipt", () => {
+  const item = { action: "edit", text: "Reviewed café 🍲 answer",
+    textDigest: "a".repeat(64), qualificationReceiptId: "qualified-fictional" };
+  const canonical = reviewedJson(item);
+  expect(exactReviewedItemBytes(canonical, item)).toBe(true);
+  expect(exactReviewedItemBytes(JSON.stringify(item), item)).toBe(false);
+  const withHiddenDuplicate = canonical.replace('"text":"Reviewed café 🍲 answer"',
+    '"text":"Private fictional sentinel","text":"Reviewed café 🍲 answer"');
+  expect(JSON.parse(withHiddenDuplicate)).toEqual(JSON.parse(canonical));
+  expect(exactReviewedItemBytes(withHiddenDuplicate, item)).toBe(false);
+  expect(exactReviewedItemBytes(`${canonical} `, item)).toBe(false);
+  expect(exactReviewedItemBytes(canonical.replace("café", "caf\\u00e9"), item))
+    .toBe(false);
+  expect(exactReviewedItemBytes(canonical, { ...item,
+    text: "Changed reviewed answer" })).toBe(false);
+  expect(exactReviewedItemBytes("{invalid", item)).toBe(false);
 });

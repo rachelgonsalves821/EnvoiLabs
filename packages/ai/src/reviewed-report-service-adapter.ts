@@ -1,5 +1,5 @@
 import { analystTextDigest } from "./analyst-draft.js";
-import { reviewedJson } from "./reviewed-json.js";
+import { exactReviewedItemBytes, reviewedJson } from "./reviewed-json.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { PrivateAnalysisQualification } from "./private-analysis-qualification.js";
@@ -22,6 +22,15 @@ export interface RestrictedReviewedReportService extends RestrictedQualifiedAnal
   /** Restricted persisted human review, independent of the model draft. */
   readHumanReview(input: Pick<ReviewedReportServiceIdentity, "studyId" | "quoteId" |
     "researcherAuthUserId" | "proposalId" | "decisionReceiptId">): Promise<unknown>;
+  /** Exact persisted UTF-8 item bytes, not reserialized service JSON. */
+  readHumanItemBytes(input: {
+    readonly studyId: string; readonly quoteId: string;
+    readonly researcherAuthUserId: string; readonly reviewerAuthUserId: string;
+    readonly proposalId: string; readonly decisionReceiptId: string;
+    readonly kind: "executive" | "theme" | "hypothesis";
+    readonly position: number; readonly itemDigest: string;
+    readonly bindingDigest: string;
+  }): Promise<string | null>;
   /** Separate trusted source-bound qualification, including human edited text. */
   qualifyReviewedText(input: {
     readonly studyId: string; readonly proposalId: string;
@@ -98,9 +107,19 @@ export async function assembleReviewedReportFromService(
       ];
       for (const { kind, position, decision, text, textDigest,
         qualificationReceiptId } of qualifiedItems) {
+          const itemDigest = await analystTextDigest(reviewedJson(decision));
           if (!bounded(text) || !digest.test(textDigest)
             || !uuid.test(qualificationReceiptId)
             || textDigest !== await analystTextDigest(text)
+            || !exactReviewedItemBytes(await service.readHumanItemBytes({
+              studyId, quoteId: snapshot.quoteId,
+              researcherAuthUserId: identity.researcherAuthUserId,
+              reviewerAuthUserId: identity.reviewerAuthUserId,
+              proposalId: identity.proposalId,
+              decisionReceiptId: identity.decisionReceiptId,
+              kind, position, itemDigest,
+              bindingDigest: review.bindingDigest,
+            }), decision)
             || await service.qualifyReviewedText({ studyId,
               proposalId: identity.proposalId,
               decisionReceiptId: identity.decisionReceiptId,
@@ -109,7 +128,7 @@ export async function assembleReviewedReportFromService(
               sourceSetVersion: snapshot.sourceSetVersion,
               consentRevision: snapshot.consentRevision,
               bindingDigest: review.bindingDigest, kind, position,
-              itemDigest: await analystTextDigest(reviewedJson(decision)),
+              itemDigest,
               text, textDigest, qualificationReceiptId }) !== true) return null;
       }
       return { snapshot, review };

@@ -17,3 +17,17 @@ export function reviewedJson(value: unknown): string {
   };
   return encode(value);
 }
+
+/** Check raw persisted item bytes against the independently loaded decision.
+ * JSONB equality alone loses duplicate keys, key order and Unicode escapes. */
+export function exactReviewedItemBytes(
+  bytes: unknown, expectedItem: unknown,
+): boolean {
+  if (typeof bytes !== "string" || bytes.length === 0 || bytes.length > 16_384)
+    return false;
+  try {
+    const parsed: unknown = JSON.parse(bytes);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+    return bytes === reviewedJson(parsed) && bytes === reviewedJson(expectedItem);
+  } catch { return false; }
+}
