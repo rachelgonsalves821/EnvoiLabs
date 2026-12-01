@@ -203,6 +203,17 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(qualifyReviewedText.mock.calls.some(([request]) =>
     request.kind === "executive" && request.position === 1
     && request.text === reduced.executiveAnswer)).toBe(true);
+  // The legacy fictional SQL quote-decision array is not a human review of
+  // executive/theme/hypothesis text and must not enter this service adapter.
+  const qualifiedBeforeLegacy = qualifyReviewedText.mock.calls.length;
+  const authorizedBeforeLegacy = authorizeHumanDecision.mock.calls.length;
+  vi.mocked(service.readHumanReview).mockResolvedValueOnce([{
+    proposalId: review.proposalId, actorId: "synthetic-reviewer",
+    action: "accept", approvedQuote: screened!.themes[0]!.supportingQuotes[0],
+  }]);
+  expect(await serviceAssemble()).toBeNull();
+  expect(qualifyReviewedText).toHaveBeenCalledTimes(qualifiedBeforeLegacy);
+  expect(authorizeHumanDecision).toHaveBeenCalledTimes(authorizedBeforeLegacy);
   vi.mocked(service.readHumanReview).mockResolvedValueOnce({
     ...review, executiveAnswer: undefined });
   expect(await serviceAssemble()).toBeNull();
