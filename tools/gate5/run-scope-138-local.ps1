@@ -91,6 +91,7 @@ if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
   throw 'Scope fixture forbids provider, hosted and non-loopback credentials'
 }
 if (($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_SCOPE_APPROVAL_FIXTURE) -or
+    ($Mode -eq 'full-typed' -and $env:ENVOI_GATE5_PREPARE_GATE4) -or
     ($Mode -eq 'scope' -and $env:ENVOI_GATE5_JOINED_SCOPE_FIXTURE) -or
     ($Mode -ne 'joined-report' -and $env:ENVOI_GATE5_JOINED_REPORT_FIXTURE) -or
     ($Mode -ne 'scope' -and
