@@ -86,6 +86,14 @@ export async function assembleReviewedAnalysisText(
       !== preflight.reviewDigest) return null;
     const second = await port.loadCurrent(studyId);
     if (!second || reviewedJson(second) !== reviewedJson(first)) return null;
+    for (const receipt of receipts) {
+      const request: ReviewerItemRequest = { studyId: receipt.studyId,
+        proposalId: receipt.proposalId, decisionReceiptId: receipt.decisionReceiptId,
+        kind: receipt.kind, position: receipt.position,
+        itemDigest: receipt.itemDigest, bindingDigest: receipt.bindingDigest };
+      if (reviewedJson(await port.authorizeDecision(request))
+        !== reviewedJson(receipt)) return null;
+    }
     const themes = review.themes.map((decision, index) => ({
       position: decision.position, claim: decision.claim,
       claimQualificationReceiptId: decision.claimQualificationReceiptId,

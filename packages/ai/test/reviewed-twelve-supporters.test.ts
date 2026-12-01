@@ -150,6 +150,17 @@ it("requires full reviewed 12-person support behind ten exact representative quo
   expect(assembled?.themes[0]?.supportingQuotes).toHaveLength(10);
   expect(assembled?.themes[0]?.supportingSources).toHaveLength(12);
   expect(assembled?.themes[0]?.claim).not.toBe(candidateClaim);
+  // An item revoked after preflight and the first assembly read cannot leave
+  // a restricted proposal with a stale human authorization.
+  const originalAuthorize = trusted.authorizeDecision.getMockImplementation()!;
+  let authorizationReads = 0;
+  trusted.authorizeDecision.mockImplementation(async (request) => {
+    authorizationReads++;
+    return authorizationReads === 10 ? null as never : originalAuthorize(request);
+  });
+  expect(await assemble()).toBeNull();
+  expect(authorizationReads).toBe(10);
+  trusted.authorizeDecision.mockImplementation(originalAuthorize);
   type AuthorizationRequest = Parameters<
     RestrictedReviewedReportService["authorizeHumanDecision"]>[0];
   const itemRequest = (request: AuthorizationRequest) => ({
