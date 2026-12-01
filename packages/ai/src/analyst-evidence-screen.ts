@@ -4,6 +4,7 @@ import { analystTextDigest, type AnalystDraftPort, type AnalystDraftResult,
 import { verifyEvidence, type ProposedEvidence, type VerifiedEvidence } from
   "./report-evidence.js";
 import { meetsConfidenceFloor, type FindingConfidence } from "./report-confidence.js";
+import { claimCountLanguageConsistent } from "./report-claim-grounding.js";
 import { BriefSchema } from "@envoi-labs/contracts";
 
 export interface ScreenedAnalystEvidence {
@@ -160,6 +161,9 @@ function privateV2(value: unknown): value is { themes: readonly {
     && ["high", "medium", "low"].includes(String(item.confidence))
     && meetsConfidenceFloor(Number(item.count), Number(item.total),
       item.confidence as FindingConfidence)
+    && claimCountLanguageConsistent(String(item.claim), Number(item.count),
+      Number(item.total), Array.isArray(item.contradictingQuotes)
+        ? item.contradictingQuotes.length : -1)
     && Array.isArray(item.supportingQuotes) && item.supportingQuotes.length >= 1
     && item.supportingQuotes.length <= 10 && item.supportingQuotes.every(quote)
     && Array.isArray(item.contradictingQuotes) && item.contradictingQuotes.every(quote));

@@ -1,5 +1,6 @@
 import { analystTextDigest } from "./analyst-draft.js";
 import { reviewedJson } from "./reviewed-json.js";
+import { claimCountLanguageConsistent } from "./report-claim-grounding.js";
 import type { AnalystMapReduceDraft } from "./analyst-map-reduce.js";
 import type { ScreenedAnalystEvidence } from "./analyst-evidence-screen.js";
 import type { VerifiedEvidence } from "./report-evidence.js";
@@ -206,6 +207,9 @@ export async function preflightReviewedAnalysisDecision(
         || decision.count !== (draft.output as { themes: { count: number }[] })
           .themes[index]?.count
         || decision.total !== snapshot.approvedSessions.length
+        || !claimCountLanguageConsistent(decision.claim, decision.count,
+          decision.total, Array.isArray(decision.contradictingSources)
+            ? decision.contradictingSources.length : -1)
         || !Array.isArray(decision.supportingSources)
         || !Array.isArray(decision.contradictingSources)
         || decision.supportingSources.some((source: { transcriptId: string;

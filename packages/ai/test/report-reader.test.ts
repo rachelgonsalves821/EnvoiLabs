@@ -94,6 +94,34 @@ describe("qualified report view and export boundary", () => {
     }
   });
 
+  it("withholds a universal claim backed by seven of ten or contradicted evidence", async () => {
+    const seven = { ...current, summary: { ...current.summary, themes: [{
+      ...current.summary.themes[0]!, claim: "Every respondent ordered soup",
+      count: 7, total: 10, confidence: "high",
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => seven }, studyId)).kind)
+      .toBe("withheld");
+    expect(await exportCurrentReport({ readCurrent: async () => seven }, studyId))
+      .toBeNull();
+    const contradicted = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, count: 10, contradictingQuotes: [
+        { ...quote, transcriptId: id(5) },
+      ],
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => contradicted }, studyId)).kind)
+      .toBe("withheld");
+    const supported = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, count: 10,
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => supported }, studyId)).kind)
+      .toBe("ready");
+    const limited = { ...seven, summary: { ...seven.summary, themes: [{
+      ...seven.summary.themes[0]!, claim: "Some respondents ordered soup",
+    }] } };
+    expect((await readReportDisplay({ readCurrent: async () => limited }, studyId)).kind)
+      .toBe("ready");
+  });
+
   it("withholds numeric percentages in public findings below thirty completes", async () => {
     for (const changed of [
       { executiveAnswer: "70% preferred soup", claim: "A diner ordered soup" },

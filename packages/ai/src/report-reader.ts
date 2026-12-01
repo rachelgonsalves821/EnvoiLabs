@@ -1,4 +1,5 @@
 import { meetsConfidenceFloor, type FindingConfidence } from "./report-confidence.js";
+import { claimCountLanguageConsistent } from "./report-claim-grounding.js";
 
 /** The port must read through the current qualified report predicate and researcher RLS. */
 export interface QualifiedReportReadPort {
@@ -81,6 +82,9 @@ function theme(value: unknown, studyId: string): value is PublicReportTheme {
     && ["high", "medium", "low"].includes(String(value.confidence))
     && meetsConfidenceFloor(Number(value.count), Number(value.total),
       value.confidence as FindingConfidence)
+    && claimCountLanguageConsistent(String(value.claim), Number(value.count),
+      Number(value.total), Array.isArray(value.contradictingQuotes)
+        ? value.contradictingQuotes.length : -1)
     && Array.isArray(value.supportingQuotes) && value.supportingQuotes.length >= 1
     && value.supportingQuotes.length <= 10 && value.supportingQuotes.every((item) => quote(item, studyId))
     && Array.isArray(value.contradictingQuotes)

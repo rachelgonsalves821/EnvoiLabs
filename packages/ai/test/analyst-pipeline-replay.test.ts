@@ -826,6 +826,11 @@ it("replays ten distinct fictional answers through private evidence and score, t
   const screened = await screenAnalystMapReduceV2Evidence(port, draft!);
   expect(screened?.themes[0]?.supportingQuotes).toHaveLength(7);
   expect(screened?.themes[0]?.contradictingQuotes).toHaveLength(3);
+  // A source-exact seven-of-ten draft cannot claim every respondent agreed.
+  const universal = { ...draft!, output: { ...reduce, themes: [{
+    ...reduce.themes[0]!, claim: "Every respondent wanted clarity",
+  }] } };
+  expect(await screenAnalystMapReduceV2Evidence(port, universal)).toBeNull();
   expect(screened?.decisions).toHaveLength(10);
   const restricted = { reportId: id(500), studyId, findings: [], reviewedSupport: [],
     approvedRespondentIds: sources.map((_, n) => id(300 + n)),
