@@ -47,6 +47,7 @@ describe("fictional Checkout deployment boundary", () => {
   it("requires the generated alternate local project and its current service key", () => {
     const projectId = "gate5-alt-1234abcd";
     const local = { ...valid, VERCEL_ENV: undefined,
+      ENVOI_GATE5_FICTIONAL_PROJECT_REF: undefined,
       VERCEL_PROJECT_ID: undefined, VERCEL_DEPLOYMENT_ID: undefined,
       VERCEL_GIT_COMMIT_SHA: undefined, VERCEL_URL: undefined,
       ENVOI_GATE5_LOCAL_FICTIONAL_CHECKOUT: "1",
@@ -72,6 +73,8 @@ describe("fictional Checkout deployment boundary", () => {
     for (const change of [
       { ENVOI_GATE5_LOCAL_FICTIONAL_CHECKOUT: undefined },
       { VERCEL_ENV: "preview" },
+      { SUPABASE_PROJECT_REF: "qmbmyqistkgbkanizmaz" },
+      { ENVOI_GATE5_FICTIONAL_PROJECT_REF: "qmbmyqistkgbkanizmaz" },
       { SUPABASE_URL: "http://127.0.0.1:54321" },
       { ENVOI_APP_ORIGIN: "http://127.0.0.1:3100" },
       { ENVOI_GATE5_LOCAL_CHECKOUT_PROJECT_ID: "gate5-alt-deadbeef" },

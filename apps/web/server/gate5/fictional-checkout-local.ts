@@ -86,6 +86,7 @@ export function localFictionalCheckoutAllowed(env: NodeJS.ProcessEnv,
     env.ENVOI_GATE5_ISOLATION_APPROVED !== "true" ||
     env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true" ||
     env.ENVOI_TEST_LOCAL_SUPABASE !== "1" || env.VERCEL_ENV ||
+    env.SUPABASE_PROJECT_REF || env.ENVOI_GATE5_FICTIONAL_PROJECT_REF ||
     env.ENVOI_GATE2_TEST_WEBHOOK_ENABLED === "true" ||
     env.ENVOI_GATE2_TEST_REFUND_ENABLED === "true" ||
     env.STRIPE_SECRET_KEY || env.STRIPE_TEST_SECRET_KEY ||
