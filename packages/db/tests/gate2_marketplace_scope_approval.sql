@@ -3,7 +3,7 @@ create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 -- Four parent-erasure assertions run inside a rolled-back savepoint. Keep the
 -- outer plan explicit so rolling back that fixture cannot shrink finish().
-select plan(41);
+select plan(42);
 
 update public.studies set state = 'draft', target_completes = 10,
     length_minutes = 15, deadline_at = null
@@ -178,6 +178,13 @@ select ok(public.approve_gate2_marketplace_scope(
     (select criteria_digest from scope_review),
     (select deadline_at from scope_review)),
     'AAL2 researcher approves current brief, guide and explicit deadline');
+select is((public.read_gate2_marketplace_scope_draft(
+    '90600000-0000-4000-8000-000000000001') ->> 'deadlineAt')::timestamptz,
+    (select deadline_at from scope_review),
+    'fresh postapproval RPC returns the exact chosen deadline instant');
+select diag('Fictional postapproval RPC deadlineAt=' ||
+    (public.read_gate2_marketplace_scope_draft(
+        '90600000-0000-4000-8000-000000000001') ->> 'deadlineAt'));
 select ok(public.approve_gate2_marketplace_scope(
     '90600000-0000-4000-8000-000000000001', 1,
     (select guide_digest from scope_review),
