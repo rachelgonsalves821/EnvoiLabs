@@ -19,6 +19,17 @@ stack owner must verify each cookie belongs to its listed respondent; string
 uniqueness is not authenticated ownership. The study, consent, opportunity, and Storage
 permissions must already be valid. Use only disposable accounts and audio.
 
+Before dispatch, `verifyIt35CookieOwnership` can check the private 200-row
+fixture through an injected local authority. `resolveCookie(cookie)` must use
+the disposable Auth session to return only the server-derived auth user and
+respondent IDs; it must not accept the row's claimed IDs as inputs.
+`ownsCurrentAnswer({authUserId,respondentId,sessionId,answerId,guideQuestionId})`
+must read current same-study session/question ownership and required consent
+under restricted DB access. The preflight returns only a boolean and refuses
+missing, swapped, reused or stale identities. Gate 5 must supply and verify
+these live local ports; the offline fake test is not an Auth receipt. Keep the
+private fixture and any cookie values out of logs and checked-in files.
+
 Before the run, the owner records the built app SHA and `.next/BUILD_ID` and
 sets `ENVOI_IT35_LOCAL=1`, `ENVOI_IT35_ORIGIN=http://127.0.0.1:3100`,
 `ENVOI_IT35_STORAGE_ORIGIN=http://127.0.0.1:54321`,
