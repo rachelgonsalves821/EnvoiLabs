@@ -77,5 +77,25 @@ describe("researcher marketplace scope confirmation", () => {
     expect(approved.status).toBe(200);
     expect(approved.headers.get("cache-control")).toBe("private, no-store");
     expect(await approved.json()).toEqual({ studyId, state: "brief_ready" });
+
+    rpc.mockResolvedValueOnce({ data: { ...scope, state: "brief_ready",
+      lengthMinutes: 10, deadlineAt: "2026-12-05T13:00:00-05:00" },
+    error: null });
+    const reread = await get();
+    expect(reread.status).toBe(200);
+    expect(reread.headers.get("cache-control")).toBe("private, no-store");
+    expect(await reread.json()).toEqual({ ...scope, state: "brief_ready",
+      lengthMinutes: 10, deadlineAt });
+
+    rpc.mockResolvedValueOnce({ data: { ...scope, state: "brief_ready",
+      lengthMinutes: 10, deadlineAt: "2026-12-05T18:00:00+00:00" },
+    error: null });
+    const postgresUtc = await get();
+    expect(postgresUtc.status).toBe(200);
+    expect((await postgresUtc.json()).deadlineAt).toBe(deadlineAt);
+
+    rpc.mockResolvedValueOnce({ data: { ...scope, state: "brief_ready",
+      deadlineAt: "not a PostgreSQL timestamp" }, error: null });
+    expect((await get()).status).toBe(404);
   });
 });
