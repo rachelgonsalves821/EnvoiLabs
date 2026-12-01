@@ -344,6 +344,14 @@ test.describe("provisional signed-in marketplace scope approval", () => {
           researcherAuthId: account.data.user.id, offers: offers.data!,
           respondentIds: respondentIdsFromProfiles, respondentEmails: fictionalProfiles,
         });
+        await page.goto(`/app/studies/${studyId}`);
+        const reviewedTracking = page.getByRole("region", { name: "Study tracking" });
+        await expect(reviewedTracking.getByText("10 of 10 completed interviews"))
+          .toBeVisible();
+        await expect(reviewedTracking.getByText("Removed", { exact: true })
+          .locator("..")).toContainText("1");
+        await expect(reviewedTracking.getByTestId("gate5-simulated-payment-inline"))
+          .toContainText("No card charged");
         const firstEmail = fictionalProfiles[
           respondentIdsFromProfiles.indexOf(receipt.firstRespondentId)];
         if (!firstEmail) throw new Error("Reviewed respondent has no fictional sign-in identity.");
