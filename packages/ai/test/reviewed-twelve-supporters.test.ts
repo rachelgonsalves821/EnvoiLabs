@@ -268,6 +268,26 @@ it("requires full reviewed 12-person support behind ten exact representative quo
     expect(await serviceAssemble()).toBeNull();
   }
   reviewedCurrent = { snapshot: frozen, review };
+  // A separate AAL2 human drop records a private audit item with empty text.
+  // Neither that item nor a malformed drop carrying model prose can become an
+  // accept/edit authorization or fall back to the model's executive answer.
+  for (const text of ["", reduced.executiveAnswer]) {
+    const qualifiedBeforeDrop = qualifyReviewedText.mock.calls.length;
+    const authorizedBeforeDrop = authorizeHumanDecision.mock.calls.length;
+    const bytesBeforeDrop = readHumanItemBytes.mock.calls.length;
+    vi.mocked(service.readHumanReview).mockResolvedValueOnce({ ...review,
+      executiveAnswer: { action: "drop", text, textDigest: "",
+        qualificationReceiptId: "" } });
+    expect(await serviceAssemble()).toBeNull();
+    expect(qualifyReviewedText).toHaveBeenCalledTimes(qualifiedBeforeDrop);
+    expect(authorizeHumanDecision).toHaveBeenCalledTimes(authorizedBeforeDrop);
+    expect(readHumanItemBytes).toHaveBeenCalledTimes(bytesBeforeDrop);
+  }
+  reviewedCurrent = { snapshot: frozen, review: { ...review,
+    executiveAnswer: { action: "drop", text: "", textDigest: "",
+      qualificationReceiptId: "" } } };
+  expect(await assemble()).toBeNull();
+  reviewedCurrent = { snapshot: frozen, review };
   // The legacy fictional SQL quote-decision array is not a human review of
   // executive/theme/hypothesis text and must not enter this service adapter.
   const qualifiedBeforeLegacy = qualifyReviewedText.mock.calls.length;

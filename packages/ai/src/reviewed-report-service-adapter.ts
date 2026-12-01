@@ -85,6 +85,7 @@ export async function assembleReviewedReportFromService(
         || raw.pricingConfigVersion !== snapshot.pricingConfigVersion
         || !digest.test(String(raw.bindingDigest))
         || !object(raw.executiveAnswer)
+        || raw.executiveAnswer.action === "drop"
         || !Array.isArray(raw.themes) || raw.themes.length < 1
         || raw.themes.length > 20
         || !Array.isArray(raw.hypotheses)
