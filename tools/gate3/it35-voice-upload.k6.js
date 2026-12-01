@@ -19,12 +19,13 @@ const respondents = new SharedArray("fictional IT-3.5 respondents", () => {
   const rows = JSON.parse(open(__ENV.ENVOI_IT35_RESPONDENTS));
   if (!Array.isArray(rows) || rows.length !== 200
     || rows.some((row) => !row || Object.keys(row).sort().join() !==
-      "answerId,cookie,guideQuestionId,sessionId"
-      || ![row.answerId, row.guideQuestionId, row.sessionId].every((value) =>
+      "answerId,cookie,guideQuestionId,respondentId,sessionId"
+      || ![row.answerId, row.guideQuestionId, row.respondentId,
+        row.sessionId].every((value) =>
         typeof value === "string" && uuid.test(value))
       || typeof row.cookie !== "string" || !row.cookie.trim())
     throw new Error("Exactly 200 distinct authorized fictional sessions are required.");
-  for (const field of ["answerId", "sessionId"]) {
+  for (const field of ["answerId", "respondentId", "sessionId"]) {
     if (new Set(rows.map((row) => row[field].toLowerCase())).size !== 200)
       throw new Error("IT-3.5 fixture contains a reused identity.");
   }
