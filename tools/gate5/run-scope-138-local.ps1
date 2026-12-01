@@ -89,6 +89,7 @@ if (-not (Test-Path -LiteralPath $playwrightConfig -PathType Leaf) -or
   throw 'Scope Playwright config must not manage or reuse an untracked web child'
 }
 if ($env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_TEST_API_KEY -or
+    $env:TREMENDOUS_API_KEY -or
     $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or $env:VERCEL_ENV -or
     $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY -or
     $env:ENVOI_GATE5_VISA_TEST_ENABLED -eq 'true' -or
