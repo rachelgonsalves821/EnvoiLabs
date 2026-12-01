@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { QuoteV4Schema } from "@envoi-labs/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/researcher/studies/[studyId]/checkout/route";
 import { POST as fictionalPost } from
@@ -11,11 +12,12 @@ import { POST as webhookPost } from "../app/api/webhooks/stripe-test/route";
 import { POST as refundWebhookPost } from "../app/api/webhooks/stripe-test-refund/route";
 
 const { getClaims, membership, prepare, makeDb, makeProvider, isolated,
-  trusted, fictionalProvider, reconcile, paidDb } = vi.hoisted(() => ({
+  trusted, fictionalProvider, reconcile, paidDb, sessionRpc } = vi.hoisted(() => ({
   getClaims: vi.fn(), membership: vi.fn(), prepare: vi.fn(),
   makeDb: vi.fn(), makeProvider: vi.fn(), isolated: vi.fn(),
   trusted: vi.fn((): unknown => ({})), fictionalProvider: vi.fn(),
   reconcile: vi.fn(), paidDb: vi.fn(),
+  sessionRpc: vi.fn(),
 }));
 vi.mock("./auth/supabase", async (importOriginal) => ({
   ...await importOriginal<typeof import("./auth/supabase")>(),
@@ -24,6 +26,7 @@ vi.mock("./auth/supabase", async (importOriginal) => ({
       maybeSingle: membership,
       eq: () => ({ maybeSingle: membership }),
     }) }) }),
+    rpc: sessionRpc,
   }, commit: (response: Response) => response }),
   trustedClient: trusted,
 }));
@@ -79,6 +82,19 @@ function preview() {
     ENVOI_GATE5_APPROVED_COMMIT_SHA: "a".repeat(40),
     VERCEL_URL: "labs.example.test", ENVOI_APP_ORIGIN: origin,
   })) vi.stubEnv(key, value);
+  trusted.mockReturnValue({
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({
+      maybeSingle: async () => ({ data: { state: "brief_ready" }, error: null }),
+    }) }) }) }),
+  });
+}
+
+function previewQuote() {
+  const example = (QuoteV4Schema.meta()?.examples as unknown[])[0] as
+    Record<string, unknown>;
+  const feasibility = example.feasibility as Record<string, unknown>;
+  return QuoteV4Schema.parse({ ...example, id: quoteId, studyId,
+    feasibility: { ...feasibility, studyId } });
 }
 
 describe("disabled test-mode researcher checkout route", () => {
@@ -141,17 +157,19 @@ describe("disabled test-mode researcher checkout route", () => {
     membership.mockResolvedValue({ data: { id: quoteId,
       organization_id: studyId }, error: null });
     const move = vi.fn().mockResolvedValue({ data: { id: studyId }, error: null });
-    const client = { from: vi.fn(() => ({ update: () => ({ eq: () => ({
-      eq: () => ({ eq: () => ({ select: () => ({ maybeSingle: move }) }) }),
-    }) }) })), rpc: vi.fn().mockResolvedValue({ data: { created: 10 }, error: null }) };
+    const client = { from: vi.fn(() => ({
+      update: () => ({ eq: () => ({ eq: () => ({ eq: () => ({
+        select: () => ({ maybeSingle: move }),
+      }) }) }) }),
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () =>
+        ({ data: { state: "brief_ready" }, error: null }) }) }) }),
+    })), rpc: vi.fn().mockResolvedValue({ data: { created: 10 }, error: null }) };
     trusted.mockReturnValue(client);
     makeDb.mockReturnValue({ readQuote: vi.fn(), readApprovedScope: vi.fn()
       .mockResolvedValue({ coreQuestionCount: 5, targetRespondents: 10 }) });
     fictionalProvider.mockReturnValue({ simulationProvenance: "fictional" });
     paidDb.mockReturnValue({});
-    prepare.mockResolvedValue({ status: "ready", quote: { id: quoteId,
-      totalCents: 10_000, currency: "usd", feasibility: {}, lineItems: [{
-        coreQuestionCount: 5, respondentCount: 10, unitPriceCents: 200 }] } });
+    prepare.mockResolvedValue({ status: "ready", quote: previewQuote() });
     reconcile.mockResolvedValue("launched");
     const response = await postFictional();
     expect(response.status).toBe(200);
@@ -162,6 +180,29 @@ describe("disabled test-mode researcher checkout route", () => {
       checkoutUrl: `${origin}/app/studies/${studyId}/checkout-return?checkout=returned&quoteId=${quoteId}` });
     expect(makeProvider).not.toHaveBeenCalled();
     expect(reconcile).toHaveBeenCalledOnce();
+  });
+
+  it("recovers a lost response from the current private fictional receipt without a new event", async () => {
+    preview();
+    getClaims.mockResolvedValue({ data: { claims: { sub: quoteId, aal: "aal2" } }, error: null });
+    membership.mockResolvedValue({ data: { id: quoteId,
+      organization_id: studyId }, error: null });
+    trusted.mockReturnValue({ from: () => ({ select: () => ({ eq: () => ({
+      eq: () => ({ maybeSingle: async () => ({
+        data: { state: "fielding" }, error: null,
+      }) }),
+    }) }) }) });
+    sessionRpc.mockResolvedValue({ data: { studyId, quoteId,
+      totalCents: 10_000, paymentStatus: "paid",
+      simulationProvenance: "fictional" }, error: null });
+    makeDb.mockReturnValue({ readExistingQuote: vi.fn().mockResolvedValue(previewQuote()) });
+    expect((await postFictional()).status).toBe(200);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(reconcile).not.toHaveBeenCalled();
+    sessionRpc.mockResolvedValueOnce({ data: { studyId, quoteId,
+      totalCents: 10_000, paymentStatus: "paid",
+      simulationProvenance: "unverified" }, error: null });
+    expect((await postFictional()).status).toBe(409);
   });
   it("denies a flagged route outside the isolated provider project", async () => {
     vi.stubEnv("ENVOI_GATE2_TEST_CHECKOUT_ENABLED", "true");

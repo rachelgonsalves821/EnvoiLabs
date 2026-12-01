@@ -1,5 +1,6 @@
 import { prepareStudyCheckout } from "@envoi-labs/services/checkout";
 import { reconcilePaidStudyLaunch } from "@envoi-labs/services/paid-study";
+import { QuoteV4Schema } from "@envoi-labs/contracts";
 import type { NextRequest } from "next/server";
 import { failure, input, reply } from "../auth/http";
 import { appOrigin, requestSession, trustedClient } from "../auth/supabase";
@@ -9,6 +10,24 @@ import { fictionalCheckoutAllowed } from "./fictional-checkout-guard";
 import { fictionalCheckoutProvider } from "./fictional-checkout-provider";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+function responseFor(origin: string, studyId: string, quote: {
+  id: string; totalCents: number; currency: string; feasibility: unknown }) {
+  const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}/checkout-return`;
+  return reply(200, { quoteId: quote.id, totalCents: quote.totalCents,
+    currency: quote.currency, feasibility: quote.feasibility,
+    simulationProvenance: "fictional",
+    paymentLabel: "Payment simulated · No card charged",
+    checkoutUrl: `${returnPath}?checkout=returned&quoteId=${quote.id}` });
+}
+function exactPreviewQuote(raw: unknown, studyId: string) {
+  const parsed = QuoteV4Schema.safeParse(raw);
+  if (!parsed.success || parsed.data.studyId !== studyId ||
+    parsed.data.totalCents !== 10_000 || parsed.data.lineItems.length !== 1 ||
+    parsed.data.lineItems[0]?.coreQuestionCount !== 5 ||
+    parsed.data.lineItems[0]?.respondentCount !== 10 ||
+    parsed.data.lineItems[0]?.unitPriceCents !== 200) return null;
+  return parsed.data;
+}
 
 export async function handleFictionalCheckout(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
@@ -34,6 +53,23 @@ export async function handleFictionalCheckout(request: NextRequest,
   try {
     const db = createGate2CheckoutDatabase(trusted, {
       id: researcher.id, organizationId: researcher.organization_id, authUserId });
+    const { data: currentStudy, error: studyError } = await trusted.from("studies")
+      .select("state").eq("id", studyId)
+      .eq("organization_id", researcher.organization_id).maybeSingle();
+    if (studyError || !currentStudy) return session.commit(failure(503));
+    if (currentStudy.state === "fielding") {
+      const { data: receipt, error: receiptError } = await session.client.rpc(
+        "read_gate2_current_researcher_receipt", { supplied_study_id: studyId });
+      if (receiptError || !receipt || typeof receipt !== "object" ||
+        Array.isArray(receipt) || receipt.studyId !== studyId ||
+        receipt.simulationProvenance !== "fictional" ||
+        receipt.paymentStatus !== "paid") return session.commit(failure(409));
+      const quote = exactPreviewQuote(await db.readExistingQuote(studyId), studyId);
+      if (!quote || quote.id !== receipt.quoteId ||
+        quote.totalCents !== receipt.totalCents)
+        return session.commit(failure(409));
+      return session.commit(responseFor(origin, studyId, quote));
+    }
     const scope = await db.readApprovedScope(studyId);
     if (!scope || scope.coreQuestionCount !== 5 || scope.targetRespondents !== 10)
       return session.commit(failure(409));
@@ -42,11 +78,7 @@ export async function handleFictionalCheckout(request: NextRequest,
     const result = await prepareStudyCheckout(db, provider, studyId);
     if (result.status !== "ready")
       return session.commit(failure(result.status === "blocked" ? 409 : 503));
-    if (result.quote.totalCents !== 10_000 ||
-      result.quote.lineItems.length !== 1 ||
-      result.quote.lineItems[0]?.coreQuestionCount !== 5 ||
-      result.quote.lineItems[0]?.respondentCount !== 10 ||
-      result.quote.lineItems[0]?.unitPriceCents !== 200)
+    if (!exactPreviewQuote(result.quote, studyId))
       return session.commit(failure(409));
     const { data: moved, error: moveError } = await trusted.from("studies")
       .update({ state: "awaiting_payment" }).eq("id", studyId)
@@ -70,11 +102,6 @@ export async function handleFictionalCheckout(request: NextRequest,
     if (waveError || !wave || typeof wave !== "object" || Array.isArray(wave) ||
       !Number.isSafeInteger(wave.created) || (wave.created as number) < 0)
       return session.commit(failure(503));
-    const returnPath = `${origin}/app/studies/${encodeURIComponent(studyId)}/checkout-return`;
-    return session.commit(reply(200, { quoteId: result.quote.id,
-      totalCents: result.quote.totalCents, currency: result.quote.currency,
-      feasibility: result.quote.feasibility, simulationProvenance: "fictional",
-      paymentLabel: "Payment simulated · No card charged",
-      checkoutUrl: `${returnPath}?checkout=returned&quoteId=${result.quote.id}` }));
+    return session.commit(responseFor(origin, studyId, result.quote));
   } catch { return session.commit(failure(503)); }
 }
