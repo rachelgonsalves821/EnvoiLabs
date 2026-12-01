@@ -10,7 +10,7 @@ vi.mock("@envoi-labs/services/screening-wake", () => ({
   runPendingQualifiedScreeningWakes: runPending,
 }));
 
-const local = { ENVOI_GATE2_SCREENING_FIXTURE_WORKER: "1",
+const local: NodeJS.ProcessEnv = { ENVOI_GATE2_SCREENING_FIXTURE_WORKER: "1",
   ENVOI_TEST_LOCAL_SUPABASE: "1", INNGEST_DEV: "1",
   NODE_ENV: "production", SUPABASE_SERVICE_ROLE_KEY: "fictional-key",
   SUPABASE_URL: "http://127.0.0.1:54321",
@@ -21,7 +21,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 describe("default-off fictional qualified screening worker", () => {
   it("registers only for a disposable loopback project without provider keys", () => {
-    expect(gate2ScreeningFixtureConfig({})).toBeNull();
+    expect(gate2ScreeningFixtureConfig({ NODE_ENV: "test" })).toBeNull();
     expect(gate2ScreeningFixtureConfig(local)?.client).toEqual({ isDev: true });
     for (const changed of [
       { VERCEL_ENV: "preview" }, { OPENAI_API_KEY: "provider-key" },
