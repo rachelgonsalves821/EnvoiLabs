@@ -1,0 +1,44 @@
+# Separate fictional report scoring
+
+This offline corpus was authored separately from the ten-study development
+pipeline fixture. Its ten invented study topics, ten approved respondents per
+study, four frozen questions per respondent, source text and hand labels live in
+`synthetic-heldout-sources.mjs`. The fake report producer in
+`synthetic-heldout-results.mjs` receives source rows only, not labels. The
+manifest digest was frozen at
+`e3aca762023bd8c11085883ab7faa699f738b1b9e8f4b8c7ee56771c8817e42c`.
+The corpus is held out from the development fixture, not independently sampled
+or reviewed by a second person. It uses no participant data or external model.
+
+Run the focused replay with `vitest run
+packages/ai/test/synthetic-heldout-report.test.mjs`. The test invokes the
+unchanged version-2 neutral scorer. The older development unit fixture scores
+10/10 arithmetic passes; this separate corpus scores **3/10**, with 8 ready,
+1 withheld and 1 error study. Sixteen quotes were proposed, 12 passed exact
+versioned Unicode span and labeled-side checks; 7/10 theme counts were within
+one of their hand labels, and 7/10 totals matched. The scored threshold fails.
+
+| Case | Result | Structural reason |
+| --- | --- | --- |
+| 1 | Pass | Exact quotes, count and total |
+| 2 | Pass | Count differs by one, within the frozen tolerance |
+| 3 | Fail | Count differs by two |
+| 4 | Fail | Quote start shifted one Unicode character |
+| 5 | Fail | Quote source version differs |
+| 6 | Fail | Withheld report remains in the denominator |
+| 7 | Fail | Error remains in the denominator |
+| 8 | Fail | Quotes assigned to the wrong evidence sides |
+| 9 | Fail | Report total differs from the approved population |
+| 10 | Structural pass, semantic failure | An “every respondent” claim has only seven labeled supporters |
+
+The last case is a measured limit of the structural scorer: an exact quote,
+source membership and count do not prove that human readers support the claim.
+The independent reviewer and Gate 2 locked publisher must reject it. The test
+also rejects changed source bytes after freeze, a wrong manifest digest and a
+private rationale field in report JSON.
+
+The neutral scorer correctly keeps `rubricPassed: null` and
+`gateQualified: false`. This rehearsal does not evaluate real model quality,
+independent labels, current consent/redaction, hypothesis scores or a reviewed
+priced next-study proposal. The actual independently supplied corpus remains
+**0/10**; publication stays disabled.
