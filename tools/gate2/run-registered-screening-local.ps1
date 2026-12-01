@@ -78,6 +78,12 @@ if (((& docker inspect -f '{{.State.Running}}' $container 2>$null) -join '') -ne
     'true' -or $LASTEXITCODE -ne 0) {
   throw 'The generated disposable database is not running.'
 }
+$versions = @(& docker exec $container psql -X -A -t -U postgres -d postgres `
+  -v ON_ERROR_STOP=1 -c "select version from supabase_migrations.schema_migrations where version in ('20261124022400', '20261124022500') order by version" 2>$null)
+if ($LASTEXITCODE -ne 0 -or
+    ($versions -join ',') -ne '20261124022400,20261124022500') {
+  throw 'The qualified screening wake and reviewed marketplace brief migrations are required.'
+}
 $buildRoot = Join-Path $repo 'apps\web\.next'
 $buildId = (Get-Content -LiteralPath (Join-Path $buildRoot 'BUILD_ID') -Raw).Trim()
 $receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'

@@ -72,7 +72,8 @@ worker flag above, run it with `-ExpectedSourceCommit <clean HEAD>`,
 `-SupabaseExe <the pinned executable>` and `-Run`. Without `-Run`, it checks
 only the clean source and fixture paths. The active mode checks the generated
 project/status key, exact build receipt, pinned Inngest binary, registered
-function, seed and browser case. It starts and stops only its own queue process;
+function, applied migrations 224 and 225, seed and browser case. It starts and
+stops only its own queue process;
 Gate 5 retains ownership of the app, Auth, database and their cleanup. Gate 5's
 `-PrepareScreeningProjectBinding` alone does not enable the built worker: the
 worker flag must be present when the web process starts. A missing function is
