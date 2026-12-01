@@ -73,3 +73,11 @@ in the public view or CSV, while “7 of 10 respondents” passes this mechanica
 check. This does not determine whether the wording's substantive assertion is
 supported by the quote; that still requires independent human review and the
 locked current-source publisher.
+
+The same fictional 7/10 theme also exposed an explicit universal variant:
+“All 10 respondents found it useful” bypassed the original leading-word
+check. The reader now treats that phrase as universal and withholds it when
+support is incomplete or contrary evidence exists. It also requires the
+stated “all N” to equal the structured population, so “all 9” cannot pass
+against a 10-person total. This remains a narrow phrase check, not a semantic
+review of unrestricted prose.
