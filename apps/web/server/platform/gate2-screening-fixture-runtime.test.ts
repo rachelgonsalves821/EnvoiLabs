@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { gate2ScreeningFixtureConfig, runGate2ScreeningFixtureSweep } from
+import { gate2ScreeningFixtureConfig, parseGate2ScreeningProjectReceipt,
+  runGate2ScreeningFixtureSweep } from
   "./gate2-screening-fixture-runtime";
 
 const { trustedClient, runPending } = vi.hoisted(() => ({
@@ -25,6 +26,21 @@ const verifiedProject = () => ({ projectId: "gate5-scope-12345678",
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 describe("default-off fictional qualified screening worker", () => {
+  it("parses only the generated project and its actual status receipt", () => {
+    const config = 'project_id = "gate5-scope-12345678"\n';
+    const status = 'API_URL="http://127.0.0.1:54321"\n' +
+      'SERVICE_ROLE_KEY="sb_secret_fictionalfixturekey123456"\n';
+    expect(parseGate2ScreeningProjectReceipt(config, status,
+      "gate5-scope-12345678")).toEqual(verifiedProject());
+    expect(parseGate2ScreeningProjectReceipt(config, status,
+      "gate5-scope-87654321")).toBeNull();
+    expect(parseGate2ScreeningProjectReceipt(config.replace("12345678", "87654321"),
+      status, "gate5-scope-12345678")).toBeNull();
+    expect(parseGate2ScreeningProjectReceipt(config,
+      'API_URL="http://127.0.0.1:54321"\n',
+      "gate5-scope-12345678")).toBeNull();
+  });
+
   it("registers only for a disposable loopback project without provider keys", () => {
     expect(gate2ScreeningFixtureConfig({ NODE_ENV: "test" })).toBeNull();
     expect(gate2ScreeningFixtureConfig(local)).toBeNull();

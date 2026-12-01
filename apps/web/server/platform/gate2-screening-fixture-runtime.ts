@@ -44,6 +44,22 @@ function exactOrigin(value: string | undefined, expected: string) {
 type ProjectReceipt = { projectId: string; apiUrl: string; serviceKey: string };
 type ProjectInspector = (env: NodeJS.ProcessEnv) => ProjectReceipt | null;
 
+export function parseGate2ScreeningProjectReceipt(config: string,
+  status: string, expectedId: string): ProjectReceipt | null {
+  const projectLine = config.match(/^project_id = "([^"]+)"\r?$/mu);
+  if (projectLine?.[1] !== expectedId ||
+      !/^gate5-scope-[a-f0-9]{8}$/u.test(expectedId)) return null;
+  const values = new Map<string, string>();
+  for (const line of status.split(/\r?\n/u)) {
+    const match = line.match(/^([A-Z_]+)=(.*)$/u);
+    if (match?.[1] && match[2] !== undefined)
+      values.set(match[1], match[2].replace(/^"|"$/gu, ""));
+  }
+  const serviceKey = values.get("SERVICE_ROLE_KEY") ?? values.get("SECRET_KEY");
+  const apiUrl = values.get("API_URL");
+  return serviceKey && apiUrl ? { projectId: expectedId, apiUrl, serviceKey } : null;
+}
+
 function inspectLocalProject(env: NodeJS.ProcessEnv): ProjectReceipt | null {
   const projectDir = env.ENVOI_GATE2_SCREENING_PROJECT_DIR;
   const cli = env.ENVOI_GATE2_SCREENING_SUPABASE_EXE;
@@ -57,8 +73,6 @@ function inspectLocalProject(env: NodeJS.ProcessEnv): ProjectReceipt | null {
         !cli.toLowerCase().endsWith("\\node_modules\\supabase\\bin\\supabase.exe"))
       return null;
     const config = readFileSync(join(resolved, "supabase", "config.toml"), "utf8");
-    const projectLine = config.match(/^project_id = "([^"]+)"\r?$/mu);
-    if (projectLine?.[1] !== expectedId) return null;
     const version = execFileSync(cli, ["--version"], {
       encoding: "utf8", timeout: 5_000, windowsHide: true,
     }).trim();
@@ -66,16 +80,7 @@ function inspectLocalProject(env: NodeJS.ProcessEnv): ProjectReceipt | null {
     const output = execFileSync(cli,
       ["status", "--workdir", resolved, "--output", "env"],
       { encoding: "utf8", timeout: 5_000, windowsHide: true });
-    const values = new Map<string, string>();
-    for (const line of output.split(/\r?\n/u)) {
-      const match = line.match(/^([A-Z_]+)=(.*)$/u);
-      if (match?.[1] && match[2] !== undefined)
-        values.set(match[1], match[2].replace(/^"|"$/gu, ""));
-    }
-    const serviceKey = values.get("SERVICE_ROLE_KEY") ?? values.get("SECRET_KEY");
-    const apiUrl = values.get("API_URL");
-    if (!serviceKey || !apiUrl) return null;
-    return { projectId: expectedId, apiUrl, serviceKey };
+    return parseGate2ScreeningProjectReceipt(config, output, expectedId);
   } catch { return null; }
 }
 
