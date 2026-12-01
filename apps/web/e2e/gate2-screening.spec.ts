@@ -20,7 +20,7 @@ test.describe("Gate 2 private screening sheet", () => {
     const db = localService();
     const email = `gate2-screen-${randomUUID()}@example.test`;
     const question = "Have you worked as a hospital nurse in the past 12 months?";
-    const answerText = "I worked as a hospital nurse last year.";
+    const answerText = "I worked as a hospital nurse three months ago.";
     const context = await browser.newContext({ baseURL: origin });
     try {
       const page = await context.newPage();

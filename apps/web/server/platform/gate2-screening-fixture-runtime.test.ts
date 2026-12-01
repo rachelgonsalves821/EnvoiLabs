@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { gate2ScreeningFixtureConfig, runGate2ScreeningFixtureSweep } from
+  "./gate2-screening-fixture-runtime";
+
+const { trustedClient, runPending } = vi.hoisted(() => ({
+  trustedClient: vi.fn(), runPending: vi.fn(),
+}));
+vi.mock("../auth/supabase", () => ({ trustedClient }));
+vi.mock("@envoi-labs/services/screening-wake", () => ({
+  runPendingQualifiedScreeningWakes: runPending,
+}));
+
+const local = { ENVOI_GATE2_SCREENING_FIXTURE_WORKER: "1",
+  ENVOI_TEST_LOCAL_SUPABASE: "1", INNGEST_DEV: "1",
+  NODE_ENV: "production", SUPABASE_SERVICE_ROLE_KEY: "fictional-key",
+  SUPABASE_URL: "http://127.0.0.1:54321",
+  ENVOI_APP_ORIGIN: "http://127.0.0.1:3100",
+  INNGEST_BASE_URL: "http://127.0.0.1:8288" };
+
+afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
+
+describe("default-off fictional qualified screening worker", () => {
+  it("registers only for a disposable loopback project without provider keys", () => {
+    expect(gate2ScreeningFixtureConfig({})).toBeNull();
+    expect(gate2ScreeningFixtureConfig(local)?.client).toEqual({ isDev: true });
+    for (const changed of [
+      { VERCEL_ENV: "preview" }, { OPENAI_API_KEY: "provider-key" },
+      { GROQ_API_KEY: "provider-key" },
+      { SUPABASE_URL: "https://hosted.example.test" },
+      { ENVOI_APP_ORIGIN: "https://preview.example.test" },
+      { INNGEST_BASE_URL: "https://queue.example.test" },
+      { ENVOI_TEST_LOCAL_SUPABASE: "0" },
+    ]) expect(gate2ScreeningFixtureConfig({ ...local, ...changed })).toBeNull();
+  });
+
+  it("never opens a database or model while disabled", async () => {
+    expect(await runGate2ScreeningFixtureSweep()).toBe("disabled");
+    expect(trustedClient).not.toHaveBeenCalled();
+    expect(runPending).not.toHaveBeenCalled();
+  });
+
+  it("summarizes only results and fails closed on unavailable work", async () => {
+    for (const [key, value] of Object.entries(local)) vi.stubEnv(key, value);
+    trustedClient.mockReturnValue({ rpc: vi.fn() });
+    runPending.mockResolvedValueOnce({ status: "processed", results: [
+      { answerId: "private-id", status: "decided" },
+      { answerId: "other-private-id", status: "stale" },
+    ] });
+    expect(await runGate2ScreeningFixtureSweep()).toEqual({
+      processed: 2, decided: 1, stale: 1, retry: 0, exhausted: 0,
+    });
+    expect(runPending).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({ interpret: expect.any(Function),
+        evidenceSupports: expect.any(Function) }),
+      { enabled: true, limit: 10 });
+    const model = runPending.mock.calls[0]?.[1] as {
+      interpret(source: { criterionText: string; answerText: string }): Promise<unknown>;
+      evidenceSupports(source: { criterionText: string; answerText: string;
+        result: string; span: { startChar: number; endChar: number } }):
+        Promise<boolean>;
+    };
+    const answerText = "I worked as a hospital nurse three months ago.";
+    const criterionText = "Worked as a hospital nurse in the past 12 months";
+    const span = { startChar: 0, endChar: Array.from(answerText).length };
+    expect(await model.interpret({ criterionText, answerText }))
+      .toEqual({ result: "supported", span });
+    expect(await model.evidenceSupports({ criterionText, answerText,
+      result: "supported", span })).toBe(true);
+    expect(await model.interpret({ criterionText,
+      answerText: "Fictional answer without evidence" }))
+      .toEqual({ result: "unclear", span: null });
+    expect(await model.interpret({ criterionText,
+      answerText: "I worked as a hospital nurse last year." }))
+      .toEqual({ result: "unclear", span: null });
+    runPending.mockResolvedValueOnce({ status: "processed", results: [
+      { answerId: "private-id", status: "unavailable" },
+    ] });
+    expect(await runGate2ScreeningFixtureSweep()).toBe("unavailable");
+  });
+});

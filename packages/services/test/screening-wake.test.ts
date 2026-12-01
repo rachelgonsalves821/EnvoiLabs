@@ -73,6 +73,39 @@ describe("qualified screening wake boundary", () => {
     }
   });
 
+  it("withholds model input when consent or source rotates after claim", async () => {
+    let claims = 0;
+    const rpc = vi.fn(async (name: string) => {
+      if (name === "claim_gate2_qualified_screening_wake")
+        return { data: ++claims === 1 ? claim : { status: "stale" }, error: null };
+      if (name === "get_gate2_current_qualified_screening_decision" ||
+          name === "get_gate2_screening_decision" ||
+          name === "current_gate2_screening_model_source")
+        return { data: null, error: null };
+      if (name === "get_gate2_screening_rule") return { data: {
+        id: claim.ruleId, studyId: claim.studyId,
+        criterionId: "a9f30000-0000-4000-8000-000000000001",
+        version: 1, criterionKind: "must",
+        criterionText: "Worked as a hospital nurse in the past 12 months",
+        timeframeText: "past 12 months",
+        question: "Have you worked as a hospital nurse in the past 12 months?",
+        approvedAt: "2026-11-25T00:00:00+00:00",
+      }, error: null };
+      if (name === "finish_gate2_qualified_screening_wake")
+        return { data: { status: "stale" }, error: null };
+      throw new Error("Unexpected RPC " + name);
+    });
+    const model = { interpret: vi.fn(), evidenceSupports: vi.fn() };
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true })).toBe("stale");
+    expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
+      { enabled: true })).toBe("stale");
+    expect(model.interpret).not.toHaveBeenCalled();
+    expect(model.evidenceSupports).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith("commit_gate2_qualified_screening_decision",
+      expect.anything());
+  });
+
   it("cannot report decided when qualification or commit fails", async () => {
     const { rpc, model, decide } = setup();
     decide.mockResolvedValue(null);
