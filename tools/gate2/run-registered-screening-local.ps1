@@ -1,0 +1,153 @@
+param(
+  [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{40}$')]
+    [string]$ExpectedSourceCommit,
+  [Parameter(Mandatory)][string]$SupabaseExe,
+  [switch]$Run
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$project = [IO.Path]::GetFullPath((Join-Path $repo '.gate5-auth'))
+$spec = Join-Path $repo 'apps\web\e2e\gate2-screening-timer.spec.ts'
+$seed = Join-Path $repo 'apps\web\e2e\fixtures\gate2-registered-screening-timer.sql'
+$configPath = Join-Path $project 'supabase\config.toml'
+$head = (& git -C $repo rev-parse HEAD).Trim()
+if ($LASTEXITCODE -ne 0 -or $head -ne $ExpectedSourceCommit -or
+    @(& git -C $repo status --porcelain).Count -ne 0 -or
+    -not (Test-Path -LiteralPath $spec -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $seed -PathType Leaf)) {
+  throw 'The exact clean registered-screening source is unavailable.'
+}
+if (-not $Run) {
+  Write-Output 'Registered-screening source preflight passed; no services started.'
+  return
+}
+if ($env:ENVOI_TEST_LOCAL_SUPABASE -ne '1' -or
+    $env:ENVOI_GATE2_SCREENING_FIXTURE_WORKER -ne '1' -or
+    $env:INNGEST_DEV -ne '1' -or
+    $env:SUPABASE_URL -ne 'http://127.0.0.1:54321' -or
+    $env:ENVOI_APP_ORIGIN -ne 'http://127.0.0.1:3100' -or
+    $env:INNGEST_BASE_URL -ne 'http://127.0.0.1:8288' -or
+    $env:VERCEL_ENV -or $env:OPENAI_API_KEY -or $env:GROQ_API_KEY -or
+    $env:STRIPE_SECRET_KEY -or $env:TREMENDOUS_API_KEY -or
+    $env:INNGEST_API_KEY -or $env:INNGEST_SIGNING_KEY) {
+  throw 'The registered timer requires its provider-off disposable mode.'
+}
+if (-not (Test-Path -LiteralPath $configPath -PathType Leaf) -or
+    $env:ENVOI_GATE2_SCREENING_PROJECT_DIR -ne $project) {
+  throw 'The generated project directory is unavailable.'
+}
+$config = Get-Content -LiteralPath $configPath -Raw
+$projectId = [regex]::Match($config,
+  '(?m)^project_id = "(gate5-scope-[a-f0-9]{8})"\r?$').Groups[1].Value
+if (-not $projectId -or
+    $env:ENVOI_GATE2_SCREENING_PROJECT_ID -ne $projectId) {
+  throw 'The generated project ID differs from the app receipt.'
+}
+$cli = [IO.Path]::GetFullPath($SupabaseExe)
+if ($cli -ne $env:ENVOI_GATE2_SCREENING_SUPABASE_EXE -or
+    -not $cli.EndsWith('\node_modules\supabase\bin\supabase.exe',
+      [StringComparison]::OrdinalIgnoreCase) -or
+    ((& $cli --version) -join '').Trim() -ne '2.84.2') {
+  throw 'The pinned local Supabase executable differs from the app receipt.'
+}
+$status = & $cli status --workdir $project --output env 2>$null
+if ($LASTEXITCODE -ne 0) { throw 'The generated project is unavailable.' }
+$fields = @{}
+foreach ($line in @($status)) {
+  if ($line -match '^([A-Z_]+)=(.*)$') {
+    $fields[$Matches[1]] = $Matches[2].Trim('"')
+  }
+}
+$key = if ($fields.ContainsKey('SERVICE_ROLE_KEY')) {
+  $fields['SERVICE_ROLE_KEY']
+} else { $fields['SECRET_KEY'] }
+if ($fields['API_URL'] -ne $env:SUPABASE_URL -or
+    -not $key -or -not $env:SUPABASE_SERVICE_ROLE_KEY) {
+  throw 'The local API does not match the generated project.'
+}
+$actual = [Text.Encoding]::UTF8.GetBytes($key)
+$expected = [Text.Encoding]::UTF8.GetBytes($env:SUPABASE_SERVICE_ROLE_KEY)
+if ($actual.Length -ne $expected.Length -or
+    -not [Security.Cryptography.CryptographicOperations]::FixedTimeEquals(
+      $actual, $expected)) {
+  throw 'The local service key does not match the generated project.'
+}
+$container = 'supabase_db_' + $projectId
+if (((& docker inspect -f '{{.State.Running}}' $container 2>$null) -join '') -ne
+    'true' -or $LASTEXITCODE -ne 0) {
+  throw 'The generated disposable database is not running.'
+}
+$buildRoot = Join-Path $repo 'apps\web\.next'
+$buildId = (Get-Content -LiteralPath (Join-Path $buildRoot 'BUILD_ID') -Raw).Trim()
+$receiptPath = Join-Path $buildRoot 'gate5-marketplace-build-receipt.json'
+$receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
+$lockPath = Join-Path $repo 'pnpm-lock.yaml'
+$lockHash = (Get-FileHash -LiteralPath $lockPath -Algorithm SHA256).Hash
+if ($receipt.sourceCommit -ne $head -or $receipt.buildId -ne $buildId -or
+    $receipt.lockHash -ne $lockHash) {
+  throw 'The exact built app/source/lock receipt differs.'
+}
+$queueCli = 'C:\Users\Rachel\Downloads\Agents\Labs\envoilabs-expiry-smoke\inngest.exe'
+if (-not (Test-Path -LiteralPath $queueCli -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $queueCli -Algorithm SHA256).Hash -ne
+      '15CC246C59670E1E852871E4FA4F3FE36A919ED8F2671ED109F01D377972FC2C') {
+  throw 'The pinned local Inngest executable is unavailable.'
+}
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 8288)
+try { $listener.Start() } catch { throw 'The local queue port is occupied.' }
+finally { $listener.Stop() }
+$endpoint = Invoke-WebRequest -Uri 'http://127.0.0.1:3100/api/inngest' `
+  -TimeoutSec 3 -UseBasicParsing
+$sdk = $endpoint.Content | ConvertFrom-Json
+if ($endpoint.StatusCode -ne 200 -or $sdk.mode -ne 'dev' -or
+    $sdk.function_count -lt 1) {
+  throw 'The built app does not advertise the local Inngest route.'
+}
+$queue = $null
+$previousMarker = $env:ENVOI_GATE2_SCREENING_REGISTERED
+try {
+  $queue = Start-Process -FilePath $queueCli -PassThru -WindowStyle Hidden `
+    -WorkingDirectory $repo `
+    -ArgumentList @('dev', '-u', 'http://127.0.0.1:3100/api/inngest',
+      '--host', '127.0.0.1', '--port', '8288') `
+    -RedirectStandardOutput (Join-Path $project 'screening-queue.log') `
+    -RedirectStandardError (Join-Path $project 'screening-queue-error.log')
+  $registered = $false
+  for ($attempt = 0; $attempt -lt 60; $attempt++) {
+    if ($queue.HasExited) { throw 'The local queue exited before registration.' }
+    try {
+      $raw = & $queueCli api --api-host http://127.0.0.1 `
+        --api-port 8288 get-function envoi-labs `
+        gate2-review-qualified-screening-fixture --raw 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        $function = ($raw -join '') | ConvertFrom-Json
+        if ($function.data.id -eq 'gate2-review-qualified-screening-fixture' -and
+            $function.data.app.id -eq 'envoi-labs') {
+          $registered = $true; break
+        }
+      }
+    } catch { }
+    Start-Sleep -Seconds 1
+  }
+  if (-not $registered) { throw 'The fictional timer did not register.' }
+  Get-Content -LiteralPath $seed -Raw |
+    & docker exec -i $container psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 `
+      *> (Join-Path $project 'screening-seed.log')
+  if ($LASTEXITCODE -ne 0) { throw 'The fictional qualified-answer seed failed.' }
+  $env:ENVOI_GATE2_SCREENING_REGISTERED = '1'
+  Push-Location $repo
+  try {
+    pnpm exec playwright test --project=desktop-chromium --workers=1 `
+      --retries=0 apps/web/e2e/gate2-screening-timer.spec.ts
+    if ($LASTEXITCODE -ne 0) { throw 'The registered timer browser case failed.' }
+  } finally { Pop-Location }
+} finally {
+  if ($null -eq $previousMarker) {
+    Remove-Item Env:\ENVOI_GATE2_SCREENING_REGISTERED -ErrorAction SilentlyContinue
+  } else { $env:ENVOI_GATE2_SCREENING_REGISTERED = $previousMarker }
+  if ($queue -and -not $queue.HasExited) {
+    Stop-Process -Id $queue.Id -ErrorAction SilentlyContinue
+    $queue.WaitForExit(5000)
+  }
+}

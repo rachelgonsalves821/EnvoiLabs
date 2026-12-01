@@ -65,3 +65,15 @@ ports. Both must omit the screening function before registration; the focused
 runtime test additionally asserts no `trustedClient()` call. Reset the app,
 queue, Auth and database before another mode. No live screening model or
 participant is involved.
+
+The Gate 2-owned step runner is `tools/gate2/run-registered-screening-local.ps1`.
+After Gate 5 starts the exact generated project and builds the app with the
+worker flag above, run it with `-ExpectedSourceCommit <clean HEAD>`,
+`-SupabaseExe <the pinned executable>` and `-Run`. Without `-Run`, it checks
+only the clean source and fixture paths. The active mode checks the generated
+project/status key, exact build receipt, pinned Inngest binary, registered
+function, seed and browser case. It starts and stops only its own queue process;
+Gate 5 retains ownership of the app, Auth, database and their cleanup. Gate 5's
+`-PrepareScreeningProjectBinding` alone does not enable the built worker: the
+worker flag must be present when the web process starts. A missing function is
+a failed test, not a reason to invoke the decision service directly.
