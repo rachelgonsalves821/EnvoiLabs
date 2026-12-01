@@ -142,7 +142,7 @@ select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
     1, 'poll does not repeat expired old source after active-lease rotation');
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.old_screening_lease')::uuid, true) ->> 'status',
+    current_setting('test.old_screening_lease')::uuid) ->> 'status',
     'stale', 'old lease cannot become decided after source rotation');
 reset role;
 -- Read the private lease as test owner and pass the ID back into the
@@ -175,24 +175,21 @@ select set_config('test.exhausted_lease',
         'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.exhausted_lease')::uuid,
-    false) ->> 'status', 'retry',
+    current_setting('test.exhausted_lease')::uuid) ->> 'status', 'retry',
     'first unavailable interpretation stays retryable');
 select set_config('test.exhausted_lease',
     public.claim_gate2_qualified_screening_wake(
         'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.exhausted_lease')::uuid,
-    false) ->> 'status', 'retry',
+    current_setting('test.exhausted_lease')::uuid) ->> 'status', 'retry',
     'second unavailable interpretation stays retryable');
 select set_config('test.exhausted_lease',
     public.claim_gate2_qualified_screening_wake(
         'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.exhausted_lease')::uuid,
-    false) ->> 'status', 'exhausted',
+    current_setting('test.exhausted_lease')::uuid) ->> 'status', 'exhausted',
     'third unavailable interpretation closes with a terminal receipt');
 select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
     0, 'exhausted work is no longer dispatchable');
@@ -210,7 +207,7 @@ begin
         next_lease := (public.claim_gate2_qualified_screening_wake(
             'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId')::uuid;
         perform public.finish_gate2_qualified_screening_wake(
-            'a9f90000-0000-4000-8000-000000000004', next_lease, false);
+            'a9f90000-0000-4000-8000-000000000004', next_lease);
     end loop;
 end;
 $$;
@@ -237,8 +234,8 @@ select set_config('test.new_screening_lease',
         'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.new_screening_lease')::uuid, true) ->> 'status',
-    'retry', 'caller claim alone cannot fabricate a committed decision');
+    current_setting('test.new_screening_lease')::uuid) ->> 'status',
+    'retry', 'a claim alone cannot fabricate a committed decision');
 select set_config('test.new_screening_lease',
     public.claim_gate2_qualified_screening_wake(
         'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
@@ -257,11 +254,11 @@ select is(public.commit_gate2_qualified_screening_decision(
     'the qualified decision commits with the new exact source');
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.new_screening_lease')::uuid, true) ->> 'status',
-    'decided', 'only the actual current committed decision closes the lease');
+    current_setting('test.new_screening_lease')::uuid) ->> 'status',
+    'decided', 'only the actual current decision closes the work item');
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
-    current_setting('test.new_screening_lease')::uuid, true) ->> 'status',
+    current_setting('test.new_screening_lease')::uuid) ->> 'status',
     'stale', 'duplicate finish cannot rewrite a terminal work receipt');
 reset role;
 

@@ -48,7 +48,6 @@ describe("qualified screening wake boundary", () => {
     });
     expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake", {
       supplied_answer_id: id, supplied_lease_id: claim.leaseId,
-      supplied_decided: true,
     });
   });
 
@@ -83,6 +82,6 @@ describe("qualified screening wake boundary", () => {
     expect(await runQualifiedScreeningDecisionWake({ rpc }, model, id,
       { enabled: true, decide })).toBe("retry");
     expect(rpc).toHaveBeenCalledWith("finish_gate2_qualified_screening_wake",
-      expect.objectContaining({ supplied_decided: false }));
+      { supplied_answer_id: id, supplied_lease_id: claim.leaseId });
   });
 });

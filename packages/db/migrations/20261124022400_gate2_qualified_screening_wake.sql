@@ -204,7 +204,7 @@ grant execute on function public.claim_gate2_qualified_screening_wake(uuid)
     to service_role;
 
 create function public.finish_gate2_qualified_screening_wake(
-    supplied_answer_id uuid, supplied_lease_id uuid, supplied_decided boolean
+    supplied_answer_id uuid, supplied_lease_id uuid
 ) returns jsonb language plpgsql volatile security definer set search_path = '' as $$
 declare
     answer_row pii.gate2_screener_answers%rowtype;
@@ -256,7 +256,7 @@ begin
             lease_id = null, lease_expires_at = null where id = wake.id;
         return jsonb_build_object('status', 'stale');
     end if;
-    if supplied_decided is true and current_decision is not null
+    if current_decision is not null
         and current_decision ->> 'redactedSourceVersion'
             = wake.source_version::text
     then
@@ -273,6 +273,6 @@ begin
 end;
 $$;
 revoke all on function public.finish_gate2_qualified_screening_wake(
-    uuid, uuid, boolean) from public, anon, authenticated, service_role;
+    uuid, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.finish_gate2_qualified_screening_wake(
-    uuid, uuid, boolean) to service_role;
+    uuid, uuid) to service_role;

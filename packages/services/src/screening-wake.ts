@@ -53,11 +53,10 @@ export async function runQualifiedScreeningDecisionWake(db: Database,
       return value.status;
     const claim = claimed(value, answerId);
     if (!claim) return "unavailable";
-    const decision = await (options.decide ?? decideQualifiedScreeningAnswer)(
+    await (options.decide ?? decideQualifiedScreeningAnswer)(
       db, model, claim.request);
     const finish = await db.rpc("finish_gate2_qualified_screening_wake", {
       supplied_answer_id: answerId, supplied_lease_id: claim.leaseId,
-      supplied_decided: decision?.answerId === answerId,
     });
     if (finish.error || !finish.data || typeof finish.data !== "object" ||
         Array.isArray(finish.data) || Object.keys(finish.data).length !== 1 ||
