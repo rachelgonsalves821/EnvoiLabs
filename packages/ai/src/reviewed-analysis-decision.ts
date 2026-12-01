@@ -102,6 +102,12 @@ const quoteKey = (quote: VerifiedEvidence): string => JSON.stringify([
   quote.startChar, quote.endChar, quote.exactText, quote.confidence ]);
 const quoteSet = (quotes: readonly VerifiedEvidence[]): string =>
   quotes.map(quoteKey).sort().join("\n");
+/** The authorization position is the frozen brief hypothesis position. */
+export const hasFrozenHypothesisPositions = (
+  frozen: readonly string[],
+  reviewed: readonly { readonly hypothesis: string }[],
+): boolean => frozen.length === reviewed.length
+  && reviewed.every((item, index) => item.hypothesis === frozen[index]);
 
 /** Offline preflight only. The Platform publisher must repeat authorization and
  * review checks atomically; this result contains no publishable model text. */
@@ -140,7 +146,8 @@ export async function preflightReviewedAnalysisDecision(
       readonly confidence: "high" | "medium" | "low" }[] };
     if (review.themes.length !== screened.themes.length
       || review.themes.length !== output.themes.length
-      || review.hypotheses.length !== snapshot.hypotheses.length) return null;
+      || !hasFrozenHypothesisPositions(snapshot.hypotheses,
+        review.hypotheses)) return null;
     const owners = new Map(snapshot.sources.map((source) => [
       `${source.transcriptId}:${source.sourceVersion}`, source.respondentId ]));
     const authorizations: ReviewerItemAuthorization[] = [];
