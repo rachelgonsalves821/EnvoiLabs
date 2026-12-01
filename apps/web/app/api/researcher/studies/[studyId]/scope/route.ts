@@ -42,7 +42,7 @@ export async function GET(request: NextRequest,
 export async function POST(request: NextRequest,
   { params }: { params: Promise<{ studyId: string }> }) {
   if (process.env.ENVOI_GATE2_TEST_CHECKOUT_ENABLED !== "true") return failure(404);
-  const parsed = await input(request);
+  const parsed = await input(request, 2 * 1024);
   if (parsed.error !== undefined) return failure(parsed.error);
   const body = ApproveMarketplaceScopeRequestSchema.safeParse(parsed.body);
   if (!body.success) return failure(400);
