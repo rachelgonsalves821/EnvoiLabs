@@ -14,8 +14,9 @@ ID, a missing opt-in flag, or a fixture other than 200 distinct rows. The
 private fixture JSON is supplied through `ENVOI_IT35_RESPONDENTS` and must stay
 outside Git and shared logs. Each row has exactly `answerId`, `cookie`,
 `guideQuestionId`, `respondentId`, `sessionId`; the script requires 200
-distinct respondent, session and answer IDs. The stack owner must verify each
-cookie belongs to its listed respondent. The study, consent, opportunity, and Storage
+distinct respondent, session and answer IDs and 200 distinct cookies. The
+stack owner must verify each cookie belongs to its listed respondent; string
+uniqueness is not authenticated ownership. The study, consent, opportunity, and Storage
 permissions must already be valid. Use only disposable accounts and audio.
 
 Before the run, the owner records the built app SHA and `.next/BUILD_ID` and
