@@ -83,6 +83,23 @@ select ok(not has_function_privilege('authenticated',
     'public.list_gate2_pending_screening_wakes(integer)', 'EXECUTE'),
     'browser cannot enumerate private screening work');
 
+savepoint rotate_before_claim;
+insert into internal.gate2_screening_redacted_sources (answer_id,
+    raw_answer_digest, redacted_text, redaction_policy_digest,
+    qualification_digest, qualified) values (
+    'a9f90000-0000-4000-8000-000000000004',
+    encode(pg_catalog.sha256(convert_to('I am a nurse. a@b.co', 'UTF8')), 'hex'),
+    'I am a nurse. [email address removed]',
+    repeat('c', 64), repeat('d', 64), true);
+select is((select count(*)::integer
+    from internal.gate2_qualified_screening_wakes where status = 'stale'),
+    1, 'rotation before claim retires older pending work');
+set local role service_role;
+select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
+    1, 'poll exposes one current answer after pre-claim rotation');
+reset role;
+rollback to savepoint rotate_before_claim;
+
 set local role service_role;
 select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(10)),
     1, 'trusted worker discovers the ID-only pending work');
@@ -117,7 +134,12 @@ insert into internal.gate2_screening_redacted_sources (answer_id,
 select is((select count(*)::integer
     from internal.gate2_qualified_screening_wakes), 2,
     'identical text under a new publication has a new work receipt');
+select is((select count(*)::integer
+    from internal.gate2_qualified_screening_wakes where status = 'stale'), 1,
+    'rotation during a lease retires the old worker');
 set local role service_role;
+select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
+    1, 'poll does not repeat expired old source after active-lease rotation');
 select is(public.finish_gate2_qualified_screening_wake(
     'a9f90000-0000-4000-8000-000000000004',
     current_setting('test.old_screening_lease')::uuid, true) ->> 'status',
@@ -146,6 +168,69 @@ select is(public.claim_gate2_qualified_screening_wake(
     'stale', 'withdrawal and regrant cannot activate the earlier work item');
 reset role;
 rollback to savepoint later_grant;
+savepoint exhausted_attempts;
+set local role service_role;
+select set_config('test.exhausted_lease',
+    public.claim_gate2_qualified_screening_wake(
+        'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
+select is(public.finish_gate2_qualified_screening_wake(
+    'a9f90000-0000-4000-8000-000000000004',
+    current_setting('test.exhausted_lease')::uuid,
+    false) ->> 'status', 'retry',
+    'first unavailable interpretation stays retryable');
+select set_config('test.exhausted_lease',
+    public.claim_gate2_qualified_screening_wake(
+        'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
+select is(public.finish_gate2_qualified_screening_wake(
+    'a9f90000-0000-4000-8000-000000000004',
+    current_setting('test.exhausted_lease')::uuid,
+    false) ->> 'status', 'retry',
+    'second unavailable interpretation stays retryable');
+select set_config('test.exhausted_lease',
+    public.claim_gate2_qualified_screening_wake(
+        'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
+select is(public.finish_gate2_qualified_screening_wake(
+    'a9f90000-0000-4000-8000-000000000004',
+    current_setting('test.exhausted_lease')::uuid,
+    false) ->> 'status', 'exhausted',
+    'third unavailable interpretation closes with a terminal receipt');
+select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
+    0, 'exhausted work is no longer dispatchable');
+reset role;
+select is((select count(*)::integer
+    from internal.gate2_qualified_screening_wakes where status = 'exhausted'),
+    1, 'terminal failure remains visible to restricted operators');
+rollback to savepoint exhausted_attempts;
+savepoint abandoned_third_lease;
+do $$
+declare
+    next_lease uuid;
+begin
+    for attempt in 1..2 loop
+        next_lease := (public.claim_gate2_qualified_screening_wake(
+            'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId')::uuid;
+        perform public.finish_gate2_qualified_screening_wake(
+            'a9f90000-0000-4000-8000-000000000004', next_lease, false);
+    end loop;
+end;
+$$;
+select set_config('test.abandoned_lease',
+    public.claim_gate2_qualified_screening_wake(
+        'a9f90000-0000-4000-8000-000000000004') ->> 'leaseId', true);
+update internal.gate2_qualified_screening_wakes
+    set lease_expires_at = clock_timestamp() - interval '1 second'
+    where lease_id = current_setting('test.abandoned_lease')::uuid;
+set local role service_role;
+select is(jsonb_array_length(public.list_gate2_pending_screening_wakes(25)),
+    1, 'expired third lease remains discoverable for terminal reconciliation');
+select is(public.claim_gate2_qualified_screening_wake(
+    'a9f90000-0000-4000-8000-000000000004') ->> 'status',
+    'exhausted', 'post-crash claim records explicit exhausted outcome');
+reset role;
+select is((select count(*)::integer
+    from internal.gate2_qualified_screening_wakes where status = 'exhausted'),
+    1, 'abandoned third lease is terminal after one reconciliation pass');
+rollback to savepoint abandoned_third_lease;
 set local role service_role;
 select set_config('test.new_screening_lease',
     public.claim_gate2_qualified_screening_wake(

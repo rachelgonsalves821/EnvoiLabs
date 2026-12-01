@@ -37,7 +37,8 @@ function claimed(value: unknown, answerId: string):
 export async function runQualifiedScreeningDecisionWake(db: Database,
   model: Model, answerId: string,
   options: { enabled: boolean; decide?: Decide } = { enabled: false }):
-  Promise<"disabled" | "stale" | "retry" | "decided" | "unavailable"> {
+  Promise<"disabled" | "stale" | "retry" | "decided" |
+    "exhausted" | "unavailable"> {
   if (!options.enabled) return "disabled";
   if (!uuid.test(answerId)) return "stale";
   try {
@@ -48,7 +49,7 @@ export async function runQualifiedScreeningDecisionWake(db: Database,
     if (value && typeof value === "object" && !Array.isArray(value) &&
         Object.keys(value).length === 1 && "status" in value &&
         (value.status === "stale" || value.status === "retry" ||
-          value.status === "decided"))
+          value.status === "decided" || value.status === "exhausted"))
       return value.status;
     const claim = claimed(value, answerId);
     if (!claim) return "unavailable";
@@ -62,6 +63,7 @@ export async function runQualifiedScreeningDecisionWake(db: Database,
         Array.isArray(finish.data) || Object.keys(finish.data).length !== 1 ||
         !("status" in finish.data)) return "unavailable";
     return finish.data.status === "decided" || finish.data.status === "retry" ||
-      finish.data.status === "stale" ? finish.data.status : "unavailable";
+      finish.data.status === "stale" || finish.data.status === "exhausted"
+      ? finish.data.status : "unavailable";
   } catch { return "unavailable"; }
 }

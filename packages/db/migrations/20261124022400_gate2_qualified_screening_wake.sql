@@ -11,7 +11,7 @@ create table internal.gate2_qualified_screening_wakes (
     prompt_version text not null,
     prompt_digest text not null check (prompt_digest ~ '^[a-f0-9]{64}$'),
     status text not null default 'pending'
-        check (status in ('pending', 'leased', 'decided', 'stale')),
+        check (status in ('pending', 'leased', 'decided', 'stale', 'exhausted')),
     lease_id uuid,
     lease_expires_at timestamptz,
     attempts integer not null default 0 check (attempts >= 0 and attempts <= 3),
@@ -62,6 +62,9 @@ begin
         selected_policy.prompt_digest) ->> 'redactedSourceVersion'
             is distinct from new.source_version::text
     then return new; end if;
+    update internal.gate2_qualified_screening_wakes
+        set status = 'stale', lease_id = null, lease_expires_at = null
+        where answer_id = answer_row.id and status in ('pending', 'leased');
     insert into internal.gate2_qualified_screening_wakes (
         answer_id, source_sequence, source_version, consent_id,
         provider_model, prompt_version, prompt_digest)
@@ -86,9 +89,9 @@ returns jsonb language sql volatile security definer set search_path = '' as $$
     from (
         select answer_id, created_at, id
         from internal.gate2_qualified_screening_wakes
-        where (status = 'pending' or (status = 'leased'
-            and lease_expires_at <= clock_timestamp()))
-            and attempts < 3
+        where (status = 'pending' and attempts < 3)
+            or (status = 'leased'
+                and lease_expires_at <= clock_timestamp())
         order by created_at, id
         limit least(greatest(coalesce(supplied_limit, 0), 0), 25)
     ) as ready;
@@ -126,7 +129,7 @@ begin
         order by source_sequence desc limit 1 for update;
     if not found then return jsonb_build_object('status', 'stale'); end if;
     if wake.status = 'decided' or wake.status = 'stale'
-        or wake.attempts >= 3 then
+        or wake.status = 'exhausted' then
         return jsonb_build_object('status', 'stale');
     end if;
     if wake.status = 'leased' and wake.lease_expires_at > clock_timestamp()
@@ -173,6 +176,12 @@ begin
         update internal.gate2_qualified_screening_wakes set status = 'stale',
             lease_id = null, lease_expires_at = null where id = wake.id;
         return jsonb_build_object('status', 'stale');
+    end if;
+    if wake.attempts >= 3 then
+        update internal.gate2_qualified_screening_wakes
+            set status = 'exhausted', lease_id = null,
+                lease_expires_at = null where id = wake.id;
+        return jsonb_build_object('status', 'exhausted');
     end if;
     next_lease := gen_random_uuid();
     update internal.gate2_qualified_screening_wakes
@@ -255,9 +264,12 @@ begin
             lease_id = null, lease_expires_at = null where id = wake.id;
         return jsonb_build_object('status', 'decided');
     end if;
-    update internal.gate2_qualified_screening_wakes set status = 'pending',
-        lease_id = null, lease_expires_at = null where id = wake.id;
-    return jsonb_build_object('status', 'retry');
+    update internal.gate2_qualified_screening_wakes
+        set status = case when attempts >= 3 then 'exhausted'
+            else 'pending' end,
+            lease_id = null, lease_expires_at = null where id = wake.id;
+    return jsonb_build_object('status',
+        case when wake.attempts >= 3 then 'exhausted' else 'retry' end);
 end;
 $$;
 revoke all on function public.finish_gate2_qualified_screening_wake(
