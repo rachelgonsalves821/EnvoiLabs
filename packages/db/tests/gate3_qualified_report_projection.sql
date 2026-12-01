@@ -1090,6 +1090,61 @@ reset role;
 select is(internal.gate3_reviewed_support_current(
     'a9700000-0000-4000-8000-000000000040', repeat('a', 64), repeat('b', 64)),
     false, 'seven source rows from six people cannot support a seven-of-ten claim');
+create temp table repeated_support_public as
+select jsonb_build_object('version', 2,
+    'executiveAnswer', 'Fictional screened count summary',
+    'hypotheses', '[]'::jsonb,
+    'themes', jsonb_build_array(jsonb_build_object(
+        'claim', 'Fictional screened count claim', 'count', 7,
+        'total', 10, 'confidence', 'high',
+        'supportingQuotes', '[]'::jsonb,
+        'contradictingQuotes', '[]'::jsonb))) as summary,
+    jsonb_build_object('a9700000-0000-4000-8000-000000000041',
+        'Fictional screened count claim') as claims;
+grant select on repeated_support_public to service_role;
+grant select on repeated_support_public to gate3_report_qualifier;
+set local role gate3_report_qualifier;
+select is(public.record_gate3_public_text_qualification(
+    'a9700000-0000-4000-8000-000000000040',
+    (select summary from repeated_support_public),
+    (select claims from repeated_support_public),
+    repeat('a', 64), repeat('b', 64),
+    'a9700000-0000-4000-8000-000000000043'), true,
+    'independent qualifier accepts exact fictional count text');
+reset role;
+select ok(internal.gate3_public_text_current(
+    'a9700000-0000-4000-8000-000000000040',
+    (select summary from repeated_support_public),
+    (select claims from repeated_support_public),
+    repeat('a', 64), repeat('b', 64)),
+    'all public text is qualified before the distinct-support denial');
+select ok(internal.gate3_small_study_claims_safe(
+    (select summary from repeated_support_public),
+    (select claims from repeated_support_public)),
+    'small-study text gate accepts the fictional count wording');
+select ok(internal.gate3_lock_reviewed_publication_sources(
+    'a9700000-0000-4000-8000-000000000040',
+    repeat('a', 64), repeat('b', 64)),
+    'publisher can lock the same qualified seven-source manifest');
+set local role service_role;
+select is(public.publish_gate3_reviewed_report(
+    'a9700000-0000-4000-8000-000000000040',
+    (select summary from repeated_support_public),
+    (select claims from repeated_support_public),
+    '{}'::jsonb, repeat('a', 64), repeat('b', 64),
+    '[]'::jsonb,
+    '{"a9700000-0000-4000-8000-000000000041":1}'::jsonb),
+    false, 'direct reviewed publisher rejects seven sources owned by six people');
+reset role;
+select is((select count(*) from pii.gate3_report_publications where report_id =
+    'a9700000-0000-4000-8000-000000000040'), 0::bigint,
+    'denied direct publisher writes no public report receipt');
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"90200000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal2"}';
+select is((select count(*) from research.reports where id =
+    'a9700000-0000-4000-8000-000000000040'), 0::bigint,
+    'MFA researcher cannot read the denied seven-of-six report');
+reset role;
 update public.findings set count = 6 where id = 'a9700000-0000-4000-8000-000000000041';
 select is(internal.gate3_reviewed_support_current(
     'a9700000-0000-4000-8000-000000000040', repeat('a', 64), repeat('b', 64)),
