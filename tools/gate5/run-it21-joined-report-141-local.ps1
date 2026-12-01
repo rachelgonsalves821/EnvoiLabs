@@ -4,6 +4,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9A-Fa-f]{64}$')]
     [string]$ExpectedSpecHash,
   [string]$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+  [switch]$PrepareScreeningProjectBinding,
   [switch]$Run
 )
 
@@ -13,4 +14,5 @@ $ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'run-scope-138-local.ps1') `
   -ExpectedSourceCommit $ExpectedSourceCommit `
   -ExpectedSpecHash $ExpectedSpecHash `
-  -RequiredMigrations 141 -Mode joined-report -Repo $Repo -Run:$Run
+  -RequiredMigrations 141 -Mode joined-report -Repo $Repo `
+  -PrepareScreeningProjectBinding:$PrepareScreeningProjectBinding -Run:$Run
