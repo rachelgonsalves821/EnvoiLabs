@@ -4,6 +4,8 @@ import CheckoutReturnPage from
   "../app/(researcher)/app/studies/[studyId]/checkout-return/page";
 import { currentReceiptView, readCurrentCheckoutReceipt } from
   "../app/(researcher)/app/studies/[studyId]/checkout-return/receipt";
+import { checkoutReturnCopy } from
+  "../app/(researcher)/app/studies/[studyId]/checkout-return/status-copy";
 
 vi.mock("./auth/identity", () => ({ requireResearcher: vi.fn(async () => ({})) }));
 vi.mock("./gate5/fictional-preview", () => ({ previewFictionalMoneyWithheld: vi.fn(() => false) }));
@@ -20,6 +22,48 @@ function response(body: unknown, status = 200, cacheControl = "private, no-store
 }
 
 describe("Checkout return and reload", () => {
+  it("labels only a current fictional paid receipt and never implies a provider redirect", () => {
+    const fictional = { ...receipt, currency: "usd" as const,
+      paymentStatus: "paid" as const,
+      simulationProvenance: "fictional" as const };
+    const shown = checkoutReturnCopy(true, "returned", fictional);
+    expect(shown.heading).toBe("Fictional checkout receipt");
+    expect(shown.introduction).not.toContain("TEST checkout");
+    expect(shown.simulatedPaid).toBe("Payment simulated · No card charged");
+    expect(checkoutReturnCopy(true, "returned", { ...fictional,
+      paymentStatus: "checkout_created" }).simulatedPaid).toBeNull();
+    expect(checkoutReturnCopy(true, "returned", { ...fictional,
+      simulationProvenance: "unverified" }).sourceValid).toBe(false);
+    expect(checkoutReturnCopy(false, "returned", null).introduction)
+      .toContain("You returned from TEST checkout.");
+  });
+  it("renders a neutral loading page on the exact fictional preview deployment", async () => {
+    for (const [key, value] of Object.entries({
+      ENVOI_GATE5_FICTIONAL_CHECKOUT_ENABLED: "true",
+      ENVOI_GATE5_FICTIONAL_WALKTHROUGH: "true",
+      ENVOI_GATE5_ISOLATION_APPROVED: "true",
+      ENVOI_GATE2_TEST_CHECKOUT_ENABLED: "true",
+      ENVOI_GATE5_FICTIONAL_PROJECT_REF: "qmbmyqistkgbkanizmaz",
+      ENVOI_GATE2_TEST_PRODUCTION_PROJECT_REF: "production-project-ref",
+      SUPABASE_URL: "https://qmbmyqistkgbkanizmaz.supabase.co",
+      VERCEL_ENV: "preview", VERCEL_PROJECT_ID: "prj_fixture",
+      ENVOI_GATE5_APPROVED_VERCEL_PROJECT_ID: "prj_fixture",
+      VERCEL_DEPLOYMENT_ID: "dpl_fixture",
+      ENVOI_GATE5_APPROVED_DEPLOYMENT_ID: "dpl_fixture",
+      VERCEL_GIT_COMMIT_SHA: "a".repeat(40),
+      ENVOI_GATE5_APPROVED_COMMIT_SHA: "a".repeat(40),
+      VERCEL_URL: "labs.example.test", ENVOI_APP_ORIGIN: "https://labs.example.test",
+      STRIPE_TEST_SECRET_KEY: "", STRIPE_TEST_WEBHOOK_SECRET: "",
+    })) vi.stubEnv(key, value);
+    const html = renderToStaticMarkup(await CheckoutReturnPage({
+      params: Promise.resolve({ studyId }),
+      searchParams: Promise.resolve({ checkout: "returned", quoteId }),
+    }));
+    expect(html).toContain("Fictional checkout receipt");
+    expect(html).toContain("Reading the current private receipt");
+    expect(html).not.toContain("You returned from TEST checkout");
+    expect(html).not.toContain("Payment simulated · No card charged");
+  });
   it("shows no prior amount or status while a new quote identity is loading", () => {
     const prior = { studyId, quoteId, state: "ready" as const,
       receipt: receipt as NonNullable<ReturnType<typeof currentReceiptView>["receipt"]> };

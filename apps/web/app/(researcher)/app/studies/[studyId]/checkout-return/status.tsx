@@ -4,14 +4,17 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentReceiptView, readCurrentCheckoutReceipt,
   type CheckoutReceiptView } from "./receipt";
+import { checkoutReturnCopy } from "./status-copy";
 
-export function CheckoutReturnStatus({ studyId, quoteId, returnKind }: {
+export function CheckoutReturnStatus({ studyId, quoteId, returnKind, fictionalFlow = false }: {
   studyId: string; quoteId: string; returnKind: "returned" | "cancelled";
+  fictionalFlow?: boolean;
 }) {
   const generation = useRef(0);
   const [result, setResult] = useState<CheckoutReceiptView>({
     studyId, quoteId, state: "loading", receipt: null });
   const current = currentReceiptView(result, studyId, quoteId);
+  const display = checkoutReturnCopy(fictionalFlow, returnKind, current.receipt);
   const refresh = useCallback(async () => {
     const request = ++generation.current;
     setResult({ studyId, quoteId, state: "loading", receipt: null });
@@ -31,17 +34,19 @@ export function CheckoutReturnStatus({ studyId, quoteId, returnKind }: {
   }, [refresh]);
 
   return <section aria-labelledby="checkout-return-heading">
-    <h1 id="checkout-return-heading">TEST checkout status</h1>
-    <p>{returnKind === "cancelled" ? "You left TEST checkout." : "You returned from TEST checkout."}
-      {" The return link does not confirm payment."}</p>
+    <h1 id="checkout-return-heading">{display.heading}</h1>
+    <p>{display.introduction}</p>
     {current.state === "loading" && <p role="status">Reading the current private receipt…</p>}
     {current.state === "unavailable" && <p role="status">The current receipt is unavailable. No payment is confirmed here.</p>}
-    {current.state === "ready" && current.receipt && <>
+    {current.state === "ready" && current.receipt && display.sourceValid && <>
       <p>Frozen quote: ${(current.receipt.totalCents / 100).toFixed(2)} USD.</p>
       <p role="status">Recorded payment status: {current.receipt.paymentStatus.replaceAll("_", " ")}.</p>
-      {current.receipt.simulationProvenance === "fictional" &&
+      {display.simulatedPaid && <p role="status">{display.simulatedPaid}</p>}
+      {!fictionalFlow && current.receipt.simulationProvenance === "fictional" &&
         <p>Fictional product test. No card was charged.</p>}
     </>}
+    {current.state === "ready" && !display.sourceValid &&
+      <p role="status">The current fictional receipt is unavailable.</p>}
     <button type="button" onClick={() => { void refresh(); }}>
       Refresh current receipt
     </button>

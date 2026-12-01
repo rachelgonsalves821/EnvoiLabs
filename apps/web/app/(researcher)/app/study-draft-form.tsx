@@ -237,15 +237,15 @@ export function StudyDraftForm({ launchEnabled, checkoutEnabled, fictionalChecko
         || typeof value.totalCents !== "number" || !Number.isSafeInteger(value.totalCents)
         || value.totalCents <= 0
         || value.totalCents !== saved.questionCount * saved.target * 200
-        || value.currency !== "usd" ||
+        || value.currency !== "usd" || !url ||
         (fictionalCheckout
           ? value.simulationProvenance !== "fictional" ||
             value.paymentLabel !== "Payment simulated · No card charged" ||
-            url?.origin !== window.location.origin ||
+            url.origin !== window.location.origin ||
             url.pathname !== `/app/studies/${saved.study.studyId}/checkout-return` ||
             url.searchParams.get("quoteId") !== value.quoteId
           : value.simulationProvenance === "fictional" ||
-            url?.origin !== "https://checkout.stripe.com")
+            url.origin !== "https://checkout.stripe.com")
         || !frozenFeasibility.success || frozenFeasibility.data.studyId !== saved.study.studyId) {
         setError(copy.checkoutFailed); return;
       }
