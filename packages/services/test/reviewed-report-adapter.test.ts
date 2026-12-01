@@ -60,6 +60,15 @@ describe("reviewed report database adapter", () => {
     expect(await publishReviewedReport(db, "report-id", opposed,
       ["finding-id"], policy, reviews)).toBe(false);
     expect(db.rpc).not.toHaveBeenCalled();
+    const upperCaseIdentity = { ...content.themes[0]!.supportingQuotes[0]!,
+      transcriptId: quote.transcriptId.toUpperCase(),
+      sourceVersion: quote.sourceVersion.toUpperCase() };
+    const mixedCase = { ...content, themes: [{ ...content.themes[0]!,
+      contradictingQuotes: [upperCaseIdentity] }] };
+    expect(PublishedThemeSetV2Schema.safeParse(mixedCase).success).toBe(true);
+    expect(await publishReviewedReport(db, "report-id", mixedCase,
+      ["finding-id"], policy, reviews)).toBe(false);
+    expect(db.rpc).not.toHaveBeenCalled();
   });
 
   it("records a withheld proposal without creating a public report", async () => {

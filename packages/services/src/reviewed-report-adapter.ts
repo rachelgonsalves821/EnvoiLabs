@@ -20,7 +20,8 @@ export type ReviewedEvidenceDecision = {
 
 function evidenceSidesDisjoint(content: PublishedThemeSetV2): boolean {
   const key = (quote: PublishedThemeSetV2["themes"][number]["supportingQuotes"][number]) =>
-    JSON.stringify([quote.studyId, quote.transcriptId, quote.sourceVersion,
+    JSON.stringify([quote.studyId.toLowerCase(), quote.transcriptId.toLowerCase(),
+      quote.sourceVersion.toLowerCase(),
       quote.startChar, quote.endChar, quote.exactText]);
   return content.themes.every((theme) => {
     const supporting = new Set(theme.supportingQuotes.map(key));
