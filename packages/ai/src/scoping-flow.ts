@@ -19,7 +19,7 @@ export interface AcceptedScopingTurn {
 
 /** An interview can explain reasons and language, not estimate prevalence. */
 export function sizingPushback(goal: string): string | null {
-  if (!/(?:what\s+(?:percent|percentage|proportion)|how\s+many\s+(?:(?:people|customers|users)\b|(?:would|will)\s+(?:pay|buy))|market\s+size|size\s+the\s+market)/iu.test(goal)) return null;
+  if (!/(?:what\s+(?:percent|percentage|proportion)|how\s+many\s+(?:(?:people|customers|users)\s+(?:(?:would|will|might)\s+)?(?:pay|buy|use)\b|(?:would|will|might)\s+(?:pay|buy|use)\b)|market\s+size|size\s+the\s+market)/iu.test(goal)) return null;
   return "Interviews can show why people choose and what they struggle with, but they cannot estimate a market percentage. Which decision should these interviews help you make?";
 }
 
@@ -29,7 +29,7 @@ const order: readonly ScopingStage[] = ["decision", "hypotheses", "who", "exclus
 const singleQuestion = (message: string): boolean =>
   message.trim().split(/\s+/u).length <= 80 && (message.match(/\?/gu) ?? []).length === 1;
 
-const behavioral = (text: string): boolean =>
+export const behavioral = (text: string): boolean =>
   /\b(?:in|within|during|over)\s+the\s+(?:last|past|previous)\s+\d+\s+(?:day|week|month|year)s?\b/iu.test(text);
 
 /** Structural boundary for a model-proposed turn. No model text is persisted until

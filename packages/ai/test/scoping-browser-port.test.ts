@@ -101,4 +101,41 @@ describe("versioned scoping browser boundary", () => {
     expect(readScopingDraft({ ...first, state: { stage: "decision" } }, draftId)).toBeNull();
     expect(readScopingDraft(first, turnId)).toBeNull();
   });
+
+  it("ignores an older reload response after a later current read", async () => {
+    let release!: (draft: VersionedScopingDraft) => void;
+    let loads = 0;
+    const port: ScopingBrowserPort = { load: async () => ++loads === 1
+      ? new Promise((resolve) => { release = resolve; }) : second,
+    save: async () => ({ kind: "denied" }) };
+    const controller = new ScopingBrowserController(port);
+    const older = controller.resume(draftId);
+    expect(await controller.resume(draftId)).toBe(true);
+    release(first);
+    expect(await older).toBe(false);
+    expect(controller.getState().draft).toEqual(second);
+  });
+
+  it("ignores a pending reload that finishes after a save begins", async () => {
+    let release!: (draft: VersionedScopingDraft) => void;
+    let loads = 0;
+    const port: ScopingBrowserPort = { load: async () => ++loads === 1
+      ? first : new Promise((resolve) => { release = resolve; }),
+    save: async () => ({ kind: "stored", draft: second, announcement: "Added decision" }) };
+    const controller = new ScopingBrowserController(port);
+    await controller.resume(draftId);
+    const pendingRead = controller.resume(draftId);
+    expect(await controller.submit("Which fee?", turnId)).toBe("Added decision");
+    release(first);
+    expect(await pendingRead).toBe(false);
+    expect(controller.getState().draft).toEqual(second);
+  });
+
+  it("withholds a port response for a different draft on resume", async () => {
+    const port: ScopingBrowserPort = { load: async () => ({ ...first, draftId: turnId }),
+      save: async () => ({ kind: "denied" }) };
+    const controller = new ScopingBrowserController(port);
+    expect(await controller.resume(draftId)).toBe(false);
+    expect(controller.getState()).toEqual({ draft: null, status: "unavailable" });
+  });
 });

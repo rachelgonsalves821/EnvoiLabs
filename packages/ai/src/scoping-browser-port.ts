@@ -80,6 +80,7 @@ export function createScopingHttpPort(origin: string,
 export class ScopingBrowserController {
   private current: VersionedScopingDraft | null = null;
   private busy = false;
+  private readEpoch = 0;
   private status: "idle" | "saving" | "stale" | "unavailable" = "idle";
 
   constructor(private readonly port: ScopingBrowserPort) {}
@@ -88,8 +89,12 @@ export class ScopingBrowserController {
 
   async resume(draftId: string): Promise<boolean> {
     if (this.busy) return false;
+    const epoch = ++this.readEpoch;
     const loaded = await this.port.load(draftId);
-    if (!loaded) { this.current = null; this.status = "unavailable"; return false; }
+    if (epoch !== this.readEpoch || this.busy) return false;
+    if (!loaded || loaded.draftId !== draftId) {
+      this.current = null; this.status = "unavailable"; return false;
+    }
     this.current = loaded;
     this.status = "idle";
     return true;
@@ -100,6 +105,7 @@ export class ScopingBrowserController {
     if (this.busy || this.status === "stale" || !before || !validId(turnId) || !answer.trim()
       || before.state.stage === "complete") return null;
     this.busy = true;
+    ++this.readEpoch;
     this.status = "saving";
     try {
       const result = await this.port.save({ draftId: before.draftId,

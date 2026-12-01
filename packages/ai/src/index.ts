@@ -42,6 +42,7 @@ export * from "./fixtures.js";
 export * from "./scoping-flow.js";
 export * from "./scoping-draft-service.js";
 export * from "./scoping-browser-port.js";
+export * from "./scoping-brief-readiness.js";
 export * from "./gate1-answer-processor.js";
 export * from "./providers.js";
 export * from "./probe-metrics.js";

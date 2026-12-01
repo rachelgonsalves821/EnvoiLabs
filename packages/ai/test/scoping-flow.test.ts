@@ -56,6 +56,8 @@ describe("offline scoping turn boundary", () => {
     expect(sizingPushback("What percent of customers would pay?")).toMatch(/cannot estimate a market percentage/u);
     expect(sizingPushback("How many people would buy this?")).toMatch(/Which decision/u);
     expect(sizingPushback("How many would pay for it?")).toMatch(/cannot estimate/u);
+    expect(sizingPushback("How many people should we interview?")).toBeNull();
+    expect(sizingPushback("How many customers might use this?")).toMatch(/cannot estimate/u);
     expect(sizingPushback("Why did people abandon the cart?")).toBeNull();
   });
 

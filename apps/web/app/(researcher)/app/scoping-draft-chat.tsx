@@ -12,7 +12,7 @@ const questions: Record<ScopingStage, string> = {
   targetCompletes: "How many completed interviews do you need?",
   stimulus: "What concept or price, if any, should participants see?",
   deadlineAt: "When do you need the results?",
-  complete: "Review the saved brief before requesting a quote.",
+  complete: "Scoping answers saved. The title and interview guide still need review before a quote.",
 };
 
 /** The API flag remains off until Gate 2 supplies its authenticated draft RPC. */
